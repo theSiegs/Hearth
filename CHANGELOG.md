@@ -3,6 +3,16 @@
 > **Draft.** Hearth is in early development and this document is a draft: features, settings and
 > setup steps may change or be incomplete.
 
+## Unreleased
+
+### Home Assistant integration
+
+- **A shared Switch stays held once the kid is caught.** On a Switch the family shares, Hearth holds the console once the kid who's out of time is caught playing it, and keeps it held until that kid has time again (extra time, a grant in the Nintendo app, the pause ending, or midnight). Before, the hold let go when the kid's playing sensor went off, which the hold itself causes, so the kid played on until the next upload. The adults get a notice with **Let someone else play 1 h**.
+- **Let someone else play.** `hearth.let_someone_play` and buttons on the kid's Switch card (30 min, 1 h, 2 h; Hold again now) lift the hold for a turn so a brother or sister can play. If the held kid plays during the turn, the Switch is held again at once and the adults are told. When the turn ends, the Switch stays open until the held kid plays again.
+- **Who is playing, with Home Assistant's own Nintendo integration.** Hearth now tells who is playing a shared Switch from each player's "used screen time": minutes that grew in the last 15 minutes mean playing. A patched integration's per-player playing sensors and friend presence still work, and are used together with the minutes. Hearth's page and the Configure menu pick the kid's player by name on a Switch with several players.
+- **Unknown is never "not playing".** A playing sensor that's unavailable, unknown or stale, or minutes Hearth hasn't watched long enough, say nothing; an "off" counts only after it has stayed off for two readings. Nothing about who's playing lets a hold go any more.
+- **Nintendo capabilities.** The page's Nintendo capabilities say whether players' minutes and a patched copy's playing sensors exist, and whether `update_daily_restrictions` is there.
+
 ## 2026.11.18
 
 ### Home Assistant integration
