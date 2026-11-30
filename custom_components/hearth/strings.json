@@ -1407,6 +1407,28 @@
         }
       }
     },
+    "switch_allow_game": {
+      "name": "Allow a game on a Switch",
+      "description": "Puts a game on a kid's Switch's allow list (it then starts whatever its age rating) or takes it off, the same call as Hearth's page makes. Gives no time.",
+      "fields": {
+        "person": {
+          "name": "Person",
+          "description": "The kid whose Switch."
+        },
+        "device": {
+          "name": "Switch",
+          "description": "The Switch, when the kid has more than one."
+        },
+        "game": {
+          "name": "Game",
+          "description": "The game's application id, or its name as the Switch lists it."
+        },
+        "allowed": {
+          "name": "Allowed",
+          "description": "On (the default): on the allow list. Off: taken off it."
+        }
+      }
+    },
     "always_allow": {
       "name": "Keep apps always allowed",
       "description": "The apps Hearth keeps Always allowed in Family Link (unlimited time: they work through Hearth's device lock and Family Link's daily limit), Glint and Glint Phone for every kid unless changed. Adds apps for some kids (every kid when empty), takes them off (remove: what Hearth wrote goes back to the setting it had), or asks again after a parent changed one in Family Link. bedtime keeps each kid's \"Allow apps with unlimited time during downtime\" on, so these apps work at bedtime too; it lets every always allowed app through bedtime, not only these.",

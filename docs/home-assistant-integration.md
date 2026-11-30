@@ -3355,6 +3355,14 @@ there, and refuse Nintendo's own extra time while Hearth holds that Switch (Hear
 instead; Nintendo's on a held Switch would read as a parent's change in the Nintendo app). See
 [dashboard-parity.md](dashboard-parity.md) for how the page compares with the Family Link and Family Safety dashboards.
 
+**`hearth.switch_allow_game`** (`person`; `device`: the Switch's device id, needed only when the kid has more than
+one; `game`: its application id, or its name as the Switch's own list names it, one game only; `allowed`, true by
+default), adults only, puts a game on a kid's Switch's allow list or takes it off, through the same call as the page's
+`hearth/nintendo/app_allowed` (`panel.set_switch_app_allowed`), so adults and agents never call
+`nintendo_parental_controls.set_app_allowed` themselves. It's the Switch's own age-rating exception (an allowed game
+starts whatever its rating), unique to Nintendo, and gives no time. The call is Hearth's own in the action log, so the
+outside-change notices don't tell it. Answer: `{person, device, switch, game, name, allowed}`.
+
 The Configure menu (Settings > Devices & services > Hearth > Configure) still has everything, as a menu:
 
 **Who's who on the TVs**, **Add / Remove a screen time source**, **Add / Remove a title**, **Locks** (bedtime,

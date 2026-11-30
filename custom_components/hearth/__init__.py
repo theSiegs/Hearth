@@ -463,6 +463,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     panel.async_register_pairing_service(hass)
     # Where play is: a Switch's dock, a live source's console (play_area.py)
     panel.async_register_play_area_service(hass)
+    # A game on a kid's Switch's allow list, through Hearth (the page's allow list makes the same call)
+    panel.async_register_switch_allow_service(hass)
     # An administrator's Make adult or Not now on the offer for a person who signed in from a phone (adult_offer.py)
     adult_offer.async_register_service(hass)
     # Each TV's Bluetooth proxy with its key, for an administrator entering it in ESPHome (bt_proxy.py)

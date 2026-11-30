@@ -374,6 +374,27 @@ link_app:
       selector:
         text:
 
+switch_allow_game:
+  fields:
+    person:
+      required: true
+      selector:
+        entity:
+          domain: person
+    device:
+      selector:
+        device:
+          integration: nintendo_parental_controls
+    game:
+      required: true
+      example: "Mario Kart 8 Deluxe"
+      selector:
+        text:
+    allowed:
+      default: true
+      selector:
+        boolean:
+
 always_allow:
   fields:
     people:
