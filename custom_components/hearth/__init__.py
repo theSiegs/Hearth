@@ -38,7 +38,7 @@ from .places import ARRIVE, LEAVE
 from .bt_proxy import SIGNAL_BT_CAPABLE
 from . import app_limits
 from . import adult_offer, bt_proxy, client_settings_ws, glint_api, llm_api, notify_service, panel, suggest_push, todo_ws, weekly_ws
-from . import glint_panel
+from . import glint_panel, mantel
 from .glint_panel_seam import HearthPanelHost
 from .todos import migrated_options
 from .categories import async_migrate_catalog
@@ -81,6 +81,8 @@ PLATFORMS = [Platform.BINARY_SENSOR, Platform.NUMBER, Platform.SENSOR, Platform.
 # Only a household with a Glint Panel has selects and switches (its settings, glint_panel/): loaded with the first
 PANEL_PLATFORMS = [Platform.SELECT, Platform.SWITCH]
 _PANEL_PLATFORMS_LOADED = f"{DOMAIN}_panel_platforms"
+# The panels' commands and services, registered once a run, and only while Hearth serves the panels (mantel.py)
+_PANEL_COMMANDS_REGISTERED = f"{DOMAIN}_panel_commands"
 
 type HearthConfigEntry = ConfigEntry[HearthHub]
 
@@ -464,6 +466,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     panel.async_register_pairing_service(hass)
     # Where play is: a Switch's dock, a live source's console (play_area.py)
     panel.async_register_play_area_service(hass)
+    # hearth.kids_time, for Mantel's kid cards (mantel.py)
+    mantel.async_register_services(hass)
     # A game on a kid's Switch's allow list, through Hearth (the page's allow list makes the same call)
     panel.async_register_switch_allow_service(hass)
     # An administrator's Make adult or Not now on the offer for a person who signed in from a phone (adult_offer.py)
@@ -1624,11 +1628,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> bo
     await async_load_pin_lockouts(hass)
     await hub.household.school.async_refresh()
     hub.household.recompute()
-    # Glint Panels (glint_panel/): one Panels a run, so a panel's subscription outlives a reload; Hearth is its host
-    panels = glint_panel.Panels.get(hass, DOMAIN)
-    await panels.async_attach(HearthPanelHost(hass, hub))
-    hub.glint_panel = panels
-    hub.pairing_kinds[KIND_PANEL] = panels
+    # Glint Panels (glint_panel/): one Panels a run, so a panel's subscription outlives a reload; Hearth is its host.
+    # Handed to Mantel (mantel.py): dormant, no host, no panel pairing, no panel entities, the store left as it is
+    panels: glint_panel.Panels | None = None
+    if not mantel.dormant(entry.options):
+        panels = glint_panel.Panels.get(hass, DOMAIN)
+        await panels.async_attach(HearthPanelHost(hass, hub))
+        hub.glint_panel = panels
+        hub.pairing_kinds[KIND_PANEL] = panels
     # An offer to make someone an adult still open: its buttons work again (or it goes, settled meanwhile)
     await hub.adult_offers.async_restore()
     # The views stay registered for Home Assistant's lifetime (aiohttp can't take one away); with no entry
@@ -1641,8 +1648,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> bo
         weekly_ws.async_register_commands(hass)
         client_settings_ws.async_register_commands(hass)
         glint_api.async_register_commands(hass)
-        glint_panel.async_register(hass, DOMAIN)
         hass.data[_VIEWS_REGISTERED] = True
+    if panels is not None and not hass.data.get(_PANEL_COMMANDS_REGISTERED):
+        # Never while Mantel serves the panels: it registers hearth/panel/* and the panel services itself
+        glint_panel.async_register(hass, DOMAIN)
+        hass.data[_PANEL_COMMANDS_REGISTERED] = True
     # Hearth's page in the sidebar, while the household is set up
     await panel.async_register_panel(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -1852,6 +1862,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> bo
     from . import roles_mirror
 
     entry.async_on_unload(roles_mirror.start(hass, lambda: entry.options.get(CONF_ROLES, {})))
+    # Mantel's Parent PIN check (an in-process signal) and its kids' time event (mantel.py)
+    entry.async_on_unload(mantel.start_pin_check(hass, hub))
+    entry.async_on_unload(mantel.start_kids_time_event(hass, hub))
     # People and groups come from the entry: when it changes (options, a phone paired), its entities are made again
     entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     return True
@@ -1934,7 +1947,7 @@ def _check_profile_keys(hass: HomeAssistant, entry: HearthConfigEntry) -> None:
     )
 
 
-async def _panel_platforms(hass: HomeAssistant, entry: HearthConfigEntry, panels: glint_panel.Panels) -> None:
+async def _panel_platforms(hass: HomeAssistant, entry: HearthConfigEntry, panels: glint_panel.Panels | None) -> None:
     """The panels' selects and switches, and each TV's Share Bluetooth switch: now when there's a panel or a TV that
     can, else when the first panel pairs or a TV first says it can share its Bluetooth, so a household without either
     loads no switch platform."""
@@ -1945,7 +1958,7 @@ async def _panel_platforms(hass: HomeAssistant, entry: HearthConfigEntry, panels
         hass.data[_PANEL_PLATFORMS_LOADED] = True
         await hass.config_entries.async_forward_entry_setups(entry, PANEL_PLATFORMS)
 
-    if panels.panels:
+    if panels is not None and panels.panels:
         hass.data[_PANEL_PLATFORMS_LOADED] = True
         await hass.config_entries.async_forward_entry_setups(entry, PANEL_PLATFORMS)
         return
@@ -1971,7 +1984,8 @@ async def _panel_platforms(hass: HomeAssistant, entry: HearthConfigEntry, panels
         entry.async_create_task(hass, load())
 
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_BT_CAPABLE, capable))
-    entry.async_on_unload(async_dispatcher_connect(hass, glint_panel.signal_added(DOMAIN), paired))
+    if panels is not None:
+        entry.async_on_unload(async_dispatcher_connect(hass, glint_panel.signal_added(DOMAIN), paired))
 
 
 async def _async_entry_updated(hass: HomeAssistant, entry: HearthConfigEntry) -> None:
@@ -1984,7 +1998,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> b
     await entry.runtime_data.async_flush()
     platforms = [*PLATFORMS, *PANEL_PLATFORMS] if hass.data.pop(_PANEL_PLATFORMS_LOADED, False) else PLATFORMS
     unloaded = await hass.config_entries.async_unload_platforms(entry, platforms)
-    if unloaded:
+    if unloaded and entry.runtime_data.glint_panel is not None:
         # Only then: an entry that stays loaded keeps serving its panels
         await glint_panel.Panels.get(hass, DOMAIN).async_detach()
     return unloaded
@@ -1992,9 +2006,14 @@ async def async_unload_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> b
 
 async def async_remove_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> None:
     """The household is deleted: Hearth's page goes from the sidebar. (A reload keeps it, so changing a setting there
-    doesn't send you away.) Its Glint Panels go with it."""
+    doesn't send you away.) Its Glint Panels go with it, unless Mantel serves them: their store is then left for
+    Mantel. The adult and kid labels come off the person entities (roles_mirror.py)."""
     panel.async_remove_panel(hass)
-    await glint_panel.Panels.get(hass, DOMAIN).async_remove_all()
+    if not mantel.dormant(entry.options):
+        await glint_panel.Panels.get(hass, DOMAIN).async_remove_all()
+    from . import roles_mirror
+
+    roles_mirror.remove(hass)
 
 
 async def async_remove_config_entry_device(
@@ -2007,6 +2026,9 @@ async def async_remove_config_entry_device(
             if device_id.startswith("person:"):
                 return False
             if device_id.startswith(glint_panel.IDENTIFIER_PREFIX):
+                if mantel.dormant(entry.options):
+                    # Mantel serves the panels: Hearth never touches their store (Mantel adopts them from it)
+                    return False
                 # A Glint Panel: it goes, and its subscription ends
                 await glint_panel.Panels.get(hass, DOMAIN).async_remove(
                     device_id[len(glint_panel.IDENTIFIER_PREFIX) :], from_registry=False

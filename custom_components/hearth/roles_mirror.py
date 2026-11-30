@@ -14,6 +14,8 @@ import logging
 from typing import Any
 
 from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import label_registry as lr
 
@@ -86,3 +88,32 @@ def start(hass: HomeAssistant, roles_of: Callable[[], Mapping[str, Any]]) -> Cal
             unsub()
 
     return stop
+
+
+@callback
+def remove(hass: HomeAssistant) -> list[str]:
+    """Hearth is deleted: the adult and kid labels come off the person entities (so no stale roles stay), and each
+    label is deleted only when nothing else (another entity, a device, an area) carries it. Other labels stay. The
+    person entity ids changed."""
+    labels = lr.async_get(hass)
+    ids = set()
+    for role, (name, _icon, _description) in LABELS.items():
+        label = labels.async_get_label(role) or labels.async_get_label_by_name(name)
+        if label is not None:
+            ids.add(label.label_id)
+    if not ids:
+        return []
+    registry = er.async_get(hass)
+    changed = []
+    for entry in list(registry.entities.values()):
+        if entry.domain == PERSON and ids & set(entry.labels):
+            registry.async_update_entity(entry.entity_id, labels=set(entry.labels) - ids)
+            changed.append(entry.entity_id)
+    carried = {
+        *(label for entry in registry.entities.values() for label in entry.labels),
+        *(label for device in dr.async_get(hass).devices.values() for label in device.labels),
+        *(label for area in ar.async_get(hass).async_list_areas() for label in area.labels),
+    }
+    for label_id in ids - carried:
+        labels.async_delete(label_id)
+    return changed

@@ -1394,3 +1394,6 @@ set_play_area:
     remove:
       selector:
         boolean:
+
+# For Mantel (mantel.py): userless calls only; returns each kid's time today
+kids_time: {}

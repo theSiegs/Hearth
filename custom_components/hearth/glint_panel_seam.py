@@ -10,12 +10,11 @@ from typing import Any
 from homeassistant.config_entries import SOURCE_INTEGRATION_DISCOVERY
 from homeassistant.core import Context, HomeAssistant, ServiceCall, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
-from homeassistant.util import dt as dt_util
 
-from . import parent_pin
 from .auth import async_check_caller, async_check_context, is_adult_user, is_kid_user
 from .const import DOMAIN, KIND_PANEL, PANEL_HELLO, SIGNAL_PEOPLE
-from .hub import HearthHub, hash_secret, pin_lockout
+from .hub import HearthHub, hash_secret
+from .mantel import async_verify_parent_pin
 from .notifications import clear_panel_hello, notify_panel_hello
 from .panel import URL_PATH
 
@@ -42,18 +41,8 @@ class HearthPanelHost:
         return hmac.compare_digest(stored_hash, hash_secret(secret))
 
     async def verify_pin(self, key: str, pin: str) -> dict[str, Any]:
-        from .api import _check_pin
-
-        stored = parent_pin.stored_pins(self._hub.entry.options)
-        if not stored:
-            return {"error": "no_pin"}
-        lock = pin_lockout(self._hass, key)
-        if wait := parent_pin.retry_in(lock.locked_until, dt_util.utcnow()):
-            return {"error": "locked_out", "retry_in": wait}
-        person, wait_for = await _check_pin(self._hass, key, stored, pin)
-        if person:
-            return {"person": person}
-        return {"error": "wrong_pin", "retry_in": wait_for}
+        # The same check Mantel's signal asks (mantel.py), so a panel's lockout is one whichever serves it
+        return await async_verify_parent_pin(self._hass, self._hub, key, pin)
 
     async def check_caller(self, call: ServiceCall) -> None:
         await async_check_caller(self._hass, call)

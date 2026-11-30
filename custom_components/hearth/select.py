@@ -13,4 +13,5 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: HearthConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     hub = entry.runtime_data
-    entry.async_on_unload(async_setup_platform(hass, hub.glint_panel, "select", async_add_entities))
+    if hub.glint_panel is not None:  # none while Mantel serves the panels (mantel.py)
+        entry.async_on_unload(async_setup_platform(hass, hub.glint_panel, "select", async_add_entities))

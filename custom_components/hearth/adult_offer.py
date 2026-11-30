@@ -121,9 +121,15 @@ def device_login(hass: HomeAssistant, hub: HearthHub, user, connection=None) -> 
     """The name of the Glint Panel or paired TV that signs in as [user], or None when nothing shows it's a device's
     login: a panel's (or a hello's) user is [user], or one of [user]'s tokens (the one [connection] signed in with
     first) is named as a panel's token, a paired TV (not a phone: a phone is a person's own) or a token a Hearth TV
-    made for another TV."""
+    made for another TV. With the panels handed to Mantel, a login Mantel's options name as a panel's, or a token named
+    as one of its panel devices."""
+    from .mantel import dormant, mantel_panel_logins
+
     panels = getattr(hub, "glint_panel", None)
     logins = panels.logins() if panels is not None else []
+    if dormant(hub.entry.options):
+        # Mantel serves the panels: their logins are in its options, their names on its devices (mantel.py)
+        logins = [*logins, *mantel_panel_logins(hass)]
     for user_id, _token, name in logins:
         if user_id is not None and user_id == user.id:
             return name

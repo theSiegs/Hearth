@@ -145,7 +145,8 @@ async def async_setup_entry(
     async_add_entities(people)
     async_add_entities([AppsToSort(hub), DayType(hub)])
     # Each Glint Panel's View and On the tablet (glint_panel/)
-    entry.async_on_unload(async_setup_platform(hass, hub.glint_panel, "sensor", async_add_entities))
+    if hub.glint_panel is not None:  # none while Mantel serves the panels (mantel.py)
+        entry.async_on_unload(async_setup_platform(hass, hub.glint_panel, "sensor", async_add_entities))
 
 
 class HearthSensor(HearthEntity, SensorEntity):

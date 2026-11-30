@@ -267,6 +267,12 @@ class HearthOptionsFlow(OptionsFlow):
     """The household's options: who each TV profile is, and the groups budgets are set on."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        from .mantel import async_mantel_installed, dormant
+
+        # The hand-off to Mantel only once Mantel is there (or to turn it back off)
+        mantel = ["panels_by_mantel"] if dormant(self.config_entry.options) or await async_mantel_installed(
+            self.hass
+        ) else []
         return self.async_show_menu(
             step_id="init",
             menu_options=[
@@ -293,6 +299,7 @@ class HearthOptionsFlow(OptionsFlow):
                 "blocked_apps",
                 "parent_pin",
                 "push",
+                *mantel,
             ],
         )
 
@@ -443,6 +450,21 @@ class HearthOptionsFlow(OptionsFlow):
             {vol.Optional("enabled", default=bool(options.get(CONF_VOICE_ASSISTANTS))): BooleanSelector()}
         )
         return self.async_show_form(step_id="voice_assistants", data_schema=schema)
+
+    async def async_step_panels_by_mantel(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Panels are served by Mantel (mantel.py): Hearth goes dormant for the Glint Panels, and Mantel adopts them
+        from Hearth's store after the next restart. Off by default; offered only once Mantel is installed."""
+        from .mantel import CONF_PANELS_BY_MANTEL, async_mantel_installed
+
+        options = self._options()
+        if user_input is not None:
+            return self.async_create_entry(data={**options, CONF_PANELS_BY_MANTEL: bool(user_input.get("enabled"))})
+        if not options.get(CONF_PANELS_BY_MANTEL) and not await async_mantel_installed(self.hass):
+            return self.async_abort(reason="mantel_not_installed")
+        schema = vol.Schema(
+            {vol.Optional("enabled", default=bool(options.get(CONF_PANELS_BY_MANTEL))): BooleanSelector()}
+        )
+        return self.async_show_form(step_id="panels_by_mantel", data_schema=schema)
 
     async def async_step_blocked_apps(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """The household's block rules (app_blocks.py): browsers Hearth doesn't support (off unless chosen) and AI
