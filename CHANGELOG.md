@@ -3,10 +3,17 @@
 > **Draft.** Hearth is in early development and this document is a draft: features, settings and
 > setup steps may change or be incomplete.
 
-## Unreleased
+## 2026.11.62
 
 ### Home Assistant integration
 
+- **Per-app limits.** `hearth.set_app_limit` gives one app (or a linked app, below) its own daily limit for school days, other days or both, counted by Hearth across every device and sitting inside the app's group: it never gives time, and the app is held on every device that can hold it when its minutes are used (`0` keeps it closed). It's let go by a higher limit or at midnight; `hearth.allow` doesn't lift it. Hearth never writes a limit of its own into Family Link or Family Safety; a parent's own limit there is left alone and reported (`native`), or cleared with `replace_native: true`. Where nothing can hold the app (one game on a Switch) the answer and `hearth.explain` say `not_covered`. Hearth's page has an "App limits" card on the Apps tab.
+- **`hearth.clear_app_limit`** takes off a parent's own per-app limit in Family Link or Family Safety. It refuses a blocked app, an Always allowed one and one Hearth holds right now, and has `dry_run`. `hearth.explain` now names it (`fix`) where such a limit is what stops an app, and reports Family Safety's app limits reached too.
+- **Linked apps: one app on every platform.** Hearth knows that an app's Android, Xbox and Windows keys are the same app (seeded from the starter list, e.g. Roblox, Minecraft) and suggests more by name in a "Same app?" card; nothing is linked on a name until an adult taps it (`hearth.link_app`). `block_app`, `unblock_app`, `pause`, `allow`, `explain`, `set_app_limit` and `clear_app_limit` take a linked app's name and reach every key. An adult's blocks now reach Hearth's own TVs and phones too.
+- **`hearth.switch_allow_game`** changes a Switch's allow list through Hearth (as Hearth's page does).
+- **Glint's tools for a voice satellite only while voice assistants are on.** The `glint` assistant tools now check Let voice assistants the same way Hearth's own tools do: with it off, a voice call with no user gets no Glint tools, and each tool refuses.
+- **Roles on the person entities.** Each person carries an `adult` or `kid` label from Hearth's people, for other integrations to read; a hand edit or a deleted label is put back, other labels stay. Removing Hearth takes them off.
+- **Ready for Mantel.** For the household integration that will serve Glint Panels: a Parent PIN check over an in-process signal (never a service call, so a PIN is never recorded), `hearth.kids_time` and the `hearth_kids_time_changed` event for calls with no user, and the option "Panels are served by Mantel" (off; shown once Mantel is installed), which leaves the panels to it while keeping their data.
 - **A kid's phone on Family Link and on Glint counts once.** A Family Link phone added as a source and the same kid's phone paired with Hearth through Glint were counted as two devices, their minutes added together, because the two name the phone differently. Hearth now takes them as one device when the Family Link phone's model (its Home Assistant device's) is the Glint phone's, and it's the kid's only Glint phone and only Family Link phone source of that model; Hearth's page shows them as one device the same way (by name as before otherwise). Two phones of one model, an unknown model, an adult's phone or a source with its own "Same device as" link nothing; that setting always wins, and the inferred link is never saved.
 
 ## 2026.11.61
