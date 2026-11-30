@@ -331,11 +331,9 @@ class HearthHub:
         self.glint_agent = GlintAgent(hass, self)
         # Phone approval of a switch into an adult's Google TV profile, asked for a paired TV (switch_approval.py)
         self.switch_approvals = SwitchApprovals(hass, self)
-        # Pairing kinds kept outside the entry's devices, by kind (a Glint Panel's: setup puts it here; the hub
-        # doesn't import it). Each has owns(device_id) and async approve(pairing, secret_hash, area_id) -> answer | None
+        # Pairing kinds kept outside the entry's devices, by kind (none since Glint Panels became Mantel's; the hub
+        # doesn't import one). Each has owns(device_id) and async approve(pairing, secret_hash, area_id) -> answer | None
         self.pairing_kinds: dict[str, Any] = {}
-        # The household's Glint Panels (glint_panel/), set by setup
-        self.glint_panel: Any = None
         # "Make this person an adult?", asked of the administrators once a person (adult_offer.py)
         self.adult_offers = AdultOffers(hass, self)
         # Each TV's "Share Bluetooth with Home Assistant" and its ESPHome proxy (bt_proxy.py)

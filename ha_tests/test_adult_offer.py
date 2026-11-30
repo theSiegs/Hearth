@@ -6,7 +6,8 @@ import pytest
 from homeassistant.auth import models as auth_models
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError, Unauthorized
-from pytest_homeassistant_custom_component.common import async_capture_events, async_mock_service
+from homeassistant.helpers import device_registry as dr
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_capture_events, async_mock_service
 
 from custom_components.hearth import adult_offer
 from custom_components.hearth.const import DOMAIN
@@ -284,23 +285,33 @@ async def _long_lived(hass: HomeAssistant, user, name: str):
     )
 
 
+def _mantel(hass: HomeAssistant, **options) -> MockConfigEntry:
+    """Mantel, which serves the Glint Panels (its panels' logins in its options)."""
+    entry = MockConfigEntry(domain="mantel", title="Mantel", options=options)
+    entry.add_to_hass(hass)
+    return entry
+
+
 async def test_a_panel_s_login_is_never_offered(hass: HomeAssistant, hass_ws_client) -> None:
     _alex, jordan, sent = await _household(hass)
     hub = _hub(hass)
-    # The panels' login: a wall tablet's subscription signed in as Jordan's user (kept with the panel)
-    hub.glint_panel.panels["tablet-1"] = {"name": "Hall panel", "user_id": jordan.id}
-    assert adult_offer.device_login(hass, hub, jordan) == "Hall panel"
+    # The panels' login: Mantel's options name Jordan's user as a wall tablet's
+    _mantel(hass, panel_logins=[jordan.id])
+    assert adult_offer.device_login(hass, hub, jordan) == "a Glint Panel"
     ws = await _ws_as(hass, hass_ws_client, jordan)
     assert not (await _read(hass, ws))["success"]
     assert _offers(sent) == [] and JORDAN not in hub.adult_offers.people
 
 
 async def test_a_read_on_a_panel_s_token_is_never_offered(hass: HomeAssistant, hass_ws_client) -> None:
-    """No panel record names the user, but the read came with the token a tablet saying hello signed in with."""
+    """Mantel's options don't name the user, but the read came with a token named as one of Mantel's panels."""
     _alex, jordan, sent = await _household(hass)
     hub = _hub(hass)
-    hub.glint_panel.hellos["tablet-2"] = {"name": "Kitchen panel", "signed_in_as": {"user": "x", "token": "Panels"}}
-    token = await _long_lived(hass, jordan, "Panels")
+    mantel = _mantel(hass)
+    dr.async_get(hass).async_get_or_create(
+        config_entry_id=mantel.entry_id, identifiers={("mantel", "panel:tablet-2")}, name="Kitchen panel"
+    )
+    token = await _long_lived(hass, jordan, "Kitchen panel")
     ws = await hass_ws_client(hass, hass.auth.async_create_access_token(token))
     assert not (await _read(hass, ws))["success"]
     assert _offers(sent) == [] and JORDAN not in hub.adult_offers.people
@@ -379,11 +390,10 @@ async def test_the_answer_refuses_someone_who_no_longer_qualifies(hass: HomeAssi
     assert len(_offers(sent)) == 1
     data = {"person": JORDAN, "answer": "adult"}
     # Meanwhile a wall tablet starts signing in as Jordan's user: Make adult is refused, the role isn't set
-    panels = _hub(hass).glint_panel.panels
-    panels["tablet-1"] = {"name": "Hall panel", "user_id": jordan.id}
+    mantel = _mantel(hass, panel_logins=[jordan.id])
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(DOMAIN, "adult_offer_answer", data, blocking=True, context=Context(user_id=alex.id))
-    del panels["tablet-1"]
+    hass.config_entries.async_update_entry(mantel, options={})
     # So is someone with no phone of their own any more (their phone now registered by another user)
     for entry in hass.config_entries.async_entries("mobile_app"):
         if entry.data.get("user_id") == jordan.id:

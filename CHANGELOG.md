@@ -3,6 +3,12 @@
 > **Draft.** Hearth is in early development and this document is a draft: features, settings and
 > setup steps may change or be incomplete.
 
+## Unreleased
+
+### Home Assistant integration
+
+- **Glint Panels moved to Mantel.** Wall tablets are set up, configured and served by the Mantel integration now; Hearth's own panel code is gone: no panel pairing, panel entities (Connected, View, On the tablet, the panel switches and selects), `hearth/panel/*` commands, panel services (`hearth.set_panel`, `set_panel_defaults`, `get_panel`, `change_panel_start`, `undo_panel_start`), panel hello cards on Hearth's page or their notices, and the option "Panels are served by Mantel", which is now always the case. Once Mantel has taken every panel, Hearth deletes its old panel store (`hearth.panels`) and any panel device left in its registry; until then it keeps them for Mantel. Mantel still gets the Parent PIN check, `hearth.kids_time` and the adult and kid labels from Hearth.
+
 ## 2026.11.62
 
 ### Home Assistant integration

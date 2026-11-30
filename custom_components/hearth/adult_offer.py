@@ -12,9 +12,8 @@ administrator, with exactly one person whose user it is; that person has no role
 explicit choice is never overridden), and nothing of a kid's: no parental-controls account (Family Link, Family Safety,
 Nintendo), no screen time source, no lock, no budget, schedule or bonus.
 
-And only a person's own login, never a device's (device_login): not a login a Glint Panel signs in with (its
-subscription's user, kept with the panel, or the token it signed in with) or a tablet saying hello as a panel uses,
-and not one a paired TV signs in with (a token whose name is a paired TV's, or one a Hearth TV made for another TV:
+And only a person's own login, never a device's (device_login): not a login a Glint Panel signs in with (a user
+Mantel's options name as a panel login, or a token named as one of Mantel's panel devices), and not one a paired TV signs in with (a token whose name is a paired TV's, or one a Hearth TV made for another TV:
 "Hearth household: ..."), looked at in the user's tokens and the token the refused read came with. A paired phone
 (kind mobile) is a person's own and doesn't count. The user must also have a phone of their own: at least one companion
 app (mobile_app) registered by that user (phones.user_apps); a user with none (a shared login on a wall tablet or a
@@ -119,17 +118,13 @@ def _token_of(hass: HomeAssistant, connection):
 
 def device_login(hass: HomeAssistant, hub: HearthHub, user, connection=None) -> str | None:
     """The name of the Glint Panel or paired TV that signs in as [user], or None when nothing shows it's a device's
-    login: a panel's (or a hello's) user is [user], or one of [user]'s tokens (the one [connection] signed in with
-    first) is named as a panel's token, a paired TV (not a phone: a phone is a person's own) or a token a Hearth TV
-    made for another TV. With the panels handed to Mantel, a login Mantel's options name as a panel's, or a token named
-    as one of its panel devices."""
-    from .mantel import dormant, mantel_panel_logins
+    login: Mantel's options name [user] as a panel's login, or one of [user]'s tokens (the one [connection] signed in
+    with first) is named as one of Mantel's panel devices, a paired TV (not a phone: a phone is a person's own) or a
+    token a Hearth TV made for another TV."""
+    from .mantel import mantel_panel_logins
 
-    panels = getattr(hub, "glint_panel", None)
-    logins = panels.logins() if panels is not None else []
-    if dormant(hub.entry.options):
-        # Mantel serves the panels: their logins are in its options, their names on its devices (mantel.py)
-        logins = [*logins, *mantel_panel_logins(hass)]
+    # Their logins are in Mantel's options, their names on its devices (mantel.py)
+    logins = mantel_panel_logins(hass)
     for user_id, _token, name in logins:
         if user_id is not None and user_id == user.id:
             return name

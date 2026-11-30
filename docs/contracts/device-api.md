@@ -268,8 +268,8 @@ midnight; Hearth, not the client, decides what counts:
 
 ## What Hearth interprets
 
-Person kind (`kid`/`adult`), device kind (`tv`/`mobile`; a wall tablet pairs as `panel` and is served apart, see
-[panel-config.md](panel-config.md)), the client id, usage, `app_categories`, `caps`,
+Person kind (`kid`/`adult`), device kind (`tv`/`mobile`; a wall tablet is Mantel's, and a pairing of kind `panel` is
+answered 410 `use_hello`, see [mantel.md](mantel.md)), the client id, usage, `app_categories`, `caps`,
 `kids_profile`, and `checks[]` only as display. Nothing inside client settings, and no field it doesn't know.
 
 ## Events

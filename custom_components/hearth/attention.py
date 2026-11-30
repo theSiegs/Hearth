@@ -82,7 +82,6 @@ KINDS_BY_PREFIX = (
     ("hearth_clock_", "device_clock"),
     ("hearth_pairing_", "pairing"),
     ("hearth_paired_", "pairing"),
-    ("hearth_panel_hello_", "pairing"),
     ("hearth_bedtime_", "bedtime"),
     ("hearth_native_limit_", "native_limit"),
     ("hearth_new_apps", "new_app"),

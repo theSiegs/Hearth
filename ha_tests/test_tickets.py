@@ -147,24 +147,26 @@ async def _approve(hub, device_id: str, kind: str, address: str) -> bool:
 async def test_one_id_is_never_two_kinds_whatever_the_route(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
 ) -> None:
-    """The one-id rule lives in the hub: a TV's ticket can't pair a TV over a panel's id, an approval can't pair a
-    panel over a TV's (or a TV over a panel's), and the panel can still pair again afterwards."""
-    from custom_components.hearth import glint_panel
+    """The one-id rule lives in the hub: a TV's ticket can't pair a TV over the id of a panel Mantel serves, nor an
+    approval a TV or phone over it; and Hearth pairs no panel itself (panels are Mantel's)."""
+    from homeassistant.helpers import device_registry as dr
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
 
     entry, client, secret = await _paired_tv(hass, hass_client_no_auth)
     hub = entry.runtime_data
-    panels = glint_panel.Panels.get(hass, DOMAIN)
-    assert await _approve(hub, PANEL_ID, "panel", "192.0.2.1")
-    assert panels.has(PANEL_ID)
+    mantel = MockConfigEntry(domain="mantel", title="Mantel")
+    mantel.add_to_hass(hass)
+    dr.async_get(hass).async_get_or_create(
+        config_entry_id=mantel.entry_id, identifiers={("mantel", f"panel:{PANEL_ID}")}, name="Hall panel"
+    )
 
     ticket = (await (await _ticket(client, secret, {"kind": "tv"})).json())["ticket"]
     assert (await _redeem(client, ticket, device_id=PANEL_ID)).status == 404
     await hass.async_block_till_done()
     assert PANEL_ID not in hub.devices
 
-    # A TV's request for the panel's id, approved in the hub: refused; nor a panel over the TV's id
+    # A TV's or a phone's request for the panel's id, approved in the hub: refused; a panel's pairing is never Hearth's
     assert not await _approve(hub, PANEL_ID, "tv", "192.0.2.2")
-    assert not await _approve(hub, TV_ID, "panel", "192.0.2.3")
-    assert PANEL_ID not in hub.devices and not panels.has(TV_ID)
-    # The panel itself pairs again as before
-    assert await _approve(hub, PANEL_ID, "panel", "192.0.2.4")
+    assert not await _approve(hub, PANEL_ID, "mobile", "192.0.2.3")
+    assert not await _approve(hub, "panel-ba9876543210", "panel", "192.0.2.4")
+    assert PANEL_ID not in hub.devices and "panel-ba9876543210" not in hub.devices

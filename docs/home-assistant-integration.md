@@ -235,8 +235,8 @@ when it has one, else the user's own companion apps), so an administrator can te
 - the user is active, not one Home Assistant made itself, and not an administrator;
 - the user has a phone of their own: at least one companion app (`mobile_app`) registered by that user. A login with
   none, such as one shared by wall tablets or TVs, is never offered;
-- it isn't a device's login. Not one a Glint Panel signs in with (the user its subscription signed in as, kept with
-  the panel, or a tablet saying hello as one; or a token named as a panel's is), and not one a paired TV signs in with
+- it isn't a device's login. Not one a Glint Panel signs in with (a user Mantel's options name as a panel login, or a
+  token named as one of Mantel's panel devices), and not one a paired TV signs in with
   (a token named as a paired TV, or one a Hearth TV made for another TV, "Hearth household: ..."). Both the user's
   tokens and the token the refused read came with are looked at. A paired phone is its person's own and doesn't count;
 - exactly one person has that `user_id`;
@@ -3721,16 +3721,16 @@ link go, and its device entry is removed.
 
 ## Mantel
 
-The Glint Panel code (`glint_panel/`, behind the `PanelHost` seam) moves to its own integration, **Mantel** (domain
-`mantel`). Hearth stays the one source of household roles (the person labels above) and of Parent PINs and kids' time.
+Glint Panels (wall tablets) are served by their own integration, **Mantel** (domain `mantel`): Hearth's panel code
+moved there, and Hearth serves no panel any more. Hearth stays the one source of household roles (the person labels above) and of Parent PINs and kids' time.
 Mantel reads them without importing Hearth's code or reading `hass.data` (`mantel.py`):
 
 **Parent PIN check: an in-process signal, not a service.** Mantel sends
 `async_dispatcher_send(hass, "hearth_check_parent_pin", key, pin, future)` with an `asyncio.Future` of its own, and
-waits on it. Hearth answers the future, on the event loop, with exactly what the panel path answers (the same check
-and the same lockout, `HearthPanelHost.verify_pin`): `{"person": "person.x"}`, `{"error": "no_pin"}`,
+waits on it. Hearth answers the future, on the event loop, with the check and lockout its own panel path used
+(`mantel.async_verify_parent_pin`, through `api._check_pin`): `{"person": "person.x"}`, `{"error": "no_pin"}`,
 `{"error": "locked_out", "retry_in": seconds}` or `{"error": "wrong_pin", "retry_in": seconds}` (0: no lockout yet).
-- `key` is the panel's lockout key, `panel:<device_id>` (as the panel path keys it, so lockouts carry over), at most
+- `key` is the panel's lockout key, `panel:<device_id>` (as Hearth's panel path keyed it, so lockouts carried over), at most
   128 characters; `pin` a string of at most 32. Anything else answers `{"error": "bad_request", "retry_in": 0}`
   without a check, so a key can't reach a TV's or a phone's lockout.
 - Every answer is a result, never an exception: a check that fails answers `{"error": "unavailable", "retry_in": 0}`.
@@ -3746,18 +3746,20 @@ administrator's. The event **`hearth_kids_time_changed`** `{version}` (the docum
 is fired after a recompute whose version differs from the last one fired (the first recompute after Hearth loads
 fires once, so a reader catches up after a reload).
 
-**Panels are served by Mantel** (Configure, offered only once Mantel is installed: a Mantel config entry, or the
-integration present; off by default). On, Hearth is dormant for the panels from its next load: no `Panels.attach`, no
-panel commands or services (`glint_panel.async_register` isn't called; ones registered earlier in the run stay
-registered, answering that nothing serves them), no panel entities (the select and switch platforms still load for a
-TV's Share Bluetooth switch), no `KIND_PANEL` pairing kind, no panel hellos on the page (`hearth/panel_hello`
-answers `not_set_up`). Hearth never deletes `hearth.panels` while dormant: deleting Hearth leaves it, and deleting a
-Hearth panel device is refused, so Mantel can adopt the panels from it after a restart. Turning it off once Mantel has
-adopted the panels isn't a rollback (their devices and entities have moved): restore the backup taken before.
+**The hand-off is permanent.** The option "Panels are served by Mantel" is gone from Configure, and an old entry's
+`panels_by_mantel` key is ignored (left in the options, where Mantel may read it): Hearth registers no panel command
+(`hearth/panel/*`, `hearth/panel_hello`), panel service (`set_panel`, `set_panel_defaults`, `get_panel`,
+`change_panel_start`, `undo_panel_start`), panel entity or panel pairing kind, and its page has no panel hellos. A
+pairing that says it's a panel (`POST /api/hearth/pair`, kind `panel`) answers 410 `use_hello`; a panel-kind device
+left in an old entry's devices is kept and never served. On each start Hearth looks once at its old panel store
+(`hearth.panels`): when every panel in it is Mantel's (a `("mantel", "panel:<id>")` device), the store is deleted
+(Home Assistant's `Store.async_remove`) and any panel device still in Hearth's registry (`("hearth", "panel:<id>")`,
+with its entities) is removed. While a panel there isn't Mantel's yet, the store and those devices stay for Mantel to
+adopt, and a warning says how many wait; deleting such a device by hand is allowed and never touches the store, nor
+does deleting Hearth. An unreadable store is kept and never stops setup.
 
 **Ids and logins.** A device Mantel serves as a panel (`("mantel", "panel:<id>")`) is another kind for
-`hub.owned_by_another_kind`, so no TV or phone pairs over its id. With the hand-off on, "Make this person an adult?"
-also leaves out a login Mantel's options name as a panel's (`panel_logins`, user ids) and a token named as one of
+`hub.owned_by_another_kind`, so no TV or phone pairs over its id. "Make this person an adult?" leaves out a login Mantel's options name as a panel's (`panel_logins`, user ids) and a token named as one of
 Mantel's panel devices (`adult_offer.device_login`).
 
 ## Security
