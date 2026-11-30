@@ -1,5 +1,10 @@
 # Glint Panel configuration, `glint.panel-config/1.4`
 
+> **Moving to Mantel.** Glint Panels are moving to the Mantel integration (domain `mantel`), and this contract moves
+> with them: once Mantel serves the panels, its copy in the Mantel repository's `docs/contracts/panel-config.md` is the
+> one that counts, and this file goes when Hearth's panel code is removed. What Hearth gives Mantel:
+> [mantel.md](mantel.md).
+
 Owner: the integration that serves it, `<d>` below (today Hearth, `hearth`). A Glint Panel is a wall tablet, one per
 room. Its settings live in Home Assistant. It is set up over its WebSocket (`hello`, below; a room named in it, on an
 administrator's or an adult's login, approves it at once, else an adult picks its room in Home Assistant), and it gets
