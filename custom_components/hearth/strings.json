@@ -1341,6 +1341,24 @@
         }
       }
     },
+    "clear_app_limit": {
+      "name": "Clear an app's own limit",
+      "description": "Takes the per-app limit a parent set in Family Link (an Android app) or Family Safety (an Xbox or Windows app) off an app, so only the device's and Hearth's limits apply. Refused for a blocked app (a limit write would unblock it) and an app Hearth keeps Always allowed; waits while Hearth holds the app. Nothing is kept or put back later. The answer has a row per kid: cleared, would_clear (dry run), no_limit, refused or failed, with why.",
+      "fields": {
+        "people": {
+          "name": "People",
+          "description": "Which kids; every kid with Family Link or Family Safety when empty."
+        },
+        "app": {
+          "name": "App",
+          "description": "An Android package name (com.example.app) or Family Safety's app id of an Xbox or Windows app (x:..., appx:..., win32:...)."
+        },
+        "dry_run": {
+          "name": "Dry run",
+          "description": "Only say what would change."
+        }
+      }
+    },
     "always_allow": {
       "name": "Keep apps always allowed",
       "description": "The apps Hearth keeps Always allowed in Family Link (unlimited time: they work through Hearth's device lock and Family Link's daily limit), Glint and Glint Phone for every kid unless changed. Adds apps for some kids (every kid when empty), takes them off (remove: what Hearth wrote goes back to the setting it had), or asks again after a parent changed one in Family Link. bedtime keeps each kid's \"Allow apps with unlimited time during downtime\" on, so these apps work at bedtime too; it lets every always allowed app through bedtime, not only these.",

@@ -303,6 +303,23 @@ release_stray_pauses:
       selector:
         boolean:
 
+clear_app_limit:
+  fields:
+    people:
+      selector:
+        entity:
+          domain: person
+          multiple: true
+    app:
+      required: true
+      example: "com.whatsapp"
+      selector:
+        text:
+    dry_run:
+      default: false
+      selector:
+        boolean:
+
 always_allow:
   fields:
     people:

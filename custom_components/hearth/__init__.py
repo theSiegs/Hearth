@@ -36,6 +36,7 @@ from .websocket import async_register_commands
 from .pause import async_load_pauses, end_app_pause, pausable, set_app_pause, set_pause
 from .places import ARRIVE, LEAVE
 from .bt_proxy import SIGNAL_BT_CAPABLE
+from . import app_limits
 from . import adult_offer, bt_proxy, client_settings_ws, glint_api, llm_api, notify_service, panel, suggest_push, todo_ws, weekly_ws
 from . import glint_panel
 from .glint_panel_seam import HearthPanelHost
@@ -439,6 +440,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         supports_response=SupportsResponse.OPTIONAL,
     )
     _register_app_blocks(hass, loaded_household)
+    # A provider's own per-app limits, through Hearth (app_limits.py)
+    app_limits.async_register_services(hass, loaded_household)
     _register_answer_request(hass)
     _register_dismiss_suggestion(hass)
     _register_exception_services(hass, loaded_household, group_id)

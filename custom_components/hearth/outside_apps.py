@@ -274,7 +274,9 @@ class OutsideAppChanges:
                         Look(
                             f"{person}|fs:{entity_id}", person, "Family Safety", lists,
                             frozenset({f"{FS_DOMAIN}.pause_app", f"{FS_DOMAIN}.resume_app", f"{FS_DOMAIN}.pause_apps",
-                                       f"{FS_DOMAIN}.block_app", f"{FS_DOMAIN}.unblock_app"}),
+                                       f"{FS_DOMAIN}.block_app", f"{FS_DOMAIN}.unblock_app",
+                                       # Hearth's own app limit writes (app_limits.py: hearth.clear_app_limit)
+                                       f"{FS_DOMAIN}.set_app_time_limit", f"{FS_DOMAIN}.remove_app_time_limit"}),
                         )
                     )
         return looks

@@ -2620,6 +2620,16 @@ class Household:
         else:
             packages = set()
         blocked += self.sync.app_limits_reached(person, packages, midnight)
+        # ... and a parent's own Family Safety app limit of an Xbox or Windows app (app_limits.py)
+        from .app_limits import fs_limits_reached
+
+        if app is not None:
+            fs_apps = {app}
+        elif group is not None and group != ALL and (target := self.group(group)) is not None:
+            fs_apps = set(self._group_apps(target, membership, with_fs=True))
+        else:
+            fs_apps = set()
+        blocked += fs_limits_reached(self, person, fs_apps, midnight)
         # Hearth's own block of the app (hearth.block_app, or a block rule: browsers, AI companion apps): no allow lifts it
         if app is not None:
             blocked += self.blocks.explain(person, app)

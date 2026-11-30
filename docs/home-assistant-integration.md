@@ -1154,6 +1154,43 @@ apps Always allowed in Family Link for every kid with Family Link (`always_allow
   allowed in Family Link (Hearth keeps it so): it works through Hearth's device lock and Family Link's daily limit.
   Family Link's bedtime stops it: "Allow apps with unlimited time during downtime" is off for Sam."
 
+### App limits
+
+A per-app limit goes through Hearth like every other kid control (`app_limits.py`): never
+`familylink.set_app_daily_limit` or `microsoft_family_safety.remove_app_time_limit` directly.
+
+**A parent's own app limit taken off.** `hearth.clear_app_limit` (`app`: an Android package or Family Safety's app id
+of an Xbox or Windows app; `people`: the kids, every kid with the provider by default; `dry_run`), adults only. It
+takes the provider's own per-app limit off the app, so only the device's limits and Hearth's apply:
+
+- Family Link: `familylink.set_app_daily_limit` with `minutes: -1` (no limit of its own).
+- Family Safety: `microsoft_family_safety.remove_app_time_limit` with the app's name and platform (`xbox`, `windows`)
+  from the kid's Applications sensor.
+
+Family Link keeps one setting per child and app, which Hearth's pauses, the Always allowed list, the stray-pause
+release and a parent all write. So the limit is cleared only when nothing else stands on that setting, read from whole
+lists only (a list missing or cut short refuses):
+
+- **A blocked app is refused**: a limit written to it can lift the block. In Family Safety a blocked app (a parent's
+  block, Hearth's own, or Family Safety's pause, which is a block) is refused too.
+- **An app Hearth keeps Always allowed is refused**: that `-2` is Hearth's own (take it off with
+  `hearth.always_allow` `remove`).
+- **An app Hearth holds waits**: one it pauses now, may have paused (a call that failed part-way), or that Family Link
+  has a pause record of. Its setting is then the pause's 1 minute: `-1` would lift the pause and the resume would keep
+  the `-1`. Not within 3 minutes of Hearth letting go of a hold of the kid's either (the list may still show it).
+- **An app with no limit of its own is left alone** (`no_limit`): `-1` and `-2` aren't limits, nor is one switched
+  off.
+
+It is a one-shot: nothing is kept or put back, and a parent who sets a limit again later has made the latest change.
+The calls are Hearth's own in the action log, so the outside-change notices don't tell them (Family Safety's
+`set_app_time_limit` and `remove_app_time_limit` are in its own-call set, like Family Link's `set_app_daily_limit`).
+The answer is `{app, dry_run, results: [{person, app, provider, result, limit_minutes, why}]}`, `result` being
+`cleared`, `would_clear` (dry run), `no_limit`, `refused` or `failed`; one kid's refusal doesn't stop the others.
+
+`hearth.explain` names it: Family Link's `app_limit` entries (a parent's limit used up today on a device) carry
+`fix: "hearth.clear_app_limit"`, and a parent's Family Safety app limit used up today (`usage_minutes` at or past
+`limit_minutes` in the Applications sensor) is an `app_limit` entry too (`provider: "Family Safety"`, the same `fix`).
+
 ### Outside app changes
 
 When an app gets more room in a parental-controls app and Hearth didn't do it, every adult's phone is told
