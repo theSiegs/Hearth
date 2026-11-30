@@ -1191,6 +1191,43 @@ The answer is `{app, dry_run, results: [{person, app, provider, result, limit_mi
 `fix: "hearth.clear_app_limit"`, and a parent's Family Safety app limit used up today (`usage_minutes` at or past
 `limit_minutes` in the Applications sensor) is an `app_limit` entry too (`provider: "Family Safety"`, the same `fix`).
 
+**Hearth's own app limit.** `hearth.set_app_limit` (`app`; `minutes`: 0 to 1440, `null` takes it off; `days`:
+`school_days`, `other_days` or `both`; `people`: the kids, every kid by default; `replace_native`), adults only. Kept
+with Hearth's storage helper (`hearth.app_limits.<entry>`), at most 100 a kid; Hearth's page has an **App limits**
+card on the Apps tab (each kid's limits with today's minutes, Take off, and a form) and a chip on the app's row in
+Every app. `hearth/config` carries it as `app_limits`.
+
+- **Shared minutes.** "WhatsApp: 60 minutes a day" is 60 minutes across every device and source of the kid's, each
+  device counted once as Hearth counts everything, not Family Link's per-device count.
+- **A ceiling inside the category.** The app still counts toward its category and daily time; its own limit only
+  stops it sooner and never gives time. `0` keeps it closed that kind of day.
+- **Held through Hearth's holds.** Once its minutes reach the limit (`hearth_app_limit_reached`: `person`, `app`,
+  `limit_minutes`; an action log hold with reason `app_limit`), the app is held as an adult's pause of it: Family
+  Link's `pause_app`, Family Safety's `pause_app` (an Xbox or Windows app on its chosen platforms), and on Hearth's
+  TVs and phones a group with no time left in the state document (`id: "app_limit:<app>"`, `paused` with reason
+  "Daily limit reached", until midnight). It is one more reason in the enforcer (`why: app_limit` on Hearth's page),
+  so an app held for School time, a pause, the schedule, bedtime or a budget too is resumed only when none is left.
+- **Let go** by a higher limit, the limit taken off, or midnight. An allow doesn't lift it (an allow of the app lifts
+  its category's hold, not its own limit), nor does its category's bonus. Unlimited holds nothing while it runs.
+  Right after a start a limit reached today stays held while the sources settle.
+- **No native write.** Hearth never writes a Family Link or Family Safety app limit for its own limit (no native
+  backstop, by design): `pause_app` keeps and puts back whatever a parent set there. A parent's own limit of
+  the app stays theirs and is named in the answer (`native`); one lower than Hearth's cuts in first, and
+  `hearth.explain` says so. `replace_native: true` also clears it (the `hearth.clear_app_limit` write, with its
+  guards, answered in `replaced`), so Hearth's limit alone applies. A parent who sets one again later has made the
+  latest change, and it stands.
+- **`not_covered`**, in the answer and in `hearth.explain`: what can't hold the app, said and never worked around:
+  a Switch can't limit one game (Hearth never suspends the whole Switch for one capped or blocked title); an Xbox or
+  Windows app on a platform Hearth doesn't hold for the kid, or a Family Safety without `pause_app`; an Android app a
+  parent made Always allowed in Family Link (never paused, as for a budget); an Android app of a kid with no Family
+  Link (only Hearth's own TVs and phones hold it).
+- Refused: an app Hearth never holds (its own, Family Link's, the system's, keyboards, launchers, the Accessibility
+  apps) and one it keeps Always allowed for the kid. Taking a limit off always works.
+- `hearth.explain` of an app held by its limit: `blocked_by` has `{kind: app_limit, by: "hearth.set_app_limit",
+  provider: "Hearth", app, limit_minutes, used_minutes, until, fix: "hearth.set_app_limit"}`.
+
+The answer: `{app, people: {person: {weekday, weekend, today, used, held, native, not_covered}}, replaced?}`.
+
 ### Outside app changes
 
 When an app gets more room in a parental-controls app and Hearth didn't do it, every adult's phone is told
@@ -2453,6 +2490,10 @@ time doesn't end it, only `hearth.pause_end` or its end does. An allow doesn't l
 lists it as `pause` with its `app` or `group`. A person can have several, besides a family pause.
 `hearth.pause_end` with the same `app` or `group` ends that one; without either (or with `group: all`) it ends only
 the family pause.
+
+An app limit used up (`hearth.set_app_limit`, App limits) is sent the same way while it holds the app:
+`{id: "app_limit:<app>", name: "<name> (daily limit reached)", minutes_left: 0, apps, paused: {until: midnight,
+reason: "Daily limit reached", name}}`; its `apps` are the Android packages of the app (a linked app's every one).
 
 ### Household summary
 

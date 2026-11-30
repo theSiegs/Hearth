@@ -320,6 +320,39 @@ clear_app_limit:
       selector:
         boolean:
 
+set_app_limit:
+  fields:
+    people:
+      selector:
+        entity:
+          domain: person
+          multiple: true
+    app:
+      required: true
+      example: "com.whatsapp"
+      selector:
+        text:
+    minutes:
+      required: true
+      example: 60
+      selector:
+        number:
+          min: 0
+          max: 1440
+          unit_of_measurement: min
+    days:
+      default: both
+      selector:
+        select:
+          options:
+            - school_days
+            - other_days
+            - both
+    replace_native:
+      default: false
+      selector:
+        boolean:
+
 always_allow:
   fields:
     people:

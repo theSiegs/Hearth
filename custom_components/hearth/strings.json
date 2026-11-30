@@ -1359,6 +1359,32 @@
         }
       }
     },
+    "set_app_limit": {
+      "name": "Set an app's daily limit",
+      "description": "Hearth's own daily limit for one app: its minutes added up across every device and source, inside its category's limit (it only stops the app sooner). Once used up, Hearth holds the app the way a pause does (Family Link, Family Safety, Hearth's TVs and phones) until a higher limit or midnight; an allow doesn't lift it. Hearth never writes a Family Link or Family Safety app limit for it. The answer names a parent's own limit of the app and what can't hold it (not_covered: a Switch can't limit one game).",
+      "fields": {
+        "people": {
+          "name": "People",
+          "description": "Which kids; every kid when empty."
+        },
+        "app": {
+          "name": "App",
+          "description": "An Android package name (com.example.app) or Family Safety's app id of an Xbox or Windows app."
+        },
+        "minutes": {
+          "name": "Minutes",
+          "description": "Minutes a day, 0 to 1440 (0 keeps it closed); empty takes the limit off."
+        },
+        "days": {
+          "name": "Days",
+          "description": "School days, other days, or both."
+        },
+        "replace_native": {
+          "name": "Replace a parent's own limit",
+          "description": "Also clear a parent's own Family Link or Family Safety limit of the app, so Hearth's alone applies."
+        }
+      }
+    },
     "always_allow": {
       "name": "Keep apps always allowed",
       "description": "The apps Hearth keeps Always allowed in Family Link (unlimited time: they work through Hearth's device lock and Family Link's daily limit), Glint and Glint Phone for every kid unless changed. Adds apps for some kids (every kid when empty), takes them off (remove: what Hearth wrote goes back to the setting it had), or asks again after a parent changed one in Family Link. bedtime keeps each kid's \"Allow apps with unlimited time during downtime\" on, so these apps work at bedtime too; it lets every always allowed app through bedtime, not only these.",

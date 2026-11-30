@@ -167,6 +167,8 @@ WHY_BUDGET = "budget"
 WHY_SCHOOL = "school_time"
 WHY_PAUSE = "pause"
 WHY_SCHEDULE = "schedule"
+# An app limit of Hearth's used up today (app_limits.py)
+WHY_APP_LIMIT = "app_limit"
 # A Family Link pause Hearth keeps as it was while the app is blocked (app_blocks.py): neither paused nor resumed
 WHY_BLOCKED = "blocked_app"
 # A change seen this soon after Hearth's own call is taken as Hearth's (the integration catching up), not a parent's
@@ -841,8 +843,11 @@ class Enforcement:
         sleep_locks_devices_of=None,
         device_bedtime_of=None,
         fs_blocks_of=None,
+        app_limited_of=None,
     ) -> None:
-        """[apps_of]: a group id's packages for a person (for All screen time, every app of theirs). [lifted_of]: what
+        """[app_limited_of]: the apps whose Hearth app limit a person used up today (app_limits.py), held like an
+        adult's pause of them (an allow doesn't lift them) until a higher limit or midnight.
+        [apps_of]: a group id's packages for a person (for All screen time, every app of theirs). [lifted_of]: what
         a person's allows lift (Lifted); [school_time_of]: whether an enforcer's child is in School time now;
         [groups_of_app]: an app's groups; [granted_of]: what a person's parent grants lift, by enforcer kind (the
         held items: grants.py); [paused_of]: the packages an adult paused for a person; [device_lifted_of]: what extra
@@ -916,6 +921,15 @@ class Enforcement:
                 # phone or tablet without a Hearth app has nothing else holding it); let go before midnight
                 if e.kind == FAMILY_LINK and ALL in paused_groups and not near_midnight(now):
                     paused.add(DEVICES)
+            # An app limit used up (app_limits.py): its apps as a pause holds them; one a parent gave unlimited time in
+            # Family Link stays usable, as for a budget
+            limited = (
+                paused_wanted(e, app_limited_of(e.person), self.hass.services.has_service(FS_DOMAIN, "pause_app"))
+                if app_limited_of
+                else set()
+            )
+            if e.kind == FAMILY_LINK:
+                limited -= always_allowed
             scheduled = (
                 schedule_wanted(
                     e,
@@ -949,7 +963,7 @@ class Enforcement:
                 not_on = [n for n in not_on if n["platform"] in held_whole]
                 if not_on:
                     platform_open.setdefault(e.person, []).extend(not_on)
-            wanted_now[e.key] = (budget | school | paused | scheduled) - granted - device_lifted - set(spared)
+            wanted_now[e.key] = (budget | school | paused | limited | scheduled) - granted - device_lifted - set(spared)
             if e.kind == NINTENDO and not self._switch_gate(e, SWITCH in wanted_now[e.key], verdict, now, days):
                 wanted_now[e.key].discard(SWITCH)
             if e.kind == FAMILY_LINK and exempt_of:
@@ -970,6 +984,8 @@ class Enforcement:
                 if item in school
                 else WHY_PAUSE
                 if item in paused
+                else WHY_APP_LIMIT
+                if item in limited
                 else WHY_SCHEDULE
                 if item in scheduled and item not in budget
                 else WHY_BUDGET

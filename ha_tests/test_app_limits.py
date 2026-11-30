@@ -295,6 +295,29 @@ async def test_family_safety_guards(hass: HomeAssistant, hass_client_no_auth: Cl
     assert calls["remove_app_time_limit"] == []
 
 
+async def test_hearth_s_own_limit_of_an_xbox_app_pauses_it_through_family_safety(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, monkeypatch
+) -> None:
+    """Shared minutes of an Xbox app: its Family Safety usage counts (a source of the kid's), and once used up it is
+    paused through Family Safety's pause_app; a Windows app on a platform Hearth doesn't hold is said, not held."""
+    calls = await _sam_on_family_safety(hass, hass_client_no_auth)
+    household = _household(hass)
+    answer = await _call(hass, "set_app_limit", {"app": PAINT, "minutes": 30}, response=True)
+    assert answer["people"][SAM]["not_covered"] == [
+        {"provider": "Family Safety", "why": "Hearth doesn't hold Windows apps for them (Configure > Enforce)"}
+    ]
+    await _call(hass, "set_app_limit", {"app": RACER, "minutes": 30}, response=True)
+    assert calls["pause_app"] == []
+    # Used up (as counted): Family Safety pauses it, and lets it go once raised
+    monkeypatch.setattr(household.app_limits, "minutes_used", lambda day, app: 31.0 if app == RACER else 0.0)
+    household.recompute()
+    await hass.async_block_till_done()
+    assert [dict(c.data) for c in calls["pause_app"]] == [{"entity_id": FAMILY_SAFETY, "apps": [RACER]}]
+    assert household.enforcement._why[f"family_safety|{SAM}"][RACER] == "app_limit"
+    await _call(hass, "set_app_limit", {"app": RACER, "minutes": 60}, response=True)
+    assert [dict(c.data) for c in calls["resume_app"]] == [{"entity_id": FAMILY_SAFETY, "apps": [RACER]}]
+
+
 async def test_explain_says_a_family_safety_app_limit_was_used_up(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
 ) -> None:

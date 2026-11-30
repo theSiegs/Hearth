@@ -396,6 +396,8 @@ def config_document(hass: HomeAssistant, hub) -> dict[str, Any]:
         "app_blocks": household.blocks.page(),
         # The apps Hearth keeps Always allowed in Family Link, and the bedtime setting (always_allowed.py)
         "always_allowed": household.always.page(),
+        # Hearth's own app limits, each kid's, with today's minutes (app_limits.py)
+        "app_limits": household.app_limits.page(),
         "push_server": options.get(CONF_PUSH_SERVER),
         "parent_pins": sorted(parent_pin.stored_pins(options)),
         "school_days": dict(options.get(CONF_SCHOOL_DAYS) or {}),

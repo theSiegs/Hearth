@@ -890,6 +890,25 @@ test("the other tabs: names first with ids in tooltips, Home Assistant's other u
   assert.match(html, /title="sensor.sam_tablet_screen_time"><div>Sam&#39;s tablet<\/div><div class="muted small">Counts in Games</);
 });
 
+test("App limits: each kid's limits with today's minutes and Take off, a form to set one, a chip on the app's row", () => {
+  const p = panel();
+  p._config.apps = [{ package: "com.whatsapp", name: "WhatsApp", group: "other" }];
+  assert.doesNotMatch(p._appsTab(), /App limits<\/h3>/);
+  p._config.app_limits = { kids: [{ person: "person.sam", limits: [] }] };
+  let html = p._appsTab();
+  assert.match(html, /<h3><ha-icon icon="mdi:timer-sand"><\/ha-icon>App limits<\/h3>/);
+  assert.match(html, /No app limits yet/);
+  assert.match(html, /data-action="app-limit-save"/);
+  p._config.app_limits = {
+    kids: [{ person: "person.sam", limits: [{ app: "com.whatsapp", name: "WhatsApp", weekday: 60, weekend: null, today: 60, used: 61.4, reached: true, held: true }] }],
+  };
+  html = p._appsTab();
+  assert.match(html, /WhatsApp <span class="chip small out">used up today<\/span>/);
+  assert.match(html, /School days 60 min · other days no limit · 61 min today/);
+  assert.match(html, /data-action="app-limit-remove" data-app="com.whatsapp" data-name="WhatsApp" data-person="person.sam"/);
+  assert.match(html, /<span class="chip small">daily limit for Sam<\/span>/);
+});
+
 test("the Chores card: today's list with tick, Give and Undo, the tasks and the balance", () => {
   const p = panel();
   p._tab = "kids";
