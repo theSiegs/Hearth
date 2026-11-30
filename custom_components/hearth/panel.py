@@ -398,6 +398,8 @@ def config_document(hass: HomeAssistant, hub) -> dict[str, Any]:
         "always_allowed": household.always.page(),
         # Hearth's own app limits, each kid's, with today's minutes (app_limits.py)
         "app_limits": household.app_limits.page(),
+        # The household's linked apps in use, and "Same app?" suggestions (app_limits.py)
+        "app_links": household.app_links.page(),
         "push_server": options.get(CONF_PUSH_SERVER),
         "parent_pins": sorted(parent_pin.stored_pins(options)),
         "school_days": dict(options.get(CONF_SCHOOL_DAYS) or {}),

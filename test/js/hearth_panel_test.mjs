@@ -909,6 +909,22 @@ test("App limits: each kid's limits with today's minutes and Take off, a form to
   assert.match(html, /<span class="chip small">daily limit for Sam<\/span>/);
 });
 
+test("Same app?: a name-matched app waits for a tap (Same app, Not the same); linked apps list their keys", () => {
+  const p = panel();
+  p._config.app_links = { links: [], suggestions: [] };
+  assert.doesNotMatch(p._appsTab(), /Same app\?<\/h3>/);
+  p._config.app_links = {
+    links: [{ app: "roblox", name: "Roblox", keys: ["android:com.roblox.client", "xbox:342226876"] }],
+    suggestions: [{ app: "minecraft", name: "Minecraft", item: "x:xboxplt:00a1", item_name: "Minecraft", where: "Family Safety", key: "fs:xboxplt:00a1" }],
+  };
+  const html = p._appsTab();
+  assert.match(html, /<h3><ha-icon icon="mdi:link-variant"><\/ha-icon>Same app\?<\/h3>/);
+  assert.match(html, /Family Safety · the same app as Minecraft\?/);
+  assert.match(html, /data-action="app-link" data-app="minecraft" data-item="x:xboxplt:00a1"/);
+  assert.match(html, /data-action="app-unlink" data-app="minecraft" data-item="x:xboxplt:00a1"/);
+  assert.match(html, /<div title="roblox">Roblox<\/div>\s*<div class="muted small">android:com.roblox.client, xbox:342226876/);
+});
+
 test("the Chores card: today's list with tick, Give and Undo, the tasks and the balance", () => {
   const p = panel();
   p._tab = "kids";

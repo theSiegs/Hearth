@@ -1228,6 +1228,41 @@ Every app. `hearth/config` carries it as `app_limits`.
 
 The answer: `{app, people: {person: {weekday, weekend, today, used, held, native, not_covered}}, replaced?}`.
 
+#### Linked apps
+
+One app on every platform (`AppLinks` in `app_limits.py`): a household app is a slug with a name and a set of
+catalog keys (`android:<package>`, `pfn:<package family>`, `fs:<platform>:<hex>`, `switch:<id>`, `xbox:<id>`,
+`msstore:<id>`, `name:<platform>:<name>`, the forms and normalizer of `categories.py`). An item belongs to it when one
+of its own keys is the app's.
+
+- **Seeded** from the starter list's `app` slugs; a product's per-platform slugs are one app (`roblox-xbox` and
+  `roblox-windows` are Roblox, `minecraft-windows` is Minecraft), named by the name its keys give most often.
+- **Suggested, never linked, by name.** "Same app?" on Hearth's page (Apps, next to Check these) lists an app of a
+  kid's Family Link or Family Safety list, or one Hearth's devices reported, whose name (normalized, a platform's word
+  at its end dropped) is a linked app's but that isn't linked. One tap links it (`hearth.link_app`); **Not the same**
+  takes it off and never suggests it again. A wrong link would carry a block or a limit onto the wrong app, which is
+  why a person confirms it. The card also lists the linked apps the household uses (a rule names them, or an adult
+  changed them) with their keys. `hearth/config` carries it as `app_links` (`links`, `suggestions`).
+- `hearth.link_app` (`app`: the slug, lowercase letters, digits and dashes, a new one starting a household app of its
+  own named `name`; `key`: an Android package, Family Safety's app id, a Switch game's id; `same`, true by default),
+  adults only. One key is one app: one linked to another app is refused until taken off it. Kept with Home
+  Assistant's storage helper (`hearth.app_links.<entry>`), for this household only (never shared).
+- **Kept apart from categories.** An app stays in one category at most; the link only says which keys are the same
+  app. A rule names `app` (a key, or a slug: every key of it) or `group` (a category). Naming one key is still a
+  per-platform rule: only a slug reaches every key.
+- **Rules that take a slug**: `hearth.block_app` and `unblock_app`, `hearth.pause` and `pause_end`, `hearth.allow`
+  and `allow_end` (one allow per key: `id` is a list), `hearth.explain` (each key explained, together: `allowed` only
+  when every key is, `blocked_by` every key's, `keys` each one's short answer, `not_covered`),
+  `hearth.set_app_limit` (minutes of every key together) and `hearth.clear_app_limit` (each key). A slug becomes the
+  keys a kid has: its Android packages, and the ids of the kid's Family Safety apps that are it (their Applications
+  lists name an Xbox app by an id of this household's, so an Xbox app joins a link through "Same app?"). A slug with
+  none for them is refused ("link one: Same app?").
+- **Blocks reach Hearth's own TVs and phones.** An adult's block (`hearth.block_app`) of an Android app is sent in the
+  person's state document as a group with no time left (`{id: "block:<package>", name: "<name> (blocked)",
+  minutes_left: 0, apps, paused: {until: null, reason: "Blocked", name}}`), so a Hearth TV (Google TV ignores Family
+  Link's limits) holds it too; a block a parent took back in Family Link isn't sent. The Switch can't be blocked per
+  title: `not_covered` says so.
+
 ### Outside app changes
 
 When an app gets more room in a parental-controls app and Hearth didn't do it, every adult's phone is told

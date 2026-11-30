@@ -573,7 +573,7 @@
         },
         "app": {
           "name": "App",
-          "description": "Pause only this app (its package name), not every app."
+          "description": "Pause only this app (its package name, or a linked app's id: each of its apps), not every app."
         },
         "group": {
           "name": "Group",
@@ -865,7 +865,7 @@
         },
         "app": {
           "name": "App",
-          "description": "One app, by its package name. Or a group."
+          "description": "One app, by its package name (or a linked app's id: each of its apps). Or a group."
         },
         "group": {
           "name": "Group",
@@ -929,7 +929,7 @@
         },
         "app": {
           "name": "App",
-          "description": "An app, by its package name. Or a group."
+          "description": "An app, by its package name (or a linked app's id: its apps together). Or a group."
         },
         "group": {
           "name": "Group",
@@ -1315,11 +1315,11 @@
         },
         "app": {
           "name": "App",
-          "description": "The app's Android package name, or its Family Safety app id (x:..., appx:..., win32:...)."
+          "description": "The app's Android package name, its Family Safety app id (x:..., appx:..., win32:...), or a linked app's id (roblox: each of its apps)."
         },
         "apps": {
           "name": "Apps",
-          "description": "Several apps' package names or Family Safety app ids."
+          "description": "Several apps' package names, Family Safety app ids or linked apps' ids."
         }
       }
     },
@@ -1351,7 +1351,7 @@
         },
         "app": {
           "name": "App",
-          "description": "An Android package name (com.example.app) or Family Safety's app id of an Xbox or Windows app (x:..., appx:..., win32:...)."
+          "description": "An Android package name (com.example.app), Family Safety's app id of an Xbox or Windows app (x:..., appx:..., win32:...), or a linked app's id (roblox: each of its apps)."
         },
         "dry_run": {
           "name": "Dry run",
@@ -1369,7 +1369,7 @@
         },
         "app": {
           "name": "App",
-          "description": "An Android package name (com.example.app) or Family Safety's app id of an Xbox or Windows app."
+          "description": "An Android package name (com.example.app), Family Safety's app id of an Xbox or Windows app, or a linked app's id (roblox: its minutes on every platform together)."
         },
         "minutes": {
           "name": "Minutes",
@@ -1382,6 +1382,28 @@
         "replace_native": {
           "name": "Replace a parent's own limit",
           "description": "Also clear a parent's own Family Link or Family Safety limit of the app, so Hearth's alone applies."
+        }
+      }
+    },
+    "link_app": {
+      "name": "Link the same app",
+      "description": "Says an app on one platform is a linked app of the household (Same app?): a block, pause, allow, explain or app limit naming the linked app (its id, like roblox) then reaches it too. Linked apps start from Hearth's list; Hearth only suggests by name and never links one by itself. same: false takes the app off and never suggests it again.",
+      "fields": {
+        "app": {
+          "name": "Linked app",
+          "description": "The linked app's id (lowercase, like roblox or minecraft); a new one starts a household app of its own."
+        },
+        "key": {
+          "name": "App",
+          "description": "The app on one platform: an Android package, Family Safety's app id, or a Switch game's id."
+        },
+        "same": {
+          "name": "Same app",
+          "description": "On (the default): link it. Off: it isn't the same app."
+        },
+        "name": {
+          "name": "Name",
+          "description": "A new household app's name."
         }
       }
     },
@@ -1431,11 +1453,11 @@
         },
         "app": {
           "name": "App",
-          "description": "The app's Android package name, or its Family Safety app id (x:..., appx:..., win32:...)."
+          "description": "The app's Android package name, its Family Safety app id (x:..., appx:..., win32:...), or a linked app's id (roblox: each of its apps)."
         },
         "apps": {
           "name": "Apps",
-          "description": "Several apps' package names or Family Safety app ids."
+          "description": "Several apps' package names, Family Safety app ids or linked apps' ids."
         }
       }
     },

@@ -55,6 +55,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 import logging
+import re
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.helpers.storage import Store
@@ -596,6 +597,373 @@ class AppLimits:
         return {"kids": [{"person": p, "limits": self.view(p)} for p in self.household.blocks.kids()]}
 
 
+# Linked apps: one household app, every platform's keys
+
+
+# A starter slug's per-product ending: "roblox-xbox" and "roblox-windows" are one app, Roblox
+_PRODUCT_SUFFIXES = ("-windows", "-xbox", "-android", "-switch", "-mobile", "-pc")
+# Words a platform's name of an app may add ("Roblox - Xbox", "Minecraft for Windows")
+_PLATFORM_WORDS = ("for windows", "for xbox", "windows", "xbox", "android", "mobile", "pc", "switch")
+MAX_LINK_KEYS = 50
+
+
+def base_slug(slug: str) -> str:
+    for suffix in _PRODUCT_SUFFIXES:
+        if slug.endswith(suffix) and len(slug) > len(suffix):
+            return slug[: -len(suffix)]
+    return slug
+
+
+def plain_name(name: str) -> str:
+    """An app's name to match on: the catalog's normalizer, with a platform's word at its end dropped."""
+    from .categories import normalize_name
+
+    found = normalize_name(name)
+    for word in _PLATFORM_WORDS:
+        if found.endswith(f" {word}"):
+            return found[: -len(word) - 1].strip()
+    return found
+
+
+def catalog_keys(item: str) -> set[str]:
+    """The catalog keys a counted or held item is known by (categories.category_keys, its name keys too); a Windows
+    program (win32:..., which has none) by itself."""
+    from .categories import category_keys
+
+    if not isinstance(item, str) or not item:
+        return set()
+    if item.startswith("win32:"):
+        return {item}
+    return set(category_keys(item))
+
+
+class AppLinks:
+    """The household's apps: a slug -> {name, keys} each, the same app on every platform (docs: Linked apps).
+
+    Seeded from the starter list's `app` slugs (a product's per-platform slugs are one app). An adult adds a key
+    ("Same app?", one tap: hearth.link_app) or takes one off; Hearth never links on a name alone, it only suggests.
+    Kept for this household only, with Home Assistant's storage helper. Keys are catalog keys (android:<package>,
+    pfn:<family>, fs:<platform>:<hex>, switch:<id>, xbox:<id>, msstore:<id>, name:<platform>:<name>), so an item
+    belongs to an app when one of its own keys is the app's."""
+
+    def __init__(self, hass, household: Household, entry_id: str) -> None:
+        self.hass = hass
+        self.household = household
+        self._store: Store[dict[str, Any]] = Store(hass, 1, f"hearth.app_links.{entry_id}")
+        # slug -> {name, added: [keys], removed: [keys]}: the household's own changes over the starter's
+        self.own: dict[str, dict[str, Any]] = {}
+        # "slug|key" of suggestions an adult said aren't the same app
+        self.dismissed: set[str] = set()
+        self._seeded: tuple[int, dict[str, dict[str, Any]]] | None = None
+        self._links: tuple[Any, dict[str, dict[str, Any]]] | None = None
+
+    async def async_load(self) -> None:
+        stored = await self._store.async_load() or {}
+        own = stored.get("own")
+        for slug, link in (own.items() if isinstance(own, dict) else ()):
+            if isinstance(slug, str) and slug and isinstance(link, dict):
+                self.own[slug] = {
+                    "name": str(link.get("name") or "")[:64] or None,
+                    "added": [k for k in link.get("added") or [] if isinstance(k, str)][:MAX_LINK_KEYS],
+                    "removed": [k for k in link.get("removed") or [] if isinstance(k, str)][:MAX_LINK_KEYS],
+                }
+        self.dismissed = {d for d in stored.get("dismissed") or [] if isinstance(d, str)}
+        self._links = None
+
+    def _data(self) -> dict[str, Any]:
+        return {"own": self.own, "dismissed": sorted(self.dismissed)}
+
+    def _save(self) -> None:
+        self._links = None
+        self._store.async_delay_save(self._data, 5)
+
+    async def async_flush(self) -> None:
+        await self._store.async_save(self._data())
+
+    # The links
+
+    def _starter(self) -> dict[str, dict[str, Any]]:
+        """The starter list's apps: base slug -> {name, keys}."""
+        starter = getattr(getattr(self.household, "categories_book", None), "starter", None)
+        by_app = getattr(starter, "by_app", None) or {}
+        if self._seeded is not None and self._seeded[0] == id(by_app):
+            return self._seeded[1]
+        found: dict[str, dict[str, Any]] = {}
+        names: dict[str, list[str]] = {}
+        for slug, keys in sorted(by_app.items()):
+            base = base_slug(slug)
+            link = found.setdefault(base, {"name": None, "keys": set()})
+            link["keys"] |= set(keys)
+            for key in keys:
+                if name := (starter.keys.get(key) or {}).get("name"):
+                    # "Roblox - Windows" names the product; the app is Roblox
+                    for word in (" - Windows", " - Xbox", " for Windows", " Standard Edition"):
+                        name = name.replace(word, "")
+                    names.setdefault(base, []).append(name.strip())
+        for base, link in found.items():
+            # The name its keys give most often, the shortest of those ("Minecraft", not "Minecraft: Dream it...")
+            given = names.get(base) or [base.replace("-", " ").title()]
+            link["name"] = min(set(given), key=lambda n: (-given.count(n), len(n), n))
+        self._seeded = (id(by_app), found)
+        return found
+
+    def links(self) -> dict[str, dict[str, Any]]:
+        """slug -> {name, keys}: the starter's, with the household's own changes (worked out again after a change;
+        callers don't change what they get)."""
+        starter = self._starter()
+        if self._links is not None and self._links[0] is starter:
+            return self._links[1]
+        found = {slug: {"name": link["name"], "keys": set(link["keys"])} for slug, link in starter.items()}
+        for slug, own in self.own.items():
+            link = found.setdefault(slug, {"name": None, "keys": set()})
+            link["name"] = own.get("name") or link["name"] or slug.replace("-", " ").title()
+            link["keys"] = (link["keys"] | set(own.get("added") or [])) - set(own.get("removed") or [])
+        found = {slug: link for slug, link in found.items() if link["keys"]}
+        self._links = (starter, found)
+        return found
+
+    def is_slug(self, app: str) -> bool:
+        return isinstance(app, str) and app in self.links()
+
+    def name_of(self, app: str) -> str | None:
+        link = self.links().get(app)
+        return link["name"] if link else None
+
+    def catalog_keys_of(self, app: str) -> set[str]:
+        link = self.links().get(app)
+        return set(link["keys"]) if link else catalog_keys(app)
+
+    def keys_of(self, app: str) -> set[str]:
+        """The app's keys in the forms Hearth's rules take: Android packages, Family Safety's ids (x:<platform>:<hex>,
+        appx:<family>), switch:<id>; a key that isn't a slug is itself."""
+        link = self.links().get(app)
+        if link is None:
+            return {app}
+        found: set[str] = set()
+        for key in link["keys"]:
+            kind, _, rest = key.partition(":")
+            if kind == "android":
+                found.add(rest)
+            elif kind == "fs":
+                found.add(f"x:{rest}")
+            elif kind == "pfn":
+                found.add(f"appx:{rest}")
+            elif kind in ("switch", "win32"):
+                found.add(key)
+        return found
+
+    def matches(self, app: str, item: str) -> bool:
+        """Whether a counted item is the linked app [app] (one of its keys is the app's)."""
+        link = self.links().get(app)
+        return link is not None and bool(catalog_keys(item) & link["keys"])
+
+    def held_keys(self, person: str, app: str) -> set[str]:
+        """What holds the app for the person: its Android packages, and the ids of the kid's Family Safety apps that
+        are it (from their Applications lists, which name an Xbox app by an id of this household's)."""
+        from .app_blocks import android_package
+
+        link = self.links().get(app)
+        if link is None:
+            return {app}
+        found = {k for k in self.keys_of(app) if android_package(k)}
+        for row in self._fs_rows(person):
+            if catalog_keys(row["app_id"]) & link["keys"]:
+                found.add(row["app_id"])
+        return found
+
+    def _fs_rows(self, person: str) -> list[dict[str, Any]]:
+        from .enforce import fs_applications
+
+        entity_id = self.household.blocks.fs_target_of(person)
+        if entity_id is None:
+            return []
+        rows = []
+        for state in fs_applications(self.hass, entity_id):
+            for row in state.attributes.get("applications") or []:
+                if isinstance(row, dict) and isinstance(row.get("app_id"), str) and row["app_id"]:
+                    rows.append(row)
+        return rows
+
+    def link_of(self, item: str) -> str | None:
+        """The linked app a key or counted item is (its slug), if any."""
+        if self.is_slug(item):
+            return item
+        keys = catalog_keys(item)
+        return next((slug for slug, link in sorted(self.links().items()) if keys & link["keys"]), None)
+
+    # An adult's changes
+
+    def link(self, slug: str, item: str, name: str | None = None) -> dict[str, Any]:
+        """[item] is the app [slug] (a new household app when [slug] isn't one yet, named [name])."""
+        keys = sorted(catalog_keys(item))
+        if not keys:
+            raise ValueError(f"Hearth can't tell which app {item} is")
+        own = self.own.setdefault(slug, {"name": None, "added": [], "removed": []})
+        if name and not own.get("name") and slug not in self._starter():
+            own["name"] = name[:64]
+        # The first key names it best (a package before a name)
+        key = keys[0]
+        if key not in own["added"]:
+            own["added"] = (own["added"] + [key])[-MAX_LINK_KEYS:]
+        own["removed"] = [k for k in own["removed"] if k != key]
+        self.dismissed.discard(f"{slug}|{key}")
+        self._save()
+        return {"app": slug, "name": self.name_of(slug), "linked": key}
+
+    def unlink(self, slug: str, item: str) -> dict[str, Any]:
+        """[item] isn't the app [slug]: taken off (a starter key too), and never suggested again."""
+        keys = catalog_keys(item) or {item}
+        own = self.own.setdefault(slug, {"name": None, "added": [], "removed": []})
+        own["added"] = [k for k in own["added"] if k not in keys]
+        starter = self._starter().get(slug, {}).get("keys", set())
+        own["removed"] = sorted(set(own["removed"]) | (keys & starter))[:MAX_LINK_KEYS]
+        self.dismissed |= {f"{slug}|{k}" for k in keys}
+        if not own["added"] and not own["removed"] and not own.get("name"):
+            self.own.pop(slug, None)
+        self._save()
+        return {"app": slug, "name": self.name_of(slug), "unlinked": sorted(keys)}
+
+    # "Same app?"
+
+    def _named_items(self) -> list[tuple[str, str, str]]:
+        """(item, name, where) of the apps Hearth knows by name: the kids' Family Link and Family Safety lists, and
+        the apps Hearth's devices reported."""
+        from .outside_apps import read_family_link
+
+        found: dict[str, tuple[str, str]] = {}
+        for item, entry in (getattr(self.household.apps, "apps", None) or {}).items():
+            name = getattr(entry, "name", None)
+            if isinstance(name, str) and name and name != item:
+                found.setdefault(item, (name, "Hearth"))
+        for person in self.household.blocks.kids():
+            target = self.household.blocks.target_of(person)
+            lists = read_family_link(self.hass, target[1]) if target else None
+            for item, name in ((lists or {}).get("names") or {}).items():
+                found.setdefault(item, (name, "Family Link"))
+            for row in self._fs_rows(person):
+                if isinstance(row.get("app_name"), str) and row["app_name"]:
+                    found.setdefault(row["app_id"], (row["app_name"], "Family Safety"))
+        return [(item, name, where) for item, (name, where) in sorted(found.items())]
+
+    def suggestions(self) -> list[dict[str, Any]]:
+        """Items whose name is a linked app's but that aren't linked: {app, name, key, item, item_name, where}. An
+        adult's one tap links one (hearth.link_app); never linked by Hearth on a name."""
+        links = self.links()
+        by_name: dict[str, str] = {}
+        for slug, link in sorted(links.items()):
+            by_name.setdefault(plain_name(link["name"] or slug), slug)
+        out = []
+        for item, name, where in self._named_items():
+            slug = by_name.get(plain_name(name))
+            keys = catalog_keys(item)
+            if slug is None or not keys or keys & links[slug]["keys"]:
+                continue
+            if any(f"{slug}|{k}" in self.dismissed for k in keys) or self.link_of(item) is not None:
+                continue
+            out.append(
+                {"app": slug, "name": links[slug]["name"], "item": item, "item_name": name, "where": where,
+                 "key": sorted(keys)[0]}
+            )
+        return out[:50]
+
+    def page(self) -> dict[str, Any]:
+        """Hearth's page: the linked apps the household has rules for or changed, and the suggestions."""
+        limits = self.household.app_limits.limits
+        used = {app for rules in limits.values() for app in rules} | set(self.own)
+        links = self.links()
+        return {
+            "links": [
+                {"app": slug, "name": links[slug]["name"], "keys": sorted(links[slug]["keys"])}
+                for slug in sorted(used)
+                if slug in links
+            ],
+            "suggestions": self.suggestions(),
+        }
+
+
+def expand_app(household: Household, app: str, people: list[str]) -> list[str]:
+    """A rule's app as the keys it holds: a linked app's slug as every key of it the people have (Android packages,
+    their Family Safety ids); anything else as itself."""
+    links = getattr(household, "app_links", None)
+    if links is None or not links.is_slug(app):
+        return [app]
+    found: set[str] = set()
+    for person in people:
+        found |= links.held_keys(person, app)
+    return sorted(found)
+
+
+def expand_apps(household: Household, apps: list[str], people: list[str]) -> list[str]:
+    """A rule's apps with each linked app's slug as its keys (expand_app); a slug that holds nothing for the people
+    (no key of it they have) is refused."""
+    from homeassistant.exceptions import ServiceValidationError
+
+    found: list[str] = []
+    for app in apps:
+        keys = expand_app(household, app, people)
+        if not keys:
+            raise ServiceValidationError(
+                f"Hearth knows no Android, Xbox or Windows app of {household.app_links.name_of(app) or app} for them "
+                "yet (link one: Same app?)"
+            )
+        found += [k for k in keys if k not in found]
+    return found
+
+
+def explain_linked(household: Household, person: str, slug: str) -> dict[str, Any]:
+    """hearth.explain of a linked app: each of its keys the person has explained, together. Allowed only when every
+    key is; blocked_by is every key's (each once); keys says each key's own answer in short."""
+    keys = expand_apps(household, [slug], [person])
+    answers = {key: household.explain(person, key, None) for key in keys}
+    first = answers[keys[0]]
+    blocked: list[dict[str, Any]] = []
+    for answer in answers.values():
+        for item in answer["blocked_by"]:
+            if item not in blocked:
+                blocked.append(item)
+    ends = [b.get("until") for b in blocked]
+    out = {
+        **first,
+        "app": slug,
+        "name": household.app_links.name_of(slug),
+        "allowed": all(a["allowed"] for a in answers.values()),
+        "blocked_by": blocked,
+        "until": (None if None in ends else max(ends)) if blocked else first.get("until"),
+        "keys": {key: {"allowed": a["allowed"], "group": a.get("group")} for key, a in answers.items()},
+    }
+    if (rule := household.app_limits.rule_of(person, slug)) is not None and (
+        rows := household.app_limits.not_covered(person, rule)
+    ):
+        out["not_covered"] = rows
+    return out
+
+
+def blocked_groups_document(household: Household, person: str, membership) -> list[dict[str, Any]]:
+    """The apps an adult blocked for the person in Hearth (hearth.block_app), as groups with no time left that Hearth's
+    TVs and phones hold (Google TV ignores Family Link's limits): {id "block:<package>", name, minutes_left 0, apps,
+    paused}. Android packages only; a block a parent took back in Family Link isn't sent."""
+    from .app_blocks import android_package, never_blocked
+
+    blocks = household.blocks
+    taken_back = set(blocks.parent_unblocked.get(person, {}))
+    never = household.never_held(membership)
+    out = []
+    for package in sorted(blocks.adult.get(person, {})):
+        if not android_package(package) or never_blocked(package) or package in taken_back or package in never:
+            continue
+        name = blocks.name_of(package, person)
+        out.append(
+            {
+                "id": f"block:{package}",
+                "name": f"{name} (blocked)",
+                "minutes_left": 0,
+                "apps": [package],
+                "paused": {"until": None, "reason": "Blocked", "name": name},
+            }
+        )
+    return out
+
+
 def _end_of_day(now: datetime) -> datetime:
     from .exceptions import end_of_day
 
@@ -734,7 +1102,8 @@ def check_app(household: Household, app: str, people: list[str]) -> None:
 
 
 def async_register_services(hass, loaded_household) -> None:
-    """hearth.clear_app_limit and hearth.set_app_limit (adults only, like Hearth's other services)."""
+    """hearth.clear_app_limit, hearth.set_app_limit and hearth.link_app (adults only, like Hearth's other
+    services)."""
     import voluptuous as vol
 
     from homeassistant.core import ServiceCall, SupportsResponse
@@ -747,17 +1116,25 @@ def async_register_services(hass, loaded_household) -> None:
     async def clear_app_limit(call: ServiceCall) -> dict[str, Any]:
         household = loaded_household()
         app = call.data["app"].strip()
-        if not providers_of(app):
+        linked = household.app_links.is_slug(app)
+        if not linked and not providers_of(app):
             raise ServiceValidationError(
-                "Give an Android app (its package name, like com.example.app) or an Xbox or Windows app (Family "
-                f"Safety's app id, like x:9NBLGGH4R315): {app}"
+                "Give an Android app (its package name, like com.example.app), an Xbox or Windows app (Family "
+                f"Safety's app id, like x:9NBLGGH4R315) or a linked app: {app}"
             )
         people = kids_named(household, call.data.get("people"))
-        with_provider = [p for p in people if any(has_provider(household, p, k) for k in providers_of(app))]
+        # A linked app: each of its keys the kid has (app_limits.py)
+        keys = {p: [k for k in expand_app(household, app, [p]) if providers_of(k)] for p in people}
+        with_provider = [
+            p for p in people if any(has_provider(household, p, x) for k in keys[p] for x in providers_of(k))
+        ]
         if not with_provider:
             raise ServiceValidationError("No kid named has Family Link or Family Safety set up in Hearth for this app")
         dry_run = call.data["dry_run"]
-        return {"app": app, "dry_run": dry_run, "results": await clear(household, with_provider, [app], dry_run)}
+        rows: list[dict[str, Any]] = []
+        for person in with_provider:
+            rows += await clear(household, [person], keys[person], dry_run)
+        return {"app": app, "dry_run": dry_run, "results": rows}
 
     register_service(
         hass, DOMAIN, "clear_app_limit", clear_app_limit,
@@ -790,8 +1167,10 @@ def async_register_services(hass, loaded_household) -> None:
             limits.set(person, app, kinds, minutes)
         answer: dict[str, Any] = {"app": app, "people": {}}
         if minutes is not None and call.data["replace_native"]:
-            keys = sorted({k for p in people for k in limits.household_keys(p, app) | {app} if providers_of(k)})
-            answer["replaced"] = await clear(household, people, keys, False)
+            answer["replaced"] = []
+            for person in people:
+                keys = sorted(k for k in limits.household_keys(person, app) if providers_of(k))
+                answer["replaced"] += await clear(household, [person], keys, False)
         household.recompute()
         for person in people:
             rule = limits.limits.get(person, {}).get(app)
@@ -816,6 +1195,42 @@ def async_register_services(hass, loaded_household) -> None:
                 vol.Required("minutes"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=0, max=1440))),
                 vol.Optional("days", default="both"): vol.In(("school_days", "other_days", "both")),
                 vol.Optional("replace_native", default=False): cv.boolean,
+            }
+        ),
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+
+    def link_app(call: ServiceCall) -> dict[str, Any]:
+        """An adult's "Same app?": [key] is the linked app [app] (same: true, the default), or isn't (same: false:
+        taken off it, and never suggested again). Hearth never links on a name by itself."""
+        household = loaded_household()
+        slug, item = call.data["app"].strip().lower(), call.data["key"].strip()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", slug):
+            raise ServiceValidationError(f"A linked app's id is lowercase letters, digits and dashes: {slug}")
+        try:
+            if call.data["same"]:
+                if household.app_links.link_of(item) not in (None, slug):
+                    raise ServiceValidationError(
+                        f"{item} is {household.app_links.name_of(household.app_links.link_of(item))} already: take it "
+                        "off that app first"
+                    )
+                answer = household.app_links.link(slug, item, call.data.get("name"))
+            else:
+                answer = household.app_links.unlink(slug, item)
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
+        household.recompute()
+        links = household.app_links
+        return {**answer, "keys": sorted(links.catalog_keys_of(slug)) if links.is_slug(slug) else []}
+
+    register_service(
+        hass, DOMAIN, "link_app", link_app,
+        schema=vol.Schema(
+            {
+                vol.Required("app"): cv.string,
+                vol.Required("key"): cv.string,
+                vol.Optional("same", default=True): cv.boolean,
+                vol.Optional("name"): vol.All(cv.string, vol.Length(max=64)),
             }
         ),
         supports_response=SupportsResponse.OPTIONAL,

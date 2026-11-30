@@ -90,7 +90,7 @@ from .enforce import (
 from .app_blocks import AppBlocks
 from .outside_apps import OutsideAppChanges
 from .always_allowed import AlwaysAllowed
-from .app_limits import AppLimits
+from .app_limits import AppLimits, AppLinks, blocked_groups_document
 from .exceptions import Allows, Lifted, end_of_day
 from .history import BONUS, DEVICE_BONUS, RAISE, History
 from .time_model import (
@@ -315,6 +315,8 @@ class Household:
         self.always = AlwaysAllowed(hass, self, hub.entry.entry_id)
         # Hearth's own per-app limits: shared minutes, held through the holds above (app_limits.py)
         self.app_limits = AppLimits(hass, self, hub.entry.entry_id)
+        # The same app on every platform, by its keys: the starter list's slugs and an adult's links (app_limits.py)
+        self.app_links = AppLinks(hass, self, hub.entry.entry_id)
         self.watch = WatchLog(hass, hub.entry.entry_id)
         self.allows = Allows(hass, hub.entry.entry_id)
         self.grants = Grants(hass, hub.entry.entry_id)
@@ -397,6 +399,7 @@ class Household:
         await self.outside_apps.async_load()
         await self.always.async_load()
         await self.app_limits.async_load()
+        await self.app_links.async_load()
         await self.watch.async_load()
         await self.allows.async_load()
         await self.grants.async_load()
@@ -436,6 +439,7 @@ class Household:
         await self.outside_apps.async_flush()
         await self.always.async_flush()
         await self.app_limits.async_flush()
+        await self.app_links.async_flush()
         await self.watch.async_flush()
         await self.allows.async_flush()
         await self.grants.async_flush()
@@ -2135,6 +2139,8 @@ class Household:
         groups += self._closed_groups_document(person, membership, self.allows.lifted(person))
         # Hearth's own app limits used up today, held as an app pause is (app_limits.py)
         groups += self.app_limits.document_groups(person, membership)
+        # An adult's blocks (hearth.block_app) reach Hearth's own TVs and phones too: Google TV ignores Family Link's
+        groups += blocked_groups_document(self, person, membership)
         return {
             # For a device that loses Home Assistant: each lift's end and the minutes after it, and tomorrow's minutes
             **({"lifts": lifts} if (lifts := self._lifts_document(person, day, membership, lifted)) else {}),

@@ -353,6 +353,27 @@ set_app_limit:
       selector:
         boolean:
 
+link_app:
+  fields:
+    app:
+      required: true
+      example: "roblox"
+      selector:
+        text:
+    key:
+      required: true
+      example: "com.roblox.client"
+      selector:
+        text:
+    same:
+      default: true
+      selector:
+        boolean:
+    name:
+      example: "Roblox"
+      selector:
+        text:
+
 always_allow:
   fields:
     people:

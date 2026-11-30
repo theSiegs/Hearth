@@ -1558,6 +1558,14 @@ class HearthPanel extends HTMLElement {
         await this._loadConfig();
         return;
       }
+      case "app-link":
+      case "app-unlink": {
+        // Same app? An adult's tap: linked (or never suggested again); Hearth doesn't link on a name by itself
+        const same = action === "app-link";
+        await this._service("link_app", { app: d.app, key: d.item, same }, same ? `Linked to ${d.name || d.app}` : `Not ${d.name || d.app}: not suggested again`);
+        await this._loadConfig();
+        return;
+      }
       case "app-limit-remove": {
         const name = d.name || d.app;
         await this._service("set_app_limit", { app: d.app, minutes: null, people: [d.person] }, `${name}'s limit taken off for ${this._personName(d.person)}`);
@@ -4664,6 +4672,30 @@ class HearthPanel extends HTMLElement {
     </section>`;
   }
 
+  // Same app? (app_limits.py's linked apps): an app on another platform whose name is a linked app's, never linked
+  // without an adult's tap; and the linked apps the household uses, with their keys
+  _sameAppCard() {
+    const l = this._config.app_links;
+    if (!l) return "";
+    const suggestions = l.suggestions || [];
+    const links = l.links || [];
+    if (!suggestions.length && !links.length) return "";
+    return `<section class="card">
+      <h3><ha-icon icon="mdi:link-variant"></ha-icon>Same app?</h3>
+      <p class="muted">One app on every platform: a block, pause, allow or limit of it reaches each of these. Hearth only suggests by name; nothing is linked until you say so.</p>
+      ${suggestions.length ? `<ul class="list compact">${suggestions
+        .map((s) => `<li><div class="grow"><div title="${esc(s.item)}">${esc(s.item_name || s.item)}</div>
+          <div class="muted small">${esc(s.where)} · the same app as ${esc(s.name)}?</div></div>
+          <button class="btn" data-action="app-link" data-app="${esc(s.app)}" data-item="${esc(s.item)}" data-name="${esc(s.name)}">Same app</button>
+          <button class="btn" data-action="app-unlink" data-app="${esc(s.app)}" data-item="${esc(s.item)}" data-name="${esc(s.name)}">Not the same</button></li>`)
+        .join("")}</ul>` : ""}
+      ${links.length ? `<div class="muted small">Linked apps</div><ul class="list compact">${links
+        .map((x) => `<li><div class="grow"><div title="${esc(x.app)}">${esc(x.name || x.app)}</div>
+          <div class="muted small">${esc((x.keys || []).join(", "))}</div></div></li>`)
+        .join("")}</ul>` : ""}
+    </section>`;
+  }
+
   // App categories: how the apps are known, store lookups, the AI Task entity, and which group each kind goes to
   _categoriesCard() {
     const c = this._config.categories;
@@ -4711,6 +4743,7 @@ class HearthPanel extends HTMLElement {
       .filter((a) => !source || a.source === source);
     const recent = (cfg.recent || []).filter((a) => !this._testBuild(a.package));
     const appsCards = `${this._checkTheseCard()}
+      ${this._sameAppCard()}
       ${this._blocksCard()}
       ${this._alwaysCard()}
       ${this._appLimitsCard()}
