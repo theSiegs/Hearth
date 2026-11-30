@@ -441,8 +441,11 @@ class AppLimits:
     def held_apps(self, person: str) -> set[str]:
         """The keys Hearth holds now for the person's app limits used up (for enforce.py: Family Link's packages,
         Family Safety's app ids; never an accessibility app or a system part)."""
+        held = self.held.get(person)
+        if not held:
+            return set()
         found: set[str] = set()
-        for app in self.held.get(person, ()):
+        for app in held:
             found |= self.household_keys(person, app)
         return found - self.household.never_held(self.household.membership())
 
@@ -468,6 +471,8 @@ class AppLimits:
         (as an app pause is): {id "app_limit:<app>", name, minutes_left 0, apps, paused}. Android packages only."""
         from .app_blocks import android_package
 
+        if not self.held.get(person):
+            return []
         never = self.household.never_held(membership)
         until = dt_util.as_local(_end_of_day(dt_util.now())).isoformat()
         out = []
@@ -945,6 +950,8 @@ def blocked_groups_document(household: Household, person: str, membership) -> li
     from .app_blocks import android_package, never_blocked
 
     blocks = household.blocks
+    if not blocks.adult.get(person):
+        return []
     taken_back = set(blocks.parent_unblocked.get(person, {}))
     never = household.never_held(membership)
     out = []
