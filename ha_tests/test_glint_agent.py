@@ -31,6 +31,7 @@ from custom_components.hearth.glint_agent import (
 
 from test_init import NONCE, _set_up
 from test_parent_pin import _adults
+from test_phones import _options
 
 GLINT = "com.thesiegs.glint"
 CLIENT = {"id": GLINT, "version": "2026.11.15", "contract": 3, "companions": [f"{GLINT}.phone"]}
@@ -240,7 +241,15 @@ async def test_the_glint_api_is_registered_with_eight_tools(
     with pytest.raises(HomeAssistantError, match="Only an adult"):
         await _call(api.__class__(api=api.api, api_prompt="", llm_context=_context(users["sam"]), tools=api.tools),
                     "glint_get_start", phone="Sam's phone")
-    # A voice call with no user gets the tools, and the voice prompt
+    # A voice call with no user gets nothing while Hearth's Voice assistants switch is off (as "hearth")...
+    voice = await _api(hass, platform="conversation")
+    assert voice.tools == []
+    with pytest.raises(HomeAssistantError, match="Voice assistants are off"):
+        await _call(api.__class__(api=api.api, api_prompt="", llm_context=_context(platform="conversation"),
+                                  tools=api.tools), "glint_dnd", phone="Jordan's phone", on=True)
+    assert _hub(hass).glint_agent.pending(JORDAN_PHONE) == []
+    # ...and the tools, with the voice prompt, once it's on
+    await _options(hass, voice_assistants=True)
     voice = await _api(hass, platform="conversation")
     assert {t.name for t in voice.tools} == TOOLS and "voice" in voice.api_prompt
 
@@ -378,7 +387,8 @@ async def test_an_adult_reaches_their_own_phones_and_kids_never_another_adult_s(
     with pytest.raises(HomeAssistantError, match="No Glint phone called"):
         await _call(api, "glint_get_start", phone="the kitchen tablet")
 
-    # A voice call with no user: adults' phones only
+    # A voice call with no user (Voice assistants on): adults' phones only
+    await _options(hass, voice_assistants=True)
     voice = await _api(hass, platform="conversation")
     with pytest.raises(HomeAssistantError, match="can't reach"):
         await _call(voice, "glint_get_start", phone="Sam's phone")
@@ -613,7 +623,9 @@ async def test_a_kid_s_phone_takes_tightening_only_and_nothing_by_voice(
     [request] = hub.glint_agent.pending(ALEX_PHONE)
     assert (request["origin"], request["agent"]) == ("voice", "assist")
 
-    # A satellite with no user: an adult's phone, voice, no user
+    # A satellite with no user (Voice assistants on): an adult's phone, voice, no user
+    await _options(hass, voice_assistants=True)
+    hub = _hub(hass)  # the options change reloads Hearth
     voice = await _api(hass, platform="conversation")
     await _call(voice, "glint_system_setting", phone="Jordan's phone", values={"brightness": 40}, ringer="vibrate")
     requests = hub.glint_agent.pending(JORDAN_PHONE)

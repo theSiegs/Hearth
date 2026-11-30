@@ -3695,7 +3695,7 @@ duplicate, move, resize, remove, restyle, stack, unstack, take_out, name_stack, 
 | `glint_system_setting` | state `phone` (no arguments) | `phone.settings` `{values}`, `phone.sound` `{ringer?, volume?}` |
 
 **Who may use it.** An adult (as for `hearth`): their own Glint phones and kids', never another adult's. A voice call
-with no user, wherever the voice agent has `glint` ticked: adults' phones only, every write `origin: voice` (Glint asks
+with no user, wherever the voice agent has `glint` ticked and only while **Let voice assistants** is on (as for `hearth`): adults' phones only, every write `origin: voice` (Glint asks
 on the phone first). Anyone else: no tools. On a kid's phone Hearth refuses up front what Glint would refuse anyway:
 any voice write (`voice_on_kid_phone`) and the loosening it can see (do not disturb off, any system setting or sound:
 `needs_parent`). Each write logs an `assist` history event (`tool`, `device`, `request_id`, `via`, `user`).

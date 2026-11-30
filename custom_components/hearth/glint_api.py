@@ -12,7 +12,8 @@ Who may use it (§6):
 - An adult in Home Assistant (llm_api.caller_of: an administrator, or an adult on Hearth's page): their own Glint
   phones and kids' phones; never another adult's phone. Their writes are `origin: text` through the MCP Server and
   `voice` through Assist (a typed Assist chat can't be told from a spoken one, so it counts as voice and asks).
-- A voice call with no user (a satellite), wherever the voice agent has this API ticked: adults' phones only; its
+- A voice call with no user (a satellite), wherever the voice agent has this API ticked and Hearth's Voice assistants
+  switch is on (llm_api.voice_on, as for "hearth"): adults' phones only; its
   writes carry `origin: voice`, so Glint asks on the phone first.
 - Anyone else: no tools, and every tool refuses them.
 
@@ -64,7 +65,7 @@ from .glint_agent import (
     parse_time,
 )
 from .history import ASSIST
-from .llm_api import ADULT, VIA_MCP, VOICE, Caller, _fold, caller_of
+from .llm_api import ADULT, VIA_MCP, VOICE, Caller, _fold, caller_of, voice_on
 from .websocket import own_person
 
 if TYPE_CHECKING:
@@ -118,7 +119,10 @@ async def who_of(hass: HomeAssistant, hub: HearthHub | None, llm_context: llm.LL
 
 
 def _may_use(hub: HearthHub | None, who: Who) -> bool:
-    return hub is not None and who.caller.kind in (ADULT, VOICE)
+    """An adult, or a voice call with no user only while Hearth's Voice assistants switch is on (as llm_api.py)."""
+    if hub is None:
+        return False
+    return who.caller.kind == ADULT or (who.caller.kind == VOICE and voice_on(hub))
 
 
 # Finding the phone
@@ -232,7 +236,11 @@ class GlintTool(llm.Tool):
             raise HomeAssistantError("Hearth isn't set up")
         who = await who_of(hass, hub, llm_context)
         if not _may_use(hub, who):
-            raise HomeAssistantError("Only an adult of the household may use Glint's tools")
+            raise HomeAssistantError(
+                "Only an adult of the household may use Glint's tools"
+                if who.caller.kind != VOICE
+                else "Voice assistants are off for Hearth (Configure > Voice assistants)"
+            )
         try:
             args = self.parameters(dict(tool_input.tool_args or {}))
         except vol.Invalid as err:
