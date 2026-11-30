@@ -52,6 +52,7 @@ from .const import (
     CONF_DEVICES,
     CONF_PROFILES,
     CONF_PUSH_TOPIC,
+    CONF_ROLES,
     CONF_SHARE_APP_DATA,
     CONF_SHARE_APP_DATA_OLD,
     DOMAIN,
@@ -1847,6 +1848,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> bo
     # Glint phones' agent results: the waiting tool calls hear them, the inbox is pruned (glint_agent.py)
     hub.glint_agent.start()
     entry.async_on_unload(hub.glint_agent.stop)
+    # Each person entity labelled adult or kid from the household's roles, for other integrations (roles_mirror.py)
+    from . import roles_mirror
+
+    entry.async_on_unload(roles_mirror.start(hass, lambda: entry.options.get(CONF_ROLES, {})))
     # People and groups come from the entry: when it changes (options, a phone paired), its entities are made again
     entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     return True

@@ -282,6 +282,12 @@ the integration raises a repair issue ("Pick the kids' TV profiles again") listi
 Hearth's page (Devices > TV profiles, listed by name with the TVs that have them) or in Configure > Who's who on the
 TVs, which drops the old entries when saved.
 
+**Roles on the person entities.** Hearth's options are the one source of who is an adult and who is a kid. Each person
+entity carries the matching label, `adult` or `kid` (made when missing), so other integrations can read roles without
+depending on Hearth's code: `label_entities('kid')`, or the entity registry's labels. A person with no role has neither
+label (unknown). Other labels stay. A hand edit, or a deleted role label, is put back. A person from YAML (no registry
+entry) can't carry labels and is skipped (`roles_mirror.py`).
+
 ## Counting
 
 ### Play sessions
