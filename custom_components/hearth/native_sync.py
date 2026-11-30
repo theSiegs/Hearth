@@ -1699,6 +1699,8 @@ class NativeSync:
                             "limit_minutes": minutes,
                             "used_minutes": round(used, 1),
                             "until": midnight,
+                            # The Hearth service that takes a parent's app limit off (app_limits.py)
+                            "fix": "hearth.clear_app_limit",
                         }
                     )
         return found

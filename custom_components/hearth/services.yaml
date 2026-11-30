@@ -303,6 +303,98 @@ release_stray_pauses:
       selector:
         boolean:
 
+clear_app_limit:
+  fields:
+    people:
+      selector:
+        entity:
+          domain: person
+          multiple: true
+    app:
+      required: true
+      example: "com.whatsapp"
+      selector:
+        text:
+    dry_run:
+      default: false
+      selector:
+        boolean:
+
+set_app_limit:
+  fields:
+    people:
+      selector:
+        entity:
+          domain: person
+          multiple: true
+    app:
+      required: true
+      example: "com.whatsapp"
+      selector:
+        text:
+    minutes:
+      required: true
+      example: 60
+      selector:
+        number:
+          min: 0
+          max: 1440
+          unit_of_measurement: min
+    days:
+      default: both
+      selector:
+        select:
+          options:
+            - school_days
+            - other_days
+            - both
+    replace_native:
+      default: false
+      selector:
+        boolean:
+
+link_app:
+  fields:
+    app:
+      required: true
+      example: "roblox"
+      selector:
+        text:
+    key:
+      required: true
+      example: "com.roblox.client"
+      selector:
+        text:
+    same:
+      default: true
+      selector:
+        boolean:
+    name:
+      example: "Roblox"
+      selector:
+        text:
+
+switch_allow_game:
+  fields:
+    person:
+      required: true
+      selector:
+        entity:
+          domain: person
+    device:
+      selector:
+        device:
+          integration: nintendo_parental_controls
+    game:
+      required: true
+      example: "Mario Kart 8 Deluxe"
+      selector:
+        text:
+    allowed:
+      default: true
+      selector:
+        boolean:
+
 always_allow:
   fields:
     people:

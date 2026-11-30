@@ -14,6 +14,7 @@ from __future__ import annotations
 from datetime import timedelta
 import hmac
 from pathlib import Path
+import re
 from typing import Any
 
 import voluptuous as vol
@@ -396,6 +397,10 @@ def config_document(hass: HomeAssistant, hub) -> dict[str, Any]:
         "app_blocks": household.blocks.page(),
         # The apps Hearth keeps Always allowed in Family Link, and the bedtime setting (always_allowed.py)
         "always_allowed": household.always.page(),
+        # Hearth's own app limits, each kid's, with today's minutes (app_limits.py)
+        "app_limits": household.app_limits.page(),
+        # The household's linked apps in use, and "Same app?" suggestions (app_limits.py)
+        "app_links": household.app_links.page(),
         "push_server": options.get(CONF_PUSH_SERVER),
         "parent_pins": sorted(parent_pin.stored_pins(options)),
         "school_days": dict(options.get(CONF_SCHOOL_DAYS) or {}),
@@ -929,9 +934,13 @@ def _switch_or_error(hass: HomeAssistant, connection, msg: dict[str, Any], servi
     return switch
 
 
-async def _call_nintendo(hass: HomeAssistant, service: str, data: dict[str, Any]) -> dict[str, Any] | None:
+async def _call_nintendo(
+    hass: HomeAssistant, service: str, data: dict[str, Any], context: Any = None
+) -> dict[str, Any] | None:
     responds = hass.services.supports_response(NINTENDO_DOMAIN, service) != SupportsResponse.NONE
-    return await call_service(hass, NINTENDO_DOMAIN, service, data, blocking=True, return_response=responds)
+    return await call_service(
+        hass, NINTENDO_DOMAIN, service, data, blocking=True, context=context, return_response=responds
+    )
 
 
 @websocket_api.require_admin
@@ -1039,13 +1048,105 @@ async def ws_nintendo_app_allowed(
     Switch's age rating restriction."""
     if _switch_or_error(hass, connection, msg, nintendo.SET_APP_ALLOWED) is None:
         return
-    data = {"device_id": msg["device_id"], "application_id": msg["application_id"], "allowed": msg["allowed"]}
     try:
-        response = await _call_nintendo(hass, nintendo.SET_APP_ALLOWED, data)
+        response = await set_switch_app_allowed(hass, msg["device_id"], msg["application_id"], msg["allowed"])
     except HomeAssistantError as err:
         connection.send_error(msg["id"], "failed", str(err))
         return
     connection.send_result(msg["id"], response or {})
+
+
+async def set_switch_app_allowed(
+    hass: HomeAssistant, device_id: str, application_id: str, allowed: bool, context: Any = None
+) -> dict[str, Any] | None:
+    """The one call behind the page's allow list and hearth.switch_allow_game: Nintendo's set_app_allowed for a
+    Switch the caller already checked is the kid's (_switch_or_error, switch_of). Recorded in the action log, so
+    outside_apps.py knows the change as Hearth's own."""
+    data = {"device_id": device_id, "application_id": application_id, "allowed": allowed}
+    return await _call_nintendo(hass, nintendo.SET_APP_ALLOWED, data, context)
+
+
+@callback
+def async_register_switch_allow_service(hass: HomeAssistant) -> None:
+    """hearth.switch_allow_game (adults only): a game on a kid's Switch's allow list, or off it, so adults and agents
+    never call nintendo_parental_controls directly. The Switch's own age-rating exception, unique to Nintendo: it
+    starts the game whatever its rating, and gives no time."""
+    from .auth import register_service
+
+    async def switch_allow_game(call: ServiceCall) -> dict[str, Any]:
+        hub = _hub(hass)
+        if hub is None:
+            raise ServiceValidationError("Hearth isn't set up")
+        household = hub.household
+        person = call.data["person"]
+        if person not in household.blocks.kids():
+            raise ServiceValidationError(f"Not one of the household's kids: {person}")
+        if not hass.services.has_service(NINTENDO_DOMAIN, nintendo.SET_APP_ALLOWED):
+            raise ServiceValidationError("The installed Nintendo integration can't change a Switch's allow list")
+        switches = nintendo.switches(household, person)
+        given = (call.data.get("device") or "").strip()
+        if given:
+            switch = nintendo.switch_of(household, person, given)
+            if switch is None:
+                raise ServiceValidationError("That isn't one of their Switches")
+        elif len(switches) == 1:
+            switch = switches[0]
+        else:
+            raise ServiceValidationError(
+                "Give the Switch (its device id)" if switches else f"No Switch of {household.person_name(person)}'s"
+            )
+        game, name = await _switch_game(hass, switch["device_id"], call.data["game"].strip())
+        allowed = call.data["allowed"]
+        try:
+            await set_switch_app_allowed(hass, switch["device_id"], game, allowed, call.context)
+        except HomeAssistantError as err:
+            raise ServiceValidationError(f"Nintendo didn't take it: {err}") from err
+        return {
+            "person": person, "device": switch["device_id"], "switch": switch["name"], "game": game, "name": name,
+            "allowed": allowed,
+        }
+
+    register_service(
+        hass, DOMAIN, "switch_allow_game", switch_allow_game,
+        schema=vol.Schema(
+            {
+                vol.Required("person"): cv.entity_id,
+                vol.Optional("device"): cv.string,
+                vol.Required("game"): vol.All(cv.string, vol.Length(min=1, max=128)),
+                vol.Optional("allowed", default=True): cv.boolean,
+            }
+        ),
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+
+
+_SWITCH_GAME_ID = re.compile(r"^01[0-9A-Fa-f]{14}$")
+
+
+async def _switch_game(hass: HomeAssistant, device_id: str, game: str) -> tuple[str, str | None]:
+    """A game on the Switch, by its application id or its name (as the Switch's own list names it, the catalog's
+    normalizer on both): (application id, name). A name that isn't one game of the list is refused."""
+    from .categories import normalize_name
+
+    listed: list[dict[str, Any]] = []
+    if hass.services.has_service(NINTENDO_DOMAIN, nintendo.LIST_APPS):
+        try:
+            response = await _call_nintendo(hass, nintendo.LIST_APPS, {"device_id": device_id})
+        except HomeAssistantError:
+            response = None
+        listed = [a for a in (response or {}).get("applications") or [] if isinstance(a, dict) and a.get("application_id")]
+    by_id = next((a for a in listed if str(a["application_id"]).upper() == game.upper()), None)
+    if by_id is not None:
+        return str(by_id["application_id"]), by_id.get("name")
+    if _SWITCH_GAME_ID.match(game):
+        return game, None
+    wanted = normalize_name(game)
+    found = [a for a in listed if normalize_name(str(a.get("name") or "")) == wanted]
+    if len(found) != 1:
+        raise ServiceValidationError(
+            f"No one game called {game} on that Switch" + ("" if listed else " (its games can't be read: give the id)")
+        )
+    return str(found[0]["application_id"]), found[0].get("name")
 
 
 @websocket_api.require_admin

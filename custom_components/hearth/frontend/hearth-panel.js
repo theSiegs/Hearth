@@ -1545,6 +1545,33 @@ class HearthPanel extends HTMLElement {
         await this._loadConfig();
         return;
       }
+      case "app-limit-save": {
+        // Hearth's own daily limit of one app (app_limits.py): minutes shared across every device
+        const person = this._value("#app-limit-kid");
+        const app = this._value("#app-limit-app");
+        const minutes = parseInt(this._value("#app-limit-minutes"), 10);
+        const days = this._value("#app-limit-days") || "both";
+        if (!app) return this._notify("Give an app (its name or package)");
+        if (!(minutes >= 0 && minutes <= 1440)) return this._notify("Give minutes a day, 0 to 1440");
+        const pkg = this._packageOf(app);
+        await this._service("set_app_limit", { app: pkg, minutes, days, ...(person ? { people: [person] } : {}) }, `${this._appName({ package: pkg })}: ${minutes} minutes a day`);
+        await this._loadConfig();
+        return;
+      }
+      case "app-link":
+      case "app-unlink": {
+        // Same app? An adult's tap: linked (or never suggested again); Hearth doesn't link on a name by itself
+        const same = action === "app-link";
+        await this._service("link_app", { app: d.app, key: d.item, same }, same ? `Linked to ${d.name || d.app}` : `Not ${d.name || d.app}: not suggested again`);
+        await this._loadConfig();
+        return;
+      }
+      case "app-limit-remove": {
+        const name = d.name || d.app;
+        await this._service("set_app_limit", { app: d.app, minutes: null, people: [d.person] }, `${name}'s limit taken off for ${this._personName(d.person)}`);
+        await this._loadConfig();
+        return;
+      }
       case "category-lookup":
         await this._setOption("category_lookup", el.checked, el.checked ? "New apps are looked up in their store" : "No store lookups");
         return;
@@ -3863,7 +3890,7 @@ class HearthPanel extends HTMLElement {
     // What Hearth holds through each parental control, and what didn't take
     const services = { family_link: "Family Link", family_safety: "Family Safety", nintendo: "Nintendo" };
     const outPool = this._pools(s).find((g) => g.state === "out" && g.id !== "all");
-    const reasons = { school_time: "it's School time", pause: "of a pause", schedule: "of the schedule", budget: outPool ? `${outPool.name} ran out` : "time ran out" };
+    const reasons = { school_time: "it's School time", pause: "of a pause", schedule: "of the schedule", app_limit: "its app limit was used up", budget: outPool ? `${outPool.name} ran out` : "time ran out" };
     for (const [kind, st] of Object.entries(s.sync || {})) {
       const held = st.held || [];
       if (held.length) {
@@ -4463,7 +4490,7 @@ class HearthPanel extends HTMLElement {
     const says = a.category_says ? ` · Hearth now knows it as ${esc(this._categoryLabel(a.category_says))}` : "";
     const kind = a.source ? ` · ${esc(a.category ? this._categoryLabel(a.category, a.detail) : a.source === "unknown" ? "kind not known" : "none of Hearth's kinds")} (${esc(this._sourceLabel(a))})` : "";
     const sub = `${extra}${kind}${says}`.replace(/^ · /, "");
-    return `<li><div class="grow"><div title="${esc(a.package)}">${esc(this._appName(a))}${a.moved ? ` <span class="chip small">moved by you</span>` : ""}${a.source === "ai" ? ` <span class="chip small warn">AI guess</span>` : ""}${this._blockChip(a.package)}</div>
+    return `<li><div class="grow"><div title="${esc(a.package)}">${esc(this._appName(a))}${a.moved ? ` <span class="chip small">moved by you</span>` : ""}${a.source === "ai" ? ` <span class="chip small warn">AI guess</span>` : ""}${this._blockChip(a.package)}${this._appLimitChip(a.package)}</div>
       ${sub ? `<div class="muted small">${sub}</div>` : ""}</div>${a.source ? this._categorySelect(a) : ""}${this._groupSelect(a.package, a.group)}${this._blockButton(a)}</li>`;
   }
 
@@ -4579,6 +4606,42 @@ class HearthPanel extends HTMLElement {
     </section>`;
   }
 
+  // App limits (app_limits.py): each kid's daily limit of one app, its minutes shared across every device and inside
+  // its category's limit; held like a pause once used up, until a higher limit or midnight
+  _appLimitsCard() {
+    const a = this._config.app_limits;
+    if (!a) return "";
+    const kids = a.kids || [];
+    const mins = (m) => (m === null || m === undefined ? "no limit" : `${m} min`);
+    const rows = kids
+      .filter((k) => (k.limits || []).length)
+      .map((k) => `<li><div class="grow"><div>${esc(this._personName(k.person))}</div>
+        <ul class="list compact">${k.limits
+          .map((x) => `<li><div class="grow"><div title="${esc(x.app)}">${esc(x.name || x.app)}${x.held ? ` <span class="chip small out">used up today</span>` : ""}</div>
+            <div class="muted small">School days ${esc(mins(x.weekday))} · other days ${esc(mins(x.weekend))}${x.used !== null && x.used !== undefined ? ` · ${esc(Math.round(x.used))} min today` : ""}</div></div>
+            <button class="btn" data-action="app-limit-remove" data-app="${esc(x.app)}" data-name="${esc(x.name || x.app)}" data-person="${esc(k.person)}">Take off</button></li>`)
+          .join("")}</ul></div></li>`)
+      .join("");
+    return `<section class="card">
+      <h3><ha-icon icon="mdi:timer-sand"></ha-icon>App limits</h3>
+      <p class="muted">A daily limit for one app, its minutes added up across every device. The app still counts toward its category and daily time; its own limit only stops it sooner. Once used up, Hearth holds it everywhere it can until midnight. A Switch can't limit one game.</p>
+      ${rows ? `<ul class="list compact">${rows}</ul>` : `<p class="muted small">No app limits yet.</p>`}
+      <div class="inline">
+        <select id="app-limit-kid" aria-label="Kid"><option value="">Every kid</option>${kids.map((k) => `<option value="${esc(k.person)}">${esc(this._personName(k.person))}</option>`).join("")}</select>
+        <input id="app-limit-app" list="known-apps" placeholder="App (name or package)">
+        <input id="app-limit-minutes" type="number" min="0" max="1440" placeholder="Minutes a day">
+        <select id="app-limit-days" aria-label="Days"><option value="both">Every day</option><option value="school_days">School days</option><option value="other_days">Other days</option></select>
+        <button class="btn" data-action="app-limit-save">Set limit</button></div>
+    </section>`;
+  }
+
+  // An app's limit, on its row in Every app
+  _appLimitChip(pkg) {
+    const kids = (this._config?.app_limits?.kids || []).filter((k) => (k.limits || []).some((x) => x.app === pkg));
+    if (!kids.length) return "";
+    return ` <span class="chip small">daily limit for ${esc(kids.map((k) => this._personName(k.person)).join(", "))}</span>`;
+  }
+
   // An app's name, never its package: a guess from the package when nothing better is known
   _appName(a) {
     if (a.name && a.name !== a.package) return a.name;
@@ -4606,6 +4669,30 @@ class HearthPanel extends HTMLElement {
           <button class="btn" data-action="app-confirm" data-app="${esc(a.package)}" data-group="${esc(a.group)}">Right</button>
           ${this._groupSelect(a.package, a.group, i)}</li>`)
         .join("")}</ul>
+    </section>`;
+  }
+
+  // Same app? (app_limits.py's linked apps): an app on another platform whose name is a linked app's, never linked
+  // without an adult's tap; and the linked apps the household uses, with their keys
+  _sameAppCard() {
+    const l = this._config.app_links;
+    if (!l) return "";
+    const suggestions = l.suggestions || [];
+    const links = l.links || [];
+    if (!suggestions.length && !links.length) return "";
+    return `<section class="card">
+      <h3><ha-icon icon="mdi:link-variant"></ha-icon>Same app?</h3>
+      <p class="muted">One app on every platform: a block, pause, allow or limit of it reaches each of these. Hearth only suggests by name; nothing is linked until you say so.</p>
+      ${suggestions.length ? `<ul class="list compact">${suggestions
+        .map((s) => `<li><div class="grow"><div title="${esc(s.item)}">${esc(s.item_name || s.item)}</div>
+          <div class="muted small">${esc(s.where)} · the same app as ${esc(s.name)}?</div></div>
+          <button class="btn" data-action="app-link" data-app="${esc(s.app)}" data-item="${esc(s.item)}" data-name="${esc(s.name)}">Same app</button>
+          <button class="btn" data-action="app-unlink" data-app="${esc(s.app)}" data-item="${esc(s.item)}" data-name="${esc(s.name)}">Not the same</button></li>`)
+        .join("")}</ul>` : ""}
+      ${links.length ? `<div class="muted small">Linked apps</div><ul class="list compact">${links
+        .map((x) => `<li><div class="grow"><div title="${esc(x.app)}">${esc(x.name || x.app)}</div>
+          <div class="muted small">${esc((x.keys || []).join(", "))}</div></div></li>`)
+        .join("")}</ul>` : ""}
     </section>`;
   }
 
@@ -4656,8 +4743,10 @@ class HearthPanel extends HTMLElement {
       .filter((a) => !source || a.source === source);
     const recent = (cfg.recent || []).filter((a) => !this._testBuild(a.package));
     const appsCards = `${this._checkTheseCard()}
+      ${this._sameAppCard()}
       ${this._blocksCard()}
       ${this._alwaysCard()}
+      ${this._appLimitsCard()}
       <section class="card">
         <h3><ha-icon icon="mdi:new-box"></ha-icon>Sorted lately</h3>
         <p class="muted">New apps go to a group on their own: one that lists them, else what they are (games, video, social…; Messaging and Accessibility only from Hearth's list or your choice, never a guess), else Other. Accessibility apps are never paused. System screens (the home screen, lock screen, keyboards) never count and are never paused; only Hearth's list or your choice puts an app there. If one landed wrong, move it or say what it is; your choice always wins.</p>

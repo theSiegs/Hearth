@@ -304,6 +304,47 @@ async def test_the_switch_s_allow_list_from_the_page(
     assert calls[-1].data == {"device_id": device_id, "application_id": "0100B", "allowed": True}
 
 
+async def _allow_game(hass: HomeAssistant, **data) -> dict:
+    return await hass.services.async_call(
+        "hearth", "switch_allow_game", {"person": "person.sam", **data}, blocking=True, return_response=True
+    )
+
+
+async def test_hearth_switch_allow_game_makes_the_page_s_call(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
+) -> None:
+    """hearth.switch_allow_game wraps set_app_allowed as the page's allow list does, so nobody calls
+    nintendo_parental_controls directly; by a game's id or its name on the Switch's own list."""
+    from homeassistant.exceptions import ServiceValidationError
+
+    device_id = await _sam_on_the_switch(hass, hass_client_no_auth)
+    with pytest.raises(ServiceValidationError, match="can't change"):
+        await _allow_game(hass, game="Racing Game")
+    calls = _patched_services(hass)
+    # Its one Switch, by the game's name (case and marks don't matter)
+    answer = await _allow_game(hass, game="racing game")
+    assert answer == {
+        "person": "person.sam", "device": device_id, "switch": "Sam's Switch", "game": "0100B", "name": "Racing Game",
+        "allowed": True,
+    }
+    assert calls[-1].service == "set_app_allowed"
+    assert calls[-1].data == {"device_id": device_id, "application_id": "0100B", "allowed": True}
+    # By its id, off the list
+    await _allow_game(hass, game="0100A", allowed=False, device=device_id)
+    assert calls[-1].data == {"device_id": device_id, "application_id": "0100A", "allowed": False}
+    # Hearth's own call: in the action log, so the outside-change notices know it
+    household = hass.config_entries.async_entries("hearth")[0].runtime_data.household
+    assert household.activity.own_call({f"{N}.set_app_allowed"}, "0100A", dt_util.utcnow() - timedelta(minutes=1))
+    n = len(calls)
+    with pytest.raises(ServiceValidationError, match="No one game"):
+        await _allow_game(hass, game="Not There")
+    with pytest.raises(ServiceValidationError, match="isn't one of their Switches"):
+        await _allow_game(hass, game="0100A", device="another-device")
+    with pytest.raises(ServiceValidationError, match="kids"):
+        await _allow_game(hass, game="0100A", person="person.nobody")
+    assert not [c for c in calls[n:] if c.service == "set_app_allowed"]
+
+
 def test_a_switch_s_own_limit_is_a_line_of_its_own() -> None:
     person = {
         "id": "person.sam", "groups": [], "first_party": {"nintendo": [{"name": "Sam's Switch", "blocking": True,

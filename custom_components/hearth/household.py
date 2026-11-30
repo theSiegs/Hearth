@@ -90,6 +90,7 @@ from .enforce import (
 from .app_blocks import AppBlocks
 from .outside_apps import OutsideAppChanges
 from .always_allowed import AlwaysAllowed
+from .app_limits import AppLimits, AppLinks, blocked_groups_document
 from .exceptions import Allows, Lifted, end_of_day
 from .history import BONUS, DEVICE_BONUS, RAISE, History
 from .time_model import (
@@ -312,6 +313,10 @@ class Household:
         self.outside_apps = OutsideAppChanges(hass, self, hub.entry.entry_id)
         # Apps kept Always allowed in Family Link: Glint and Glint Phone through every lock (always_allowed.py)
         self.always = AlwaysAllowed(hass, self, hub.entry.entry_id)
+        # Hearth's own per-app limits: shared minutes, held through the holds above (app_limits.py)
+        self.app_limits = AppLimits(hass, self, hub.entry.entry_id)
+        # The same app on every platform, by its keys: the starter list's slugs and an adult's links (app_limits.py)
+        self.app_links = AppLinks(hass, self, hub.entry.entry_id)
         self.watch = WatchLog(hass, hub.entry.entry_id)
         self.allows = Allows(hass, hub.entry.entry_id)
         self.grants = Grants(hass, hub.entry.entry_id)
@@ -393,6 +398,8 @@ class Household:
         await self.blocks.async_load()
         await self.outside_apps.async_load()
         await self.always.async_load()
+        await self.app_limits.async_load()
+        await self.app_links.async_load()
         await self.watch.async_load()
         await self.allows.async_load()
         await self.grants.async_load()
@@ -431,6 +438,8 @@ class Household:
         await self.blocks.async_flush()
         await self.outside_apps.async_flush()
         await self.always.async_flush()
+        await self.app_limits.async_flush()
+        await self.app_links.async_flush()
         await self.watch.async_flush()
         await self.allows.async_flush()
         await self.grants.async_flush()
@@ -1466,6 +1475,8 @@ class Household:
         self._prune_device_extras()
         # A parent's changes in their own apps first: they lift what they came from
         self.sync.detect()
+        # Hearth's own app limits used up today (app_limits.py), held with the rest below
+        self.app_limits.update(days, now, self._settling(now))
         self.enforcement.update(
             enforcers_from_options(options),
             days,
@@ -1485,6 +1496,7 @@ class Household:
             exempt_of=self._exempt_of(),
             blocked_of=self.blocks.blocked_packages,
             fs_blocks_of=self.blocks.fs_blocks,
+            app_limited_of=self.app_limits.held_apps,
         )
         # Hearth's app blocks in step with Family Link (an app that showed up, a block or unblock of an adult's)
         self.blocks.sync()
@@ -2125,6 +2137,10 @@ class Household:
         sent = {g["id"]: g for g in groups}
         groups += self._paused_groups_document(person, membership)
         groups += self._closed_groups_document(person, membership, self.allows.lifted(person))
+        # Hearth's own app limits used up today, held as an app pause is (app_limits.py)
+        groups += self.app_limits.document_groups(person, membership)
+        # An adult's blocks (hearth.block_app) reach Hearth's own TVs and phones too: Google TV ignores Family Link's
+        groups += blocked_groups_document(self, person, membership)
         return {
             # For a device that loses Home Assistant: each lift's end and the minutes after it, and tomorrow's minutes
             **({"lifts": lifts} if (lifts := self._lifts_document(person, day, membership, lifted)) else {}),
@@ -2620,6 +2636,19 @@ class Household:
         else:
             packages = set()
         blocked += self.sync.app_limits_reached(person, packages, midnight)
+        # ... and a parent's own Family Safety app limit of an Xbox or Windows app (app_limits.py)
+        from .app_limits import fs_limits_reached
+
+        if app is not None:
+            fs_apps = {app}
+        elif group is not None and group != ALL and (target := self.group(group)) is not None:
+            fs_apps = set(self._group_apps(target, membership, with_fs=True))
+        else:
+            fs_apps = set()
+        blocked += fs_limits_reached(self, person, fs_apps, midnight)
+        # Hearth's own app limit used up today (hearth.set_app_limit): an allow doesn't lift it
+        if not spared:
+            blocked += self.app_limits.explain(person, app, packages | fs_apps, midnight)
         # Hearth's own block of the app (hearth.block_app, or a block rule: browsers, AI companion apps): no allow lifts it
         if app is not None:
             blocked += self.blocks.explain(person, app)
@@ -2704,6 +2733,14 @@ class Household:
             # The parents' own daily limits per weekday next to Hearth's budget (native_limits.py): below, covered,
             # ok, none; for the platforms holding for these groups, when any
             **({"native_limits": rows} if (rows := self.native_limits.explain(person, set(groups), app)) else {}),
+            # Hearth's own app limit of this app: what can't hold it (a Switch can't limit one game), when any
+            **(
+                {"not_covered": rows}
+                if app is not None
+                and (rule := self.app_limits.rule_of(person, app)) is not None
+                and (rows := self.app_limits.not_covered(person, rule))
+                else {}
+            ),
         }
 
     # Extra time on one device (device_extra.py)
@@ -3376,6 +3413,8 @@ class Household:
             return set()
         membership = self.membership()
         apps = (apps & installed) - self.blocks.blocked_packages(person) - self.paused_packages(person, membership)
+        # ... nor its app limit used up (app_limits.py), held as a pause is
+        apps -= self.app_limits.held_apps(person)
         closed = set(self.schedule_closed(person))
         apps = {p for p in apps if not membership(p) & closed}
         for enforcer in enforcers_from_options(self.options):

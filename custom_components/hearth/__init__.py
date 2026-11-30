@@ -36,6 +36,7 @@ from .websocket import async_register_commands
 from .pause import async_load_pauses, end_app_pause, pausable, set_app_pause, set_pause
 from .places import ARRIVE, LEAVE
 from .bt_proxy import SIGNAL_BT_CAPABLE
+from . import app_limits
 from . import adult_offer, bt_proxy, client_settings_ws, glint_api, llm_api, notify_service, panel, suggest_push, todo_ws, weekly_ws
 from . import glint_panel
 from .glint_panel_seam import HearthPanelHost
@@ -371,7 +372,13 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         if app is not None or group is not None:
             if call.data.get("ends_on"):
                 raise ServiceValidationError("A pause of one app or group ends at a time, not at a place")
-            set_app_pause(hass, people, until, call.data.get("reason"), app, group)
+            if app is not None and household.app_links.is_slug(app):
+                # A linked app: a pause of each of its keys the kid has (app_limits.py)
+                for person in people:
+                    for key in app_limits.expand_apps(household, [app], [person]):
+                        set_app_pause(hass, [person], until, call.data.get("reason"), key, None)
+            else:
+                set_app_pause(hass, people, until, call.data.get("reason"), app, group)
             for person in people:
                 household.activity.hold(True, person, app or group, "pause", household.person_of_user(call.context.user_id))
             household.recompute()
@@ -398,6 +405,10 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         if app is None and group is None:
             # The family pause only: an adult's pause of one app or group ("youtube for homework") stays
             household.end_pause_now(call.data.get("people"), household.name_of_user(call.context.user_id))
+        elif app is not None and household.app_links.is_slug(app):
+            # A linked app: each of its keys' pauses (app_limits.py)
+            for key in app_limits.expand_app(household, app, call.data.get("people") or household.people()):
+                end_app_pause(hass, call.data.get("people"), key, None)
         else:
             end_app_pause(hass, call.data.get("people"), app, group)
         for person in call.data.get("people") or household.people():
@@ -439,6 +450,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         supports_response=SupportsResponse.OPTIONAL,
     )
     _register_app_blocks(hass, loaded_household)
+    # A provider's own per-app limits, through Hearth (app_limits.py)
+    app_limits.async_register_services(hass, loaded_household)
     _register_answer_request(hass)
     _register_dismiss_suggestion(hass)
     _register_exception_services(hass, loaded_household, group_id)
@@ -450,6 +463,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     panel.async_register_pairing_service(hass)
     # Where play is: a Switch's dock, a live source's console (play_area.py)
     panel.async_register_play_area_service(hass)
+    # A game on a kid's Switch's allow list, through Hearth (the page's allow list makes the same call)
+    panel.async_register_switch_allow_service(hass)
     # An administrator's Make adult or Not now on the offer for a person who signed in from a phone (adult_offer.py)
     adult_offer.async_register_service(hass)
     # Each TV's Bluetooth proxy with its key, for an administrator entering it in ESPHome (bt_proxy.py)
@@ -486,6 +501,8 @@ def _register_app_blocks(hass: HomeAssistant, loaded_household) -> None:
         household = loaded_household()
         blocks = household.blocks
         apps = [a.strip() for a in ([call.data["app"]] if "app" in call.data else call.data["apps"]) if a.strip()]
+        # A linked app (its slug: "roblox") is every key of it the kids have (app_limits.py)
+        apps = app_limits.expand_apps(household, apps, call.data.get("people") or blocks.kids())
         if not apps or len(apps) > MAX_APPS:
             raise ServiceValidationError(f"Give one to {MAX_APPS} apps")
         wrong = [a for a in apps if not android_package(a) and not fs_app_id(a)]
@@ -969,6 +986,13 @@ def _register_exception_services(hass: HomeAssistant, loaded_household, group_id
                 "until": {p: dt_util.as_local(u).isoformat() for p, u in until.items()},
             }
         ends_on = _place_ends_on(household, people, call.data.get("ends_on"))
+        if app is not None and household.app_links.is_slug(app):
+            # A linked app: an allow of each of its keys the people have (app_limits.py), one id each
+            keys = app_limits.expand_apps(household, [app], people)
+            ids = [household.allows.add(until, key, None, call.data.get("reason"), ends_on).id for key in keys]
+            household.recompute()
+            answer = {"id": ids, "until": {p: dt_util.as_local(u).isoformat() for p, u in until.items()}}
+            return {**answer, "ends_on": ends_on} if ends_on else answer
         allowed = household.allows.add(until, app, group, call.data.get("reason"), ends_on)
         household.recompute()
         answer = {"id": allowed.id, "until": {p: dt_util.as_local(u).isoformat() for p, u in until.items()}}
@@ -1008,7 +1032,12 @@ def _register_exception_services(hass: HomeAssistant, loaded_household, group_id
             if call.data.get("device"):
                 return {"ended": ended}
         behind = household.unlimited_allows()
-        ended += household.allows.end(call.data.get("id"), call.data.get("people"), app, group)
+        if app is not None and household.app_links.is_slug(app):
+            # A linked app: the allows of each of its keys (app_limits.py)
+            for key in app_limits.expand_app(household, app, call.data.get("people") or household.people()):
+                ended += household.allows.end(call.data.get("id"), call.data.get("people"), key, None)
+        else:
+            ended += household.allows.end(call.data.get("id"), call.data.get("people"), app, group)
         # The allow behind Unlimited ends Unlimited with it
         household.end_unlimited_behind(behind)
         household.recompute()
@@ -1021,6 +1050,9 @@ def _register_exception_services(hass: HomeAssistant, loaded_household, group_id
         household = loaded_household()
         person = people_of(household, [call.data["person"]])[0]
         app, group = what(household, call.data)
+        if app is not None and household.app_links.is_slug(app):
+            # A linked app: each of its keys the person has, together (app_limits.py)
+            return app_limits.explain_linked(household, person, app)
         return household.explain(person, app, group)
 
     async def school_time_off(call: ServiceCall) -> ServiceResponse:

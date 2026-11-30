@@ -573,7 +573,7 @@
         },
         "app": {
           "name": "App",
-          "description": "Pause only this app (its package name), not every app."
+          "description": "Pause only this app (its package name, or a linked app's id: each of its apps), not every app."
         },
         "group": {
           "name": "Group",
@@ -865,7 +865,7 @@
         },
         "app": {
           "name": "App",
-          "description": "One app, by its package name. Or a group."
+          "description": "One app, by its package name (or a linked app's id: each of its apps). Or a group."
         },
         "group": {
           "name": "Group",
@@ -929,7 +929,7 @@
         },
         "app": {
           "name": "App",
-          "description": "An app, by its package name. Or a group."
+          "description": "An app, by its package name (or a linked app's id: its apps together). Or a group."
         },
         "group": {
           "name": "Group",
@@ -1315,11 +1315,11 @@
         },
         "app": {
           "name": "App",
-          "description": "The app's Android package name, or its Family Safety app id (x:..., appx:..., win32:...)."
+          "description": "The app's Android package name, its Family Safety app id (x:..., appx:..., win32:...), or a linked app's id (roblox: each of its apps)."
         },
         "apps": {
           "name": "Apps",
-          "description": "Several apps' package names or Family Safety app ids."
+          "description": "Several apps' package names, Family Safety app ids or linked apps' ids."
         }
       }
     },
@@ -1338,6 +1338,94 @@
         "dry_run": {
           "name": "Dry run",
           "description": "Only say which apps, and what each would get."
+        }
+      }
+    },
+    "clear_app_limit": {
+      "name": "Clear an app's own limit",
+      "description": "Takes the per-app limit a parent set in Family Link (an Android app) or Family Safety (an Xbox or Windows app) off an app, so only the device's and Hearth's limits apply. Refused for a blocked app (a limit write would unblock it) and an app Hearth keeps Always allowed; waits while Hearth holds the app. Nothing is kept or put back later. The answer has a row per kid: cleared, would_clear (dry run), no_limit, refused or failed, with why.",
+      "fields": {
+        "people": {
+          "name": "People",
+          "description": "Which kids; every kid with Family Link or Family Safety when empty."
+        },
+        "app": {
+          "name": "App",
+          "description": "An Android package name (com.example.app), Family Safety's app id of an Xbox or Windows app (x:..., appx:..., win32:...), or a linked app's id (roblox: each of its apps)."
+        },
+        "dry_run": {
+          "name": "Dry run",
+          "description": "Only say what would change."
+        }
+      }
+    },
+    "set_app_limit": {
+      "name": "Set an app's daily limit",
+      "description": "Hearth's own daily limit for one app: its minutes added up across every device and source, inside its category's limit (it only stops the app sooner). Once used up, Hearth holds the app the way a pause does (Family Link, Family Safety, Hearth's TVs and phones) until a higher limit or midnight; an allow doesn't lift it. Hearth never writes a Family Link or Family Safety app limit for it. The answer names a parent's own limit of the app and what can't hold it (not_covered: a Switch can't limit one game).",
+      "fields": {
+        "people": {
+          "name": "People",
+          "description": "Which kids; every kid when empty."
+        },
+        "app": {
+          "name": "App",
+          "description": "An Android package name (com.example.app), Family Safety's app id of an Xbox or Windows app, or a linked app's id (roblox: its minutes on every platform together)."
+        },
+        "minutes": {
+          "name": "Minutes",
+          "description": "Minutes a day, 0 to 1440 (0 keeps it closed); empty takes the limit off."
+        },
+        "days": {
+          "name": "Days",
+          "description": "School days, other days, or both."
+        },
+        "replace_native": {
+          "name": "Replace a parent's own limit",
+          "description": "Also clear a parent's own Family Link or Family Safety limit of the app, so Hearth's alone applies."
+        }
+      }
+    },
+    "link_app": {
+      "name": "Link the same app",
+      "description": "Says an app on one platform is a linked app of the household (Same app?): a block, pause, allow, explain or app limit naming the linked app (its id, like roblox) then reaches it too. Linked apps start from Hearth's list; Hearth only suggests by name and never links one by itself. same: false takes the app off and never suggests it again.",
+      "fields": {
+        "app": {
+          "name": "Linked app",
+          "description": "The linked app's id (lowercase, like roblox or minecraft); a new one starts a household app of its own."
+        },
+        "key": {
+          "name": "App",
+          "description": "The app on one platform: an Android package, Family Safety's app id, or a Switch game's id."
+        },
+        "same": {
+          "name": "Same app",
+          "description": "On (the default): link it. Off: it isn't the same app."
+        },
+        "name": {
+          "name": "Name",
+          "description": "A new household app's name."
+        }
+      }
+    },
+    "switch_allow_game": {
+      "name": "Allow a game on a Switch",
+      "description": "Puts a game on a kid's Switch's allow list (it then starts whatever its age rating) or takes it off, the same call as Hearth's page makes. Gives no time.",
+      "fields": {
+        "person": {
+          "name": "Person",
+          "description": "The kid whose Switch."
+        },
+        "device": {
+          "name": "Switch",
+          "description": "The Switch, when the kid has more than one."
+        },
+        "game": {
+          "name": "Game",
+          "description": "The game's application id, or its name as the Switch lists it."
+        },
+        "allowed": {
+          "name": "Allowed",
+          "description": "On (the default): on the allow list. Off: taken off it."
         }
       }
     },
@@ -1387,11 +1475,11 @@
         },
         "app": {
           "name": "App",
-          "description": "The app's Android package name, or its Family Safety app id (x:..., appx:..., win32:...)."
+          "description": "The app's Android package name, its Family Safety app id (x:..., appx:..., win32:...), or a linked app's id (roblox: each of its apps)."
         },
         "apps": {
           "name": "Apps",
-          "description": "Several apps' package names or Family Safety app ids."
+          "description": "Several apps' package names, Family Safety app ids or linked apps' ids."
         }
       }
     },

@@ -1154,6 +1154,115 @@ apps Always allowed in Family Link for every kid with Family Link (`always_allow
   allowed in Family Link (Hearth keeps it so): it works through Hearth's device lock and Family Link's daily limit.
   Family Link's bedtime stops it: "Allow apps with unlimited time during downtime" is off for Sam."
 
+### App limits
+
+A per-app limit goes through Hearth like every other kid control (`app_limits.py`): never
+`familylink.set_app_daily_limit` or `microsoft_family_safety.remove_app_time_limit` directly.
+
+**A parent's own app limit taken off.** `hearth.clear_app_limit` (`app`: an Android package or Family Safety's app id
+of an Xbox or Windows app; `people`: the kids, every kid with the provider by default; `dry_run`), adults only. It
+takes the provider's own per-app limit off the app, so only the device's limits and Hearth's apply:
+
+- Family Link: `familylink.set_app_daily_limit` with `minutes: -1` (no limit of its own).
+- Family Safety: `microsoft_family_safety.remove_app_time_limit` with the app's name and platform (`xbox`, `windows`)
+  from the kid's Applications sensor.
+
+Family Link keeps one setting per child and app, which Hearth's pauses, the Always allowed list, the stray-pause
+release and a parent all write. So the limit is cleared only when nothing else stands on that setting, read from whole
+lists only (a list missing or cut short refuses):
+
+- **A blocked app is refused**: a limit written to it can lift the block. In Family Safety a blocked app (a parent's
+  block, Hearth's own, or Family Safety's pause, which is a block) is refused too.
+- **An app Hearth keeps Always allowed is refused**: that `-2` is Hearth's own (take it off with
+  `hearth.always_allow` `remove`).
+- **An app Hearth holds waits**: one it pauses now, may have paused (a call that failed part-way), or that Family Link
+  has a pause record of. Its setting is then the pause's 1 minute: `-1` would lift the pause and the resume would keep
+  the `-1`. Not within 3 minutes of Hearth letting go of a hold of the kid's either (the list may still show it).
+- **An app with no limit of its own is left alone** (`no_limit`): `-1` and `-2` aren't limits, nor is one switched
+  off.
+
+It is a one-shot: nothing is kept or put back, and a parent who sets a limit again later has made the latest change.
+The calls are Hearth's own in the action log, so the outside-change notices don't tell them (Family Safety's
+`set_app_time_limit` and `remove_app_time_limit` are in its own-call set, like Family Link's `set_app_daily_limit`).
+The answer is `{app, dry_run, results: [{person, app, provider, result, limit_minutes, why}]}`, `result` being
+`cleared`, `would_clear` (dry run), `no_limit`, `refused` or `failed`; one kid's refusal doesn't stop the others.
+
+`hearth.explain` names it: Family Link's `app_limit` entries (a parent's limit used up today on a device) carry
+`fix: "hearth.clear_app_limit"`, and a parent's Family Safety app limit used up today (`usage_minutes` at or past
+`limit_minutes` in the Applications sensor) is an `app_limit` entry too (`provider: "Family Safety"`, the same `fix`).
+
+**Hearth's own app limit.** `hearth.set_app_limit` (`app`; `minutes`: 0 to 1440, `null` takes it off; `days`:
+`school_days`, `other_days` or `both`; `people`: the kids, every kid by default; `replace_native`), adults only. Kept
+with Hearth's storage helper (`hearth.app_limits.<entry>`), at most 100 a kid; Hearth's page has an **App limits**
+card on the Apps tab (each kid's limits with today's minutes, Take off, and a form) and a chip on the app's row in
+Every app. `hearth/config` carries it as `app_limits`.
+
+- **Shared minutes.** "WhatsApp: 60 minutes a day" is 60 minutes across every device and source of the kid's, each
+  device counted once as Hearth counts everything, not Family Link's per-device count.
+- **A ceiling inside the category.** The app still counts toward its category and daily time; its own limit only
+  stops it sooner and never gives time. `0` keeps it closed that kind of day.
+- **Held through Hearth's holds.** Once its minutes reach the limit (`hearth_app_limit_reached`: `person`, `app`,
+  `limit_minutes`; an action log hold with reason `app_limit`), the app is held as an adult's pause of it: Family
+  Link's `pause_app`, Family Safety's `pause_app` (an Xbox or Windows app on its chosen platforms), and on Hearth's
+  TVs and phones a group with no time left in the state document (`id: "app_limit:<app>"`, `paused` with reason
+  "Daily limit reached", until midnight). It is one more reason in the enforcer (`why: app_limit` on Hearth's page),
+  so an app held for School time, a pause, the schedule, bedtime or a budget too is resumed only when none is left.
+- **Let go** by a higher limit, the limit taken off, or midnight. An allow doesn't lift it (an allow of the app lifts
+  its category's hold, not its own limit), nor does its category's bonus. Unlimited holds nothing while it runs.
+  Right after a start a limit reached today stays held while the sources settle.
+- **No native write.** Hearth never writes a Family Link or Family Safety app limit for its own limit (no native
+  backstop, by design): `pause_app` keeps and puts back whatever a parent set there. A parent's own limit of
+  the app stays theirs and is named in the answer (`native`); one lower than Hearth's cuts in first, and
+  `hearth.explain` says so. `replace_native: true` also clears it (the `hearth.clear_app_limit` write, with its
+  guards, answered in `replaced`), so Hearth's limit alone applies. A parent who sets one again later has made the
+  latest change, and it stands.
+- **`not_covered`**, in the answer and in `hearth.explain`: what can't hold the app, said and never worked around:
+  a Switch can't limit one game (Hearth never suspends the whole Switch for one capped or blocked title); an Xbox or
+  Windows app on a platform Hearth doesn't hold for the kid, or a Family Safety without `pause_app`; an Android app a
+  parent made Always allowed in Family Link (never paused, as for a budget); an Android app of a kid with no Family
+  Link (only Hearth's own TVs and phones hold it).
+- Refused: an app Hearth never holds (its own, Family Link's, the system's, keyboards, launchers, the Accessibility
+  apps) and one it keeps Always allowed for the kid. Taking a limit off always works.
+- `hearth.explain` of an app held by its limit: `blocked_by` has `{kind: app_limit, by: "hearth.set_app_limit",
+  provider: "Hearth", app, limit_minutes, used_minutes, until, fix: "hearth.set_app_limit"}`.
+
+The answer: `{app, people: {person: {weekday, weekend, today, used, held, native, not_covered}}, replaced?}`.
+
+#### Linked apps
+
+One app on every platform (`AppLinks` in `app_limits.py`): a household app is a slug with a name and a set of
+catalog keys (`android:<package>`, `pfn:<package family>`, `fs:<platform>:<hex>`, `switch:<id>`, `xbox:<id>`,
+`msstore:<id>`, `name:<platform>:<name>`, the forms and normalizer of `categories.py`). An item belongs to it when one
+of its own keys is the app's.
+
+- **Seeded** from the starter list's `app` slugs; a product's per-platform slugs are one app (`roblox-xbox` and
+  `roblox-windows` are Roblox, `minecraft-windows` is Minecraft), named by the name its keys give most often.
+- **Suggested, never linked, by name.** "Same app?" on Hearth's page (Apps, next to Check these) lists an app of a
+  kid's Family Link or Family Safety list, or one Hearth's devices reported, whose name (normalized, a platform's word
+  at its end dropped) is a linked app's but that isn't linked. One tap links it (`hearth.link_app`); **Not the same**
+  takes it off and never suggests it again. A wrong link would carry a block or a limit onto the wrong app, which is
+  why a person confirms it. The card also lists the linked apps the household uses (a rule names them, or an adult
+  changed them) with their keys. `hearth/config` carries it as `app_links` (`links`, `suggestions`).
+- `hearth.link_app` (`app`: the slug, lowercase letters, digits and dashes, a new one starting a household app of its
+  own named `name`; `key`: an Android package, Family Safety's app id, a Switch game's id; `same`, true by default),
+  adults only. One key is one app: one linked to another app is refused until taken off it. Kept with Home
+  Assistant's storage helper (`hearth.app_links.<entry>`), for this household only (never shared).
+- **Kept apart from categories.** An app stays in one category at most; the link only says which keys are the same
+  app. A rule names `app` (a key, or a slug: every key of it) or `group` (a category). Naming one key is still a
+  per-platform rule: only a slug reaches every key.
+- **Rules that take a slug**: `hearth.block_app` and `unblock_app`, `hearth.pause` and `pause_end`, `hearth.allow`
+  and `allow_end` (one allow per key: `id` is a list), `hearth.explain` (each key explained, together: `allowed` only
+  when every key is, `blocked_by` every key's, `keys` each one's short answer, `not_covered`),
+  `hearth.set_app_limit` (minutes of every key together) and `hearth.clear_app_limit` (each key). A slug becomes the
+  keys a kid has: its Android packages, and the ids of the kid's Family Safety apps that are it (their Applications
+  lists name an Xbox app by an id of this household's, so an Xbox app joins a link through "Same app?"). A slug with
+  none for them is refused ("link one: Same app?").
+- **Blocks reach Hearth's own TVs and phones.** An adult's block (`hearth.block_app`) of an Android app is sent in the
+  person's state document as a group with no time left (`{id: "block:<package>", name: "<name> (blocked)",
+  minutes_left: 0, apps, paused: {until: null, reason: "Blocked", name}}`), so a Hearth TV (Google TV ignores Family
+  Link's limits) holds it too; a block a parent took back in Family Link isn't sent. The Switch can't be blocked per
+  title: `not_covered` says so.
+
 ### Outside app changes
 
 When an app gets more room in a parental-controls app and Hearth didn't do it, every adult's phone is told
@@ -2417,6 +2526,10 @@ lists it as `pause` with its `app` or `group`. A person can have several, beside
 `hearth.pause_end` with the same `app` or `group` ends that one; without either (or with `group: all`) it ends only
 the family pause.
 
+An app limit used up (`hearth.set_app_limit`, App limits) is sent the same way while it holds the app:
+`{id: "app_limit:<app>", name: "<name> (daily limit reached)", minutes_left: 0, apps, paused: {until: midnight,
+reason: "Daily limit reached", name}}`; its `apps` are the Android packages of the app (a linked app's every one).
+
 ### Household summary
 
 For an adult's app on Home Assistant's own WebSocket (administrators, and adults on Hearth's page whose person is their
@@ -3241,6 +3354,14 @@ commands (`hearth/nintendo/bonus`, `hearth/nintendo/bonus_cancel`, `hearth/ninte
 there, and refuse Nintendo's own extra time while Hearth holds that Switch (Hearth's extra time on it lets the hold go
 instead; Nintendo's on a held Switch would read as a parent's change in the Nintendo app). See
 [dashboard-parity.md](dashboard-parity.md) for how the page compares with the Family Link and Family Safety dashboards.
+
+**`hearth.switch_allow_game`** (`person`; `device`: the Switch's device id, needed only when the kid has more than
+one; `game`: its application id, or its name as the Switch's own list names it, one game only; `allowed`, true by
+default), adults only, puts a game on a kid's Switch's allow list or takes it off, through the same call as the page's
+`hearth/nintendo/app_allowed` (`panel.set_switch_app_allowed`), so adults and agents never call
+`nintendo_parental_controls.set_app_allowed` themselves. It's the Switch's own age-rating exception (an allowed game
+starts whatever its rating), unique to Nintendo, and gives no time. The call is Hearth's own in the action log, so the
+outside-change notices don't tell it. Answer: `{person, device, switch, game, name, allowed}`.
 
 The Configure menu (Settings > Devices & services > Hearth > Configure) still has everything, as a menu:
 
