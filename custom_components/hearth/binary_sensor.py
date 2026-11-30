@@ -77,7 +77,8 @@ async def async_setup_entry(
     async_add_entities([PlayingTogether(hub), SchoolDay(hub)])
     async_add_entities([PersonLocked(hub, person, "locked") for person in hub.household.people()])
     # Each Glint Panel's Connected (glint_panel/)
-    entry.async_on_unload(async_setup_platform(hass, hub.glint_panel, "binary_sensor", async_add_entities))
+    if hub.glint_panel is not None:  # none while Mantel serves the panels (mantel.py)
+        entry.async_on_unload(async_setup_platform(hass, hub.glint_panel, "binary_sensor", async_add_entities))
 
 
 class HearthBinarySensor(HearthEntity, BinarySensorEntity):

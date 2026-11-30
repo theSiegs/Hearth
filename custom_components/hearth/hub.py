@@ -842,7 +842,12 @@ class HearthHub:
 
     def owned_by_another_kind(self, device_id: str, kind: str) -> bool:
         """One id is one device: [device_id] is already a device of a kind kept apart from [kind] (a panel's id for a TV
-        or phone, a TV's or phone's for a panel). Every pairing route asks (the pair view, approval, tickets)."""
+        or phone, a TV's or phone's for a panel). Every pairing route asks (the pair view, approval, tickets). A panel
+        Mantel serves (its device `("mantel", "panel:<id>")`) is one too."""
+        from .mantel import mantel_panel_id
+
+        if mantel_panel_id(self.hass, device_id):
+            return True
         if kind in self.pairing_kinds:
             return device_id in self.devices or any(
                 other != kind and part.owns(device_id) for other, part in self.pairing_kinds.items()
