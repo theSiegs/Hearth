@@ -308,3 +308,24 @@ async def test_a_removed_tv_takes_its_key_with_it(
     await hub.async_remove_device(TV_ID)
     await hub.bt_proxy.async_flush()
     assert TV_ID not in hub.bt_proxy._tvs
+
+
+async def test_the_tv_s_area_is_found_on_an_older_home_assistant_too(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
+) -> None:
+    """A device registry without async_get_device_by_identifier (an older Home Assistant): looked up as hub.py does."""
+    entry, _client, _secret = await _tv(hass, hass_client_no_auth)
+    registry = dr.async_get(hass)
+    area = ar.async_get(hass).async_create("Upstairs")
+    device = registry.async_get_device_by_identifier((DOMAIN, TV_ID), entry.entry_id)
+    registry.async_update_device(device.id, area_id=area.id)
+
+    class Older:
+        def async_get_device(self, identifiers=None, connections=None):
+            return registry.async_get_device(identifiers=identifiers, connections=connections)
+
+    proxies = entry.runtime_data.bt_proxy
+    assert proxies.area_name(TV_ID) == "Upstairs"
+    with patch("custom_components.hearth.bt_proxy.dr.async_get", return_value=Older()):
+        assert proxies.area_name(TV_ID) == "Upstairs"
+        assert proxies.area_name("no-such-tv") is None

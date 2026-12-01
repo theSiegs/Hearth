@@ -177,7 +177,13 @@ class BluetoothProxies:
     def area_name(self, device_id: str) -> str | None:
         """The area of the TV's device in Home Assistant, for ESPHome's suggested area."""
         registry = dr.async_get(self.hass)
-        device = registry.async_get_device_by_identifier((DOMAIN, device_id), self.hub.entry.entry_id)
+        # async_get_device with identifiers stops working in Home Assistant 2027.8; an older one has only that
+        by_identifier = getattr(registry, "async_get_device_by_identifier", None)
+        device = (
+            by_identifier((DOMAIN, device_id), self.hub.entry.entry_id)
+            if by_identifier is not None
+            else registry.async_get_device(identifiers={(DOMAIN, device_id)})
+        )
         if device is None or not device.area_id:
             return None
         area = ar.async_get(self.hass).async_get_area(device.area_id)
