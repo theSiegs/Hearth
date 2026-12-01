@@ -1190,6 +1190,14 @@ class Enforcement:
         now = dt_util.now()
         today = now.date().isoformat()
         found: list[str] = []
+        if minutes > 0 and for_person is not None:
+            # Refused before anyone gets a turn: another kid's hold on this Switch isn't lifted by a call that fails
+            for e in self.switch_enforcers(entity_ids):
+                watch = self.switch.get(e.key)
+                if watch is None or watch.day != today or e.person != for_person:
+                    continue
+                if watch.caught_at is not None or watch.turn is not None:
+                    raise ValueError("Hearth holds the Switch for them: give them extra time instead")
         for e in self.switch_enforcers(entity_ids):
             watch = self.switch.get(e.key)
             if watch is None or watch.day != today:

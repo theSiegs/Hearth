@@ -581,3 +581,55 @@ def test_console_watch_counts_play_on_no_player_only() -> None:
     # A gap: nothing in it counts
     assert watch.update(None, 55, now) is None
     assert watch.update(200, 55, now + timedelta(hours=2)) is None
+
+
+# Two kids held on one Switch; a turn that's refused
+
+
+async def _both_caught(hass, hass_client_no_auth, freezer):
+    """Sam and Alex both out of Games time and caught on the shared Switch."""
+    calls = await _sam_caught(hass, hass_client_no_auth, freezer)
+    await _add_enforcer(hass, {"kind": "nintendo", "person": "person.alex", "entity_id": LIMIT, "player": [ALEX_MIN]})
+    await hass.services.async_call(
+        DOMAIN, "set_budget", {"person": "person.alex", "group": "games", "minutes": 0}, blocking=True
+    )
+    await hass.async_block_till_done()
+    await _minute(hass, freezer, 1, alex="15")
+    assert _hub(hass).household.enforcement.switch_view(LIMIT)["caught"] == ["person.alex", "person.sam"]
+    return calls
+
+
+async def test_a_turn_refused_for_a_kid_the_switch_is_held_for_lifts_nobody_s_hold(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """A turn "for Alex" while the Switch is held for Alex too is refused whole: Sam's hold (looked at first) isn't
+    turned into a turn by the call that failed."""
+    set_value, _on, _off = await _both_caught(hass, hass_client_no_auth, freezer)
+    enforcement = _hub(hass).household.enforcement
+    writes = len(set_value)
+    with pytest.raises(ValueError, match="extra time instead"):
+        enforcement.let_someone_play({LIMIT}, 60, "person.alex", None)
+    view = enforcement.switch_view(LIMIT)
+    assert view["turn"] is None and view["caught"] == ["person.alex", "person.sam"]
+    await _minute(hass, freezer, 3)
+    view = enforcement.switch_view(LIMIT)
+    assert view["turn"] is None and view["caught"] == ["person.alex", "person.sam"]
+    assert len(set_value) == writes
+
+    # A turn for nobody named still lifts both
+    assert sorted(enforcement.let_someone_play({LIMIT}, 60, None, None)) == ["person.alex", "person.sam"]
+    assert sorted(enforcement.switch_view(LIMIT)["turn"]["held_for"]) == ["person.alex", "person.sam"]
+
+
+async def test_out_of_time_within_the_window_of_their_last_play_is_caught_with_nobody_else_s_minutes_since(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """The window's known cost (switch_play.py, WINDOW): Sam's minutes grew a few minutes ago and nobody's have since,
+    so Sam running out now (on another device, a pause, bedtime) reads as Sam playing and the Switch is held. Whether
+    someone took over in those minutes can't be told before Nintendo's next upload; an adult's Let someone else play
+    opens it."""
+    set_value, _on, _off = await _set_up(hass, hass_client_no_auth, freezer)
+    await _minute(hass, freezer, 1, sam="25", console="35")
+    await _minute(hass, freezer, 6)
+    await _budget(hass, "games", 5)
+    assert [c.data["value"] for c in set_value] == [0]
