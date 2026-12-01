@@ -62,9 +62,12 @@ class DeviceWaits:
         self._waiting: dict[str, tuple[str | None, asyncio.Future[bool]]] = {}
         self._cancel: CALLBACK_TYPE | None = None
         self._unsubs: list[CALLBACK_TYPE] = []
+        # The household unloaded (a reload, or its removal): its waits were ended, and the view asks which it was
+        self.stopped = False
 
     @callback
     def start(self) -> None:
+        self.stopped = False
         self._unsubs = [
             async_dispatcher_connect(self.hass, signal, self.changed)
             for signal in (SIGNAL_PEOPLE, SIGNAL_WATCH, SIGNAL_PAIRINGS, SIGNAL_COMMANDS, SIGNAL_NOTICES)
@@ -73,6 +76,7 @@ class DeviceWaits:
     @callback
     def stop(self) -> None:
         """The household unloads (a reload included): every held wait ends "not changed", the device asks again."""
+        self.stopped = True
         for unsub in self._unsubs:
             unsub()
         self._unsubs = []

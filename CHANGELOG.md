@@ -11,6 +11,7 @@
 - **TV off means Xbox off.** An Xbox with a TV signal (above) that has been on with its TV off for 5 minutes is turned off, which ends Microsoft's count for a console left running. Any look that finds the TV on, its signal unknown or the console off starts the 5 minutes again. An Xbox with no TV set for it is never turned off. Each time there's a logbook entry on the console, the call in Hearth's Activity (`tv_off`) and a `hearth_xbox_turned_off` event.
 - **A TV's room in Playing.** A Hearth TV whose own device has no room now takes its media player's room (the one set for it under media players), so `sensor.hearth_<person>_playing` entries name it.
 - **Whose TV profile.** A TV's profile sensor has a `person` attribute: the `person.*` entity Hearth has for that profile (Configure > People), `null` when it has none.
+- **Removing Hearth unpairs its TVs.** When the Hearth integration is deleted from Home Assistant, its TVs are now told so (410 `removed` in place of 503 `not_set_up` on the device addresses, also to a TV waiting for changes) and unpair at once, with a Hearth TV that knows it; they used to keep Home Assistant's last limits for good. It is said until Home Assistant restarts or Hearth is set up again. A restart, a reload, an update or a switched-off integration never says it, so no TV unpairs then.
 
 ## 2026.11.62
 

@@ -249,7 +249,8 @@ adults are told with an Undo.
   - 429 `too_often`: more than 20 check-offs from this phone in a minute; try again in a minute. They are counted
     on their own: they never use up the phone's asks (`/ask`) or events.
 - Refused with `{"error"}` alone, as on every device route: 401 `not_paired` (unknown device or wrong secret), 403
-  `not_local` (not from the home network), 503 `not_set_up`.
+  `not_local` (not from the home network), 503 `not_set_up` (the household is loading: try again), 410 `removed`
+  (the household was deleted from Home Assistant: the pairing is over, [hearth-tv.md](hearth-tv.md#pairing-and-tickets)).
 - A check-off is never queued offline by Hearth: the answer is the result.
 
 ### Usage Hearth doesn't count

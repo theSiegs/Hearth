@@ -3512,7 +3512,9 @@ wrong secret (it was removed: stop posting and offer to pair again); 429 `too_of
 `bad_request`. A refused secret is a plain 401, never a failed Home Assistant login, so it doesn't count toward Home
 Assistant's IP ban. The 200 answer carries the device's state document, `{"ok": true, "contract": 3, "state": {...}}` (see
 [What a device gets](#what-a-device-gets)). Every device endpoint answers 503 `not_set_up` while the integration is
-loading: try again, don't unpair. A TV with screen-time rules of its own (set before it was paired, household-sync.md "Screen time without Home
+loading: try again, don't unpair. Once the Hearth integration is deleted from Home Assistant (not unloaded, reloaded
+or switched off) they answer 410 `removed` instead, until Home Assistant restarts or a household is set up again:
+the pairing is over, and a Hearth TV unpairs at once. A TV with screen-time rules of its own (set before it was paired, household-sync.md "Screen time without Home
 Assistant") sends them as `local_rules`, `{"<profile_id>": {"all": {"weekday", "weekend"}, "groups": [{"id",
 "weekday", "weekend"}]}}`: once a profile is mapped to a kid who has no budgets yet, they become that kid's budgets
 (only the groups Home Assistant has; bedtime isn't taken), with a notification. Each TV profile is taken or passed
@@ -3537,8 +3539,8 @@ the same header holds until the device's state document is no longer version `<v
 document it got), then answers `{"changed": true}`; after `<s>` seconds (at most 55) with nothing changed it answers
 `{"changed": false}`. A missing or old `<v>` answers changed at once. It never carries the document: on changed the
 device posts its status and reads the state from that answer. One wait per device: a new one ends the previous with
-`{"changed": false}`, and so does an options change (the integration reloads), so ask again. 401 and 503 as for
-Status; 400 for a bad `timeout`. A TV holds one while it's paired and its screen is on, so a pause, a lock or an
+`{"changed": false}`, and so does an options change (the integration reloads), so ask again; a wait held when the
+integration is deleted answers 410 `removed`. 401, 503 and 410 as for Status; 400 for a bad `timeout`. A TV holds one while it's paired and its screen is on, so a pause, a lock or an
 answered request reaches it within seconds rather than at its next two-minute post; a phone holds one only while its
 ask waits. An older integration answers 404: keep posting as before.
 

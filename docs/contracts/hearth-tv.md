@@ -86,8 +86,25 @@ on purpose or removed in Home Assistant sets `ha_integration_left` and isn't pai
 **Unpairing.** Home Assistant answers 401 `not_paired` to a device it doesn't know (api.py, every device view). The
 TV unpairs itself only after 401s that keep coming for 10 minutes (gaps of at most 5 minutes), because Home Assistant
 answers 401 for a moment while it restarts (TV: HaIntegration.java:42-49, 344-358). It then clears its secret, sets
-`ha_integration_left` and forgets the YouTube blocks Home Assistant set (HaIntegration.java:268-288, 558-566). 404,
-503, 429 and network failures never unpair.
+`ha_integration_left` and forgets the YouTube blocks Home Assistant set (HaIntegration.java:268-288, 558-566). 429
+and network failures never unpair.
+
+**A removed household.** A removed household answers 410 `removed` until Home Assistant restarts; the TV unpairs at
+once. It also unpairs after 7 days and 200 status answers of only 404 or 503 `not_set_up`. Neither sets
+`ha_integration_left`, so a household set up again pairs the TV with the others.
+
+- Home Assistant: deleting the Hearth integration (`async_remove_entry`, never an unload or a reload) marks it, and
+  every route under `/api/hearth/device/<id>/` then answers 410 `{"error": "removed"}` in place of 503 `not_set_up`,
+  to any local caller (there is no household left to check a secret against). A long poll held at that moment
+  answers 410 too. The mark is kept in memory only: after a restart Home Assistant has no Hearth routes and answers
+  its own 404. It goes when a household is set up again, and it never shows while any household entry is still
+  there (loading, reloading, failed, switched off): those answer 503 `not_set_up` as before (HA: api.py `removed`,
+  `_no_hub`; `ha_tests/test_removed.py`). Pairing routes are unchanged (`POST /api/hearth/pair` 404 `not_set_up`).
+- TV: one 410 `removed` to a status post unpairs it (TV: HaIntegration.java `saysRemoved`, `integrationRemoved`,
+  `postStatus`); a 410 to the long poll counts as changed, so the status is posted at once and hears it. 404 (Home
+  Assistant's own: the integration isn't loaded) and 503 `not_set_up` count toward the 7 days and 200 answers, by
+  Hearth's time, and any other answer starts the count again (`saysNoIntegration`, `goneLongEnough`,
+  `UNPAIR_AFTER_GONE_MS`, `UNPAIR_AFTER_GONE_ANSWERS`).
 
 ## Posts from the TV
 
@@ -182,6 +199,8 @@ host, port, MAC, name and `noise_psk` for ESPHome's own setup.
   (HA: api.py:740-780; wait.py:1-31). Pairings, people, watch, notices and commands wake it. The TV holds one while
   paired and its screen is on (timeout 50), posts its status on `changed: true`, asks again at once on `false`,
   retries in 30 s on an error and in 10 min on 404 (TV: HaStatusReporter.java:81-89, 211-263; HaIntegration.java:371-393).
+  A reload ends a held wait with `false`; a removed household ends it with 410 `removed`, which the TV takes as
+  changed ([Pairing and tickets](#pairing-and-tickets), A removed household).
 - **ntfy push** (`push` cap) is for phones only; the TV doesn't declare it (HA: push.py).
 
 ## Home Assistant -> TV
@@ -216,40 +235,41 @@ Home Assistant a kid's minutes are shared across TVs.
 
 The switch is `LocalAllowance.homeAssistantDecides` = paired (TV: LocalAllowance.java:44-48): paired, the TV never uses
 its own rules, online or not; unpaired, it does (HaAllowance.forProfile/entryFor, HaAllowance.java:398-416). The last
-word is Home Assistant's whole document, kept in preferences with no expiry (HaAllowance.java:183-210). After 10
-minutes with no word the TV counts down itself (`STALE_AFTER_MS`, `staleCountdown`, HaAllowance.java:446-518).
+word is Home Assistant's whole document, kept in preferences until the TV unpairs (HaAllowance.java:183-210; a
+removed household: [Pairing and tickets](#pairing-and-tickets)). After 10 minutes with no word the TV counts down
+itself (`STALE_AFTER_MS`, `staleCountdown`, HaAllowance.java:446-518).
 
 | | Never paired | Paired, Home Assistant unreachable | Conflict |
 |---|---|---|---|
-| Budgets and counts | The TV's rules (`LocalRules`: All screen time and groups, weekday/weekend minutes) (TV: LocalRules.java:52-108). Minutes used = this TV's time in front plus the other TVs' household `usage` entries, published every 2 min, kept 3 days (LocalAllowance.java:146-153; Household.java:44, 526-564; HouseholdUsage.java:34-58) | Last document kept, no time limit. After 10 min the TV counts its own time in front down from the last `minutes_left`; lifts end at `until` + 3 min (HaAllowance.java:561-616); a new day starts from `tomorrow`'s minutes (`carriedOver`, HaAllowance.java:746-797). Other TVs' time isn't counted. On return the TV posts its cumulative `usage_today`; Home Assistant's count (never down within its day) is the new word | Paired: Home Assistant outright. Never paired: rules newest-wins between TVs, usage summed |
-| Bedtime | Local `bedtime` {from, to, days} gives `lock`/`next_lock` `by: "hearth"` (LocalRules.java:94-106) | The TV starts `next_lock` itself 3 min after it's due with no word since (Allowance.java:129-147), ends it at `until` or the schedule's wake time (HaAllowance.java:310-333) | Home Assistant |
+| Budgets and counts | The TV's rules (`LocalRules`: All screen time and groups, weekday/weekend minutes) (TV: LocalRules.java:52-108). Minutes used = this TV's time in front plus the other TVs' household `usage` entries, published every 2 min, kept 3 days (LocalAllowance.java:146-153; Household.java:44, 526-564; HouseholdUsage.java:34-58) | Last document kept. After 10 min the TV counts down its own time in front plus the other TVs' `usage` entries since the word (`withOtherTvs`). Lifts end at `until` + 3 min (`liftsEnded`). A new day uses `tomorrow` on `tomorrow.date`; a later day uses the known day it is like (weekday or weekend: tomorrow's minutes, or `time.base_minutes` and category `limit`), else the fewer (`carriedOver`, `laterDay`). On return the TV posts its cumulative `usage_today`; Home Assistant's count (never down within its day) is the new word | Paired: Home Assistant outright. Never paired: rules newest-wins between TVs, usage summed |
+| Bedtime | Local `bedtime` {from, to, days} gives `lock`/`next_lock` `by: "hearth"` (LocalRules.java:94-106) | The TV starts `next_lock` itself 3 min after it's due with no word since (Allowance.java:129-147), ends it at `until` or the schedule's wake time (HaAllowance.java:310-333). Once the named next lock is over, `schedule.bedtime {at, wake}` (else a bedtime next lock with `until`) repeats nightly (`bedtimeAgain`, `withBedtimeAgain`) | Home Assistant |
 | School time | none | only as a `next_lock` or `tomorrow.next_lock` Home Assistant named (HaAllowance.java:767-774) | Home Assistant |
-| Pauses | none (remote API `hold` refused, RemoteSession.java:368-374) | a `pause` with `until` holds until then; without `until`, until Home Assistant speaks (HaAllowance.java:826-829) | Home Assistant |
-| Locks and holds | bedtime only; mid-session hold by the a11y service | as kept: `lock` with `until` until then, without `until` until Home Assistant speaks (HaAllowance.java:757-759) | Home Assistant |
+| Pauses | none (remote API `hold` refused, RemoteSession.java:368-374) | a `pause` with `until` holds until then; without `until`, until Home Assistant speaks, and not into a new day (`carriedOver` keeps only one whose `until` is still ahead) | Home Assistant |
+| Locks and holds | bedtime only; mid-session hold by the a11y service | as kept: `lock` with `until` until then. With no `until`: 24 h, from the last word for a `lock` and from when it was due for a next lock the TV started (`carriedOver`, `OPEN_HOLD_MS`) | Home Assistant |
 | Asks and approvals | none: no ask is offered (lib/models/ha_lock_state.dart:178-180); remote API asks UNSUPPORTED (RemoteSession.java:358-361, 468-476) | the ask fails `unreachable`; nothing is queued | Home Assistant (first answer wins) |
 | Parent PIN | the household's own `parent_pin` hash, synced newest-wins (Household.java:1400-1454; lib/providers/household_parent_pin.dart) | Home Assistant's hashes, kept sealed, check PINs locally (HaParentPins.java:12-22, 127-138) | Home Assistant's hashes replace the TV's while paired |
 | Kid profiles and the kids-profile lock | the TV's own (ProfileLock.java, KidsProfiles.java: no Home Assistant dependency) | unchanged | the TV (Home Assistant only maps profiles to people) |
 | Notices | only what a household pushes to port 7676 | the last `notices` stay in the Bell until a new document (Household.java:1808-1871) | Home Assistant |
-| Household sync between TVs | everything syncs (profiles, PINs, rules, usage) | still syncs; `rules` and `usage` keep being written but aren't used (Household.java:500-547; LocalAllowance.java:111) | per entry kind (newest wins; usage per TV) |
+| Household sync between TVs | everything syncs (profiles, PINs, rules, usage) | still syncs; `rules` aren't used; `usage` is written for each kid Home Assistant limits and read for the other TVs' time since the word (Household.java, HouseholdUsage.java; HaAllowance.java `withOtherTvs`) | per entry kind (newest wins; usage per TV) |
 
 ### Gaps
 
-Where the code differs from the decision, or the behaviour is undefined (TV paths as above):
+Where the code differs from the decision, or the behaviour is undefined (TV paths as above). The numbers are kept;
+2, 4, 5 and 9 are closed (Hearth TV's "Days without Home Assistant" change and its `OfflineGapsTest`; here
+`ha_tests/test_removed.py`):
 
 1. **Unpairing falls back to rules that may be stale.** Local rules apply again at once, but they were not edited
    while Home Assistant decided; Home Assistant's last budgets aren't carried back (LocalAllowance.java:44-48;
    Household.java:500-524).
-2. **Multi-day outage.** `carriedOver` reuses `tomorrow` for every later day without checking `tomorrow.date`: day 3
-   onward gets day 2's minutes and day 2's first lock only (HaAllowance.java:688-736, 746-797). Undefined what a third
-   day should be.
+2. **Closed: multi-day outage.** A new day uses `tomorrow` on `tomorrow.date`; a later day uses the known day it is
+   like (weekday or weekend), else the fewer; bedtime repeats nightly (the table above).
 3. **`tomorrow.daily_minutes` isn't read**; daily time comes only from a `tomorrow.groups` entry `all`
    (HaAllowance.java:688-706 vs HA household.py, `_tomorrow_document`).
-4. **No staleness limit.** The last word holds forever; a pause or lock with no `until` holds until Home Assistant
-   returns, for days if need be (HaAllowance.java:757-759, 826-829). The decision says "keep the last rules" but not for
-   how long.
-5. **Minutes aren't shared across TVs while paired and offline.** Each TV counts only its own time against the last
-   word; the household `usage` entries aren't summed in HA mode (LocalAllowance.java:111). Two TVs can each spend the
-   whole remainder.
+4. **Closed: no staleness limit.** A lock with no `until` holds 24 h and a pause with none doesn't reach a new day
+   (the table above). The last word itself is kept until the TV unpairs, which a removed household now makes it do
+   ([Pairing and tickets](#pairing-and-tickets)).
+5. **Closed: minutes weren't shared across TVs while paired and offline.** The other TVs' `usage` entries since the
+   word count too (the table above).
 6. **The offline tail across midnight is lost**: only today's `usage_today` is ever sent, so yesterday's time counted
    offline never reaches Home Assistant (UsageToday.java:108-115).
 7. **First-pairing import is partial.** Bedtime, `notCounted`, apps and category groups aren't taken; a TV group with
@@ -257,8 +277,8 @@ Where the code differs from the decision, or the behaviour is undefined (TV path
    household.py:3363-3366; limits.py:720-742). The import is per TV and profile, not once per household.
 8. **A paired TV's profile missing from the document** (a kid mapped to nobody, or not yet posted) has no limits at all,
    with no local fallback; an ask gets `no_person` (HaAllowance.java:415-438, 808-809; HaIntegration.java:547).
-9. **A removed integration never unpairs**: 404 and 503 keep the last word forever; only 10 minutes of 401s unpair
-   (HaIntegration.java:42-49, 344-358).
+9. **Closed: a removed integration never unpaired.** 410 `removed` unpairs at once, and so do 7 days and 200
+   answers of only 404 or 503 `not_set_up` ([Pairing and tickets](#pairing-and-tickets)).
 10. **Hearth's day.** The TV sends its own `day` and ignores the answer's `day` and `clock_off`; it doesn't send
     `utc_offset_minutes` ([device-api.md](device-api.md#hearths-day-additive-within-contract-3) says a client should
     count from Hearth's day) (TvClock.java:10-22; HaStatusReporter.java:625-649).

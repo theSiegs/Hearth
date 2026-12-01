@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntry, ConfigEntryState
 from homeassistant.const import EVENT_STATE_CHANGED, Platform
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
 from homeassistant.exceptions import ServiceValidationError
@@ -30,7 +30,7 @@ from homeassistant.util import dt as dt_util
 
 from .entry_tasks import async_wait_for_entry_tasks
 from .entry_tasks import entry_task
-from .api import async_register_views
+from .api import async_register_views, clear_removed, mark_removed
 from .auth import is_adult_user, register_service
 from .websocket import async_register_commands
 from .pause import async_load_pauses, end_app_pause, pausable, set_app_pause, set_pause
@@ -1616,6 +1616,8 @@ def _register_watch_services(hass: HomeAssistant) -> None:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> bool:
+    # A household again: the device views no longer say the last one was removed (api.py)
+    clear_removed(hass)
     _check_profile_keys(hass, entry)
     _migrate_offer_more(hass, entry)
     _retire_share_app_data(hass, entry)
@@ -2026,7 +2028,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> b
 async def async_remove_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> None:
     """The household is deleted: Hearth's page goes from the sidebar. (A reload keeps it, so changing a setting there
     doesn't send you away.) Its Glint Panels go with it, unless Mantel serves them: their store is then left for
-    Mantel. The adult and kid labels come off the person entities (roles_mirror.py)."""
+    Mantel. The adult and kid labels come off the person entities (roles_mirror.py). The device views answer 410
+    "removed" from now until Home Assistant restarts or a household is set up again, so its TVs unpair at once
+    (api.py); only here, never on an unload or a reload."""
+    if entry.source != SOURCE_IGNORE:
+        mark_removed(hass)
     panel.async_remove_panel(hass)
     if not mantel.dormant(entry.options):
         await glint_panel.Panels.get(hass, DOMAIN).async_remove_all()

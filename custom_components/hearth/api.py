@@ -9,6 +9,7 @@ for posting with its old one.
 
 from __future__ import annotations
 
+import asyncio
 from http import HTTPStatus
 from ipaddress import ip_address, ip_network
 import json
@@ -21,8 +22,8 @@ import voluptuous as vol
 from yarl import URL
 
 from homeassistant.components.http import HomeAssistantView
-from homeassistant.config_entries import SOURCE_INTEGRATION_DISCOVERY
-from homeassistant.core import HomeAssistant
+from homeassistant.config_entries import SOURCE_IGNORE, SOURCE_INTEGRATION_DISCOVERY
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.util.network import is_ip_address, is_link_local, is_local, is_loopback, is_private
@@ -70,6 +71,60 @@ _DEFAULT_NAMES = {KIND_TV: "TV", KIND_MOBILE: "Phone", KIND_PANEL: "Panel"}
 def _hub(hass: HomeAssistant) -> HearthHub | None:
     entries = hass.config_entries.async_loaded_entries(DOMAIN)
     return entries[0].runtime_data if entries else None
+
+
+# The household was removed from Home Assistant (the integration deleted, not unloaded or reloaded): an asyncio.Event,
+# set from then until a household is set up again or Home Assistant restarts
+_REMOVED = f"{DOMAIN}_removed"
+# Seconds a long-poll ended by an unload waits to hear whether it was a removal (the unload comes first)
+REMOVED_GRACE = 1.0
+
+
+def _removed_event(hass: HomeAssistant) -> asyncio.Event:
+    return hass.data.setdefault(_REMOVED, asyncio.Event())
+
+
+@callback
+def mark_removed(hass: HomeAssistant) -> None:
+    """The household was deleted (async_remove_entry only): the device views say so, 410 "removed", and a paired TV
+    unpairs at once. Never on an unload or a reload."""
+    _removed_event(hass).set()
+
+
+@callback
+def clear_removed(hass: HomeAssistant) -> None:
+    """A household is being set up: nothing is removed any more."""
+    hass.data.pop(_REMOVED, None)
+
+
+def removed(hass: HomeAssistant) -> bool:
+    """Whether the household was removed and none is there: marked by its removal, and no household entry left at
+    all (one that is loading, reloading, failed or switched off is there: its devices stay paired)."""
+    event = hass.data.get(_REMOVED)
+    if event is None or not event.is_set():
+        return False
+    return not any(entry.source != SOURCE_IGNORE for entry in hass.config_entries.async_entries(DOMAIN))
+
+
+def _no_hub(hass: HomeAssistant) -> web.Response:
+    """What a device view answers with no household loaded. 503 "not_set_up" while it loads (a restart, a reload
+    after an options change, an update): not a refusal, or the device would unpair. 410 "removed" only once the
+    household was deleted: the device unpairs at once. Answered before the secret is checked (there is none to
+    check it against), so it says nothing a device is owed alone."""
+    if removed(hass):
+        return _error(HTTPStatus.GONE, "removed")
+    return _error(HTTPStatus.SERVICE_UNAVAILABLE, "not_set_up")
+
+
+async def _removed_meanwhile(hass: HomeAssistant) -> bool:
+    """For a long-poll ended by its household's unload: whether that was a removal. Home Assistant unloads first and
+    says it is a removal right after, so this waits a moment for it."""
+    try:
+        async with asyncio.timeout(REMOVED_GRACE):
+            await _removed_event(hass).wait()
+    except TimeoutError:
+        return False
+    return removed(hass)
 
 
 def _local(request: web.Request) -> bool:
@@ -351,7 +406,7 @@ class TicketView(HomeAssistantView):
             return _error(HTTPStatus.FORBIDDEN, "not_local")
         hub = _hub(hass)
         if hub is None:
-            return _error(HTTPStatus.SERVICE_UNAVAILABLE, "not_set_up")
+            return _no_hub(hass)
         if not hub.authorized(device_id, request.headers.get(HEADER_SECRET)):
             return _error(HTTPStatus.UNAUTHORIZED, "not_paired")
         if hub.kind(device_id) != KIND_TV:
@@ -449,7 +504,7 @@ class StatusView(HomeAssistantView):
         hub = _hub(hass)
         # Loading (a restart, or a reload after an options change): not a refusal, or the device would unpair
         if hub is None:
-            return _error(HTTPStatus.SERVICE_UNAVAILABLE, "not_set_up")
+            return _no_hub(hass)
         if not hub.authorized(device_id, request.headers.get(HEADER_SECRET)):
             return _error(HTTPStatus.UNAUTHORIZED, "not_paired")
         if hub.too_often(device_id):
@@ -493,7 +548,7 @@ class EventsView(HomeAssistantView):
             return _error(HTTPStatus.FORBIDDEN, "not_local")
         hub = _hub(hass)
         if hub is None:
-            return _error(HTTPStatus.SERVICE_UNAVAILABLE, "not_set_up")
+            return _no_hub(hass)
         if not hub.authorized(device_id, request.headers.get(HEADER_SECRET)):
             return _error(HTTPStatus.UNAUTHORIZED, "not_paired")
         # HearthTube's started videos: a TV's, unless a device says otherwise in its caps
@@ -539,7 +594,7 @@ class VerifyPinView(HomeAssistantView):
             return _error(HTTPStatus.FORBIDDEN, "not_local")
         hub = _hub(hass)
         if hub is None:
-            return _error(HTTPStatus.SERVICE_UNAVAILABLE, "not_set_up")
+            return _no_hub(hass)
         if not hub.authorized(device_id, request.headers.get(HEADER_SECRET)):
             return _error(HTTPStatus.UNAUTHORIZED, "not_paired")
         stored = parent_pin.stored_pins(hub.entry.options)
@@ -625,7 +680,7 @@ class NoticeView(HomeAssistantView):
             return _error(HTTPStatus.FORBIDDEN, "not_local")
         hub = _hub(hass)
         if hub is None:
-            return _error(HTTPStatus.SERVICE_UNAVAILABLE, "not_set_up")
+            return _no_hub(hass)
         if not hub.authorized(device_id, request.headers.get(HEADER_SECRET)):
             return _error(HTTPStatus.UNAUTHORIZED, "not_paired")
         if hub.too_many_notice_presses(device_id):
@@ -702,7 +757,7 @@ class AskView(HomeAssistantView):
             return _error(HTTPStatus.FORBIDDEN, "not_local")
         hub = _hub(hass)
         if hub is None:
-            return _error(HTTPStatus.SERVICE_UNAVAILABLE, "not_set_up")
+            return _no_hub(hass)
         if not hub.authorized(device_id, request.headers.get(HEADER_SECRET)):
             return _error(HTTPStatus.UNAUTHORIZED, "not_paired")
         if hub.too_many_events(device_id):
@@ -750,7 +805,7 @@ class SwitchApprovalView(HomeAssistantView):
             return _error(HTTPStatus.FORBIDDEN, "not_local")
         hub = _hub(hass)
         if hub is None:
-            return _error(HTTPStatus.SERVICE_UNAVAILABLE, "not_set_up")
+            return _no_hub(hass)
         if not hub.authorized(device_id, request.headers.get(HEADER_SECRET)):
             return _error(HTTPStatus.UNAUTHORIZED, "not_paired")
         if hub.kind(device_id) != KIND_TV:
@@ -798,7 +853,7 @@ class SwitchApprovalRequestView(HomeAssistantView):
             return None, _error(HTTPStatus.FORBIDDEN, "not_local")
         hub = _hub(hass)
         if hub is None:
-            return None, _error(HTTPStatus.SERVICE_UNAVAILABLE, "not_set_up")
+            return None, _no_hub(hass)
         if not hub.authorized(device_id, request.headers.get(HEADER_SECRET)):
             return None, _error(HTTPStatus.UNAUTHORIZED, "not_paired")
         found = hub.switch_approvals.get(device_id, request_id) if switch_approval.valid_id(request_id) else None
@@ -844,7 +899,7 @@ class WaitView(HomeAssistantView):
             return _error(HTTPStatus.FORBIDDEN, "not_local")
         hub = _hub(hass)
         if hub is None:
-            return _error(HTTPStatus.SERVICE_UNAVAILABLE, "not_set_up")
+            return _no_hub(hass)
         if not hub.authorized(device_id, request.headers.get(HEADER_SECRET)):
             return _error(HTTPStatus.UNAUTHORIZED, "not_paired")
         version = request.query.get("version")
@@ -858,7 +913,11 @@ class WaitView(HomeAssistantView):
         if not math.isfinite(asked):
             return _error(HTTPStatus.BAD_REQUEST, "bad_request")
         timeout = min(max(asked, 1.0), float(WAIT_MAX))
-        return web.json_response({"changed": await hub.waits.wait(device_id, version, timeout)})
+        changed = await hub.waits.wait(device_id, version, timeout)
+        # Ended by the household's unload: a removal answers "removed" here, a reload "not changed" as before
+        if not changed and hub.waits.stopped and await _removed_meanwhile(hass):
+            return _no_hub(hass)
+        return web.json_response({"changed": changed})
 
 
 HEADER_GRANT = "X-Hearth-Grant"
@@ -893,7 +952,7 @@ class SettingsView(HomeAssistantView):
             return _error(HTTPStatus.FORBIDDEN, "not_local")
         hub = _hub(hass)
         if hub is None:
-            return _error(HTTPStatus.SERVICE_UNAVAILABLE, "not_set_up")
+            return _no_hub(hass)
         if not hub.authorized(device_id, request.headers.get(HEADER_SECRET)):
             return _error(HTTPStatus.UNAUTHORIZED, "not_paired")
         if hub.too_many_settings_calls(device_id):
@@ -1005,7 +1064,7 @@ class EndGrantView(HomeAssistantView):
             return _error(HTTPStatus.FORBIDDEN, "not_local")
         hub = _hub(hass)
         if hub is None:
-            return _error(HTTPStatus.SERVICE_UNAVAILABLE, "not_set_up")
+            return _no_hub(hass)
         if not hub.authorized(device_id, request.headers.get(HEADER_SECRET)):
             return _error(HTTPStatus.UNAUTHORIZED, "not_paired")
         if hub.too_many_events(device_id):
@@ -1061,7 +1120,7 @@ class TodoItemView(HomeAssistantView):
             return _error(HTTPStatus.FORBIDDEN, "not_local")
         hub = _hub(hass)
         if hub is None:
-            return _error(HTTPStatus.SERVICE_UNAVAILABLE, "not_set_up")
+            return _no_hub(hass)
         if not hub.authorized(device_id, request.headers.get(HEADER_SECRET)):
             return _error(HTTPStatus.UNAUTHORIZED, "not_paired")
         if hub.too_many_todo_posts(device_id):
