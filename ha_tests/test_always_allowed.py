@@ -184,41 +184,68 @@ async def test_hearth_s_own_pause_of_the_app_is_no_parent_s_change(
     assert _states(hass)[GLINT] == "pending"
 
 
+def _paused_in_family_link(hass: HomeAssistant, on: bool, prior: int = 45) -> None:
+    """KEPT as Family Link shows it under a pause (1 minute, with its record of the pause), or with its own limit."""
+    hass.states.async_set(
+        "sensor.sam_apps_with_time_limits", "1",
+        {
+            "child_id": CHILD,
+            "apps": [{"package": KEPT, "limit_minutes": 1 if on else prior, "enabled": True}],
+            "paused_apps": [{"package": KEPT, "pause_intact": True, "prior": prior}] if on else [],
+        },
+    )
+
+
 async def test_an_app_under_hearth_s_pause_waits_and_never_goes_back_to_the_pause_s_minute(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
 ) -> None:
     """An app added to the list while Hearth's pause holds it reads the pause's 1 minute: that is never the setting
-    it had. It's written once the pause is gone, and taken off the list it goes back to its real limit."""
+    it had. It's written once Hearth let go of it, and taken off the list it goes back to its real limit."""
     calls = await _set_up(hass, hass_client_no_auth, free=[GAME], limits={KEPT: 45})
-
-    def paused(on: bool) -> None:
-        hass.states.async_set(
-            "sensor.sam_apps_with_time_limits", "1",
-            {
-                "child_id": CHILD,
-                "apps": [{"package": KEPT, "limit_minutes": 1 if on else 45, "enabled": True}],
-                "paused_apps": [{"package": KEPT, "pause_intact": True, "prior": 45}] if on else [],
-            },
-        )
-
-    # Hearth's pause of the app, as Family Link shows it: 1 minute, with its record of the pause
-    paused(True)
+    await _call(hass, "pause", {"people": [SAM], "app": KEPT, "minutes": 60})
+    assert [c.data["packages"] for c in calls["pause"]] == [[KEPT]]
+    _paused_in_family_link(hass, True)
     await _recompute(hass)
+
+    # Kept always allowed: no longer paused. Nothing is written before Hearth's resume, nor while Family Link still
+    # shows the pause right after it
     await _call(hass, "always_allow", {"apps": [KEPT], "people": [SAM]})
     await _recompute(hass)
-    assert (KEPT, -2) not in _writes(calls["limit"])
+    assert [c.data["packages"] for c in calls["resume"]] == [[KEPT]]
+    assert calls["limit"] == []
     assert _states(hass)[KEPT] == "pending"
 
-    # Resumed: its own limit shows again, and now it's made always allowed
-    paused(False)
+    # Family Link shows it resumed: its own limit again, and now it's made always allowed
+    _paused_in_family_link(hass, False)
     await _recompute(hass)
     assert _writes(calls["limit"]) == [(KEPT, -2)]
     _lists(hass, free=[GAME], always=[KEPT])
     await _recompute(hass)
 
+    await _call(hass, "pause_end", {"people": [SAM], "app": KEPT})
     await _call(hass, "always_allow", {"apps": [KEPT], "people": [SAM], "remove": True})
     await _recompute(hass)
     # Back to the 45 minutes it had, never the pause's 1 minute
+    assert _writes(calls["limit"]) == [(KEPT, -2), (KEPT, 45)]
+
+
+async def test_a_pause_record_left_behind_doesn_t_wait_and_its_minute_is_never_what_it_had(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
+) -> None:
+    """A pause Family Link still has a record of that nothing of Hearth's holds: written at once, as before, and what
+    the app had is the record's (prior), never the pause's 1 minute."""
+    calls = await _set_up(hass, hass_client_no_auth, free=[GAME], limits={KEPT: 45})
+    _paused_in_family_link(hass, True)
+    await _recompute(hass)
+    await _call(hass, "always_allow", {"apps": [KEPT], "people": [SAM]})
+    await _recompute(hass)
+    assert _writes(calls["limit"]) == [(KEPT, -2)]
+    assert _household(hass).always.records[SAM][KEPT]["before"] == 45
+
+    _lists(hass, free=[GAME], always=[KEPT])
+    await _recompute(hass)
+    await _call(hass, "always_allow", {"apps": [KEPT], "people": [SAM], "remove": True})
+    await _recompute(hass)
     assert _writes(calls["limit"]) == [(KEPT, -2), (KEPT, 45)]
 
 

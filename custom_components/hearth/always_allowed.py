@@ -23,9 +23,11 @@ minutes -2:
   that app and kid, which the button runs). The adult's latest word wins: the parent's change in the Family Link app,
   until an adult asks Hearth again. A change Hearth's own calls made (a pause, resume, block or unblock naming the
   app lately) isn't a parent's: it's written again. An app that left the device and comes back isn't either.
-- An app under Hearth's pause waits: Family Link shows it at the pause's 1 minute then (its record of the pause in
-  paused_apps, or Hearth still holding it), which must never be kept as the setting it had. Hearth's holds let go of
-  an app on the list, and it's written once Family Link shows it resumed.
+- An app under Hearth's pause waits: Family Link shows it at the pause's 1 minute then, which must never be kept as
+  the setting it had. Hearth's holds let go of an app on the list, and it's written once it's resumed and Family Link
+  shows it (not while Hearth holds it or is about to, nor while Family Link still lists its pause right after a hold
+  was let go). A pause record nothing of Hearth's holds any more (left behind) doesn't wait: the setting it had is the
+  record's own (prior), else no limit of its own.
 - A block wins: Hearth never writes to a blocked app (a limit written to it would unblock it). Hearth's own block
   (hearth.block_app refuses these apps for the kids they're kept for) waits; a parent's block of an app never shown
   Always allowed waits too.
@@ -293,16 +295,33 @@ class AlwaysAllowed:
             wanted = self.apps_for(person)
             if lists is not None and has_limit:
                 self._looked.setdefault(person, now)
-                dirty |= self._plan_apps(person, entity_id, lists, wanted, records, now, calls)
+                dirty |= self._plan_apps(person, entity_id, child, lists, wanted, records, now, calls)
                 self._looked[person] = now
             dirty |= self._plan_downtime(person, entity_id, child, bool(wanted), now, calls)
         if dirty:
             self._save()
         return calls
 
+    def _just_let_go(self, person: str) -> bool:
+        from .app_limits import FAMILY_LINK, _just_let_go
+
+        return getattr(self.household, "activity", None) is not None and _just_let_go(self.household, person, FAMILY_LINK)
+
+    def _paused_prior(self, child: str, package: str) -> int | None:
+        """The minutes an app had before the pause Family Link keeps a record of (paused_apps' prior); None when the
+        record doesn't say (no limit of its own, or an older Family Link)."""
+        for suffix, state in fl._child_lists(self.hass, child):
+            if suffix != fl.LIMITS_LIST:
+                continue
+            for row in state.attributes.get("paused_apps") or []:
+                if isinstance(row, dict) and row.get("package") == package:
+                    prior = row.get("prior")
+                    return prior if isinstance(prior, int) and not isinstance(prior, bool) else None
+        return None
+
     def _plan_apps(
-        self, person: str, entity_id: str, lists: dict[str, Any], wanted: set[str], records: dict[str, dict[str, Any]],
-        now: datetime, calls: list,
+        self, person: str, entity_id: str, child: str, lists: dict[str, Any], wanted: set[str],
+        records: dict[str, dict[str, Any]], now: datetime, calls: list,
     ) -> bool:
         dirty = False
         installed, always, blocked = lists["installed"], lists["always"], lists["blocked"]
@@ -357,15 +376,19 @@ class AlwaysAllowed:
             if package in blocked:
                 # A block wins: a limit written to it would unblock it
                 continue
-            if package in lists["paused"] or package in holding:
+            paused = package in lists["paused"]
+            # (just let go: the lists may still show a pause Hearth resumed a moment ago; looked up only for an app
+            # Family Link lists as paused)
+            if package in holding or (paused and self._just_let_go(person)):
                 # Under Hearth's pause its setting reads the pause's 1 minute, never the one it had ("before", what
                 # it goes back to when taken off the list). Hearth lets go of an app it keeps Always allowed
-                # (exempt_of): written once Family Link shows it resumed
+                # (exempt_of): written once it's resumed and Family Link shows it
                 continue
             record = self._record(person, package)
             if self._due(record, now):
                 if "before" not in record:
-                    minutes = lists["limits"].get(package)
+                    # A pause record nothing of Hearth's holds any more (left behind): what it had is the record's
+                    minutes = self._paused_prior(child, package) if paused else lists["limits"].get(package)
                     record["before"] = int(minutes) if isinstance(minutes, int) and minutes > 0 else NO_LIMIT
                     dirty = True
                 calls.append((person, entity_id, package, WRITE, UNLIMITED))
