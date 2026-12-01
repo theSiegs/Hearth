@@ -1525,3 +1525,113 @@ test("Messages when away: the kid's line says where they are by name, the settin
   p._activityOpen = true;
   assert.match(p._activityCard(), /Messages when away: open · com\.google\.android\.apps\.messaging/);
 });
+
+// The page's layout and names (2026-12): rows that wrap and never draw a control over a name, names in place of entity
+// ids, a color and initials per person, and settings that say what they're set to
+
+test("Selects name their entities: the id is the tooltip, and shows only where two names are the same", () => {
+  const p = today(16);
+  p._config.zones = [
+    { entity_id: "zone.school", name: "Riverbend School" },
+    { entity_id: "zone.pool", name: "Pool" },
+    { entity_id: "zone.pool_2", name: "Pool" },
+  ];
+  p._config.choices = { location: [{ entity_id: "device_tracker.sam_family_link", name: "Sam Rivera (Family Link)" }] };
+  p._config.places = { school: { "person.sam": "zone.school" }, trackers: { "person.sam": "device_tracker.gone" }, favorites: [] };
+  const card = p._placesCard();
+  assert.match(card, /<option value="zone.school" title="zone.school" selected>Riverbend School<\/option>/);
+  assert.match(card, /<option value="device_tracker.sam_family_link" title="device_tracker.sam_family_link" >Sam Rivera \(Family Link\)<\/option>/);
+  assert.doesNotMatch(card, />[^<]*\(zone\.school\)</);
+  assert.doesNotMatch(card, />[^<]*\(device_tracker\.sam_family_link\)</);
+  // Two zones named Pool: told apart by their ids
+  assert.match(card, />Pool \(zone\.pool\)<\/option>/);
+  assert.match(card, />Pool \(zone\.pool_2\)<\/option>/);
+  // A chosen entity that's gone keeps its id as its name (nothing better is known), once
+  assert.match(card, /<option value="device_tracker.gone" title="device_tracker.gone" selected>device_tracker\.gone<\/option>/);
+  // A name is still escaped, and so is the id in the tooltip
+  p._config.zones = [{ entity_id: 'zone."x', name: "<b>Gym</b>" }];
+  assert.match(p._placesCard(), /<option value="zone.&quot;x" title="zone.&quot;x" >&lt;b&gt;Gym&lt;\/b&gt;<\/option>/);
+  // A phone's notify service reads as a name
+  p._config.ask_phones = { "person.robin": { on: true, phones: [{ service: "notify.mobile_app_robins_phone", os: "android" }] } };
+  assert.match(p._askPhones(), /Robins phone \(Android\)/);
+  assert.doesNotMatch(p._askPhones(), /robins_phone/);
+});
+
+test("Each person has a color and initials of their own", () => {
+  const p = today(16);
+  p._config.persons.push({ id: "person.sasha", name: "Sasha" }, { id: "person.rowan", name: "Rowan" });
+  p._config.roles["person.sasha"] = "kid";
+  p._config.roles["person.rowan"] = "adult";
+  const five = ["person.sam", "person.sasha", "person.robin", "person.rowan", "person.alex"];
+  const initials = (id) => p._avatar(id, 32).match(/>([^<]*)<\/div>$/)[1];
+  // Sam and Sasha, Robin and Rowan share a first letter: two letters each; Alex keeps one
+  assert.deepEqual(five.map(initials), ["Sm", "Ss", "Rb", "Rw", "A"]);
+  const color = (id) => p._avatar(id, 32).match(/background:(#[0-9a-f]{6})"/)[1];
+  const colors = five.map(color);
+  assert.equal(new Set(colors).size, 5);
+  // The same again on the next draw
+  assert.deepEqual(five.map(color), colors);
+  // Eight people: still no two alike
+  for (let i = 0; i < 3; i++) p._config.roles[`person.extra${i}`] = "adult";
+  assert.equal(new Set(Object.keys(p._config.roles).map(color)).size, 8);
+  // Someone not in Hearth still gets a color from the list, and an id never reaches the style
+  assert.match(p._avatar('person.x";color:red', 32), /style="width:32px;height:32px;font-size:14px;background:#[0-9a-f]{6}"/);
+  // The Schedule's kid chips use the same
+  const { p: s } = scheduled();
+  assert.match(s._page(), /<span class="s-av" style="background:#[0-9a-f]{6}">S<\/span>Sam/);
+});
+
+test("Places: rows that wrap, where each kid is now, one style per button, and the text app by name", () => {
+  const p = today(16);
+  p._config.zones = [{ entity_id: "zone.school", name: "Riverbend School" }];
+  p._config.places_now = {
+    "person.sam": { state: "school", name: "School", fresh: true },
+    "person.alex": { state: "home", name: "Home", fresh: false },
+  };
+  p._config.away_messages_choices = { "person.sam": [{ package: "org.thoughtcrime.securesms", name: "Signal" }] };
+  p._config.away_messages_text_app = { "person.sam": { package: "com.samsung.android.messaging", name: "Samsung <Messages>" }, "person.alex": null };
+  const card = p._placesCard();
+  assert.match(card, /<li class="place-row">/);
+  assert.match(card, /Sam<div class="muted small">Now: School<\/div>/);
+  assert.match(card, /Alex<div class="muted small">Last at Home<\/div>/);
+  // Save is filled like every other Save, Add outlined like every other Add
+  assert.match(card, /<button class="btn primary" data-action="place-save"/);
+  assert.match(card, /<button class="btn" data-action="place-fav-add">Add<\/button>/);
+  assert.match(card, /<button class="btn" data-action="away-app-add"/);
+  // The two sub-sections have a heading with room above it
+  assert.match(card, /<div class="subhead">Favorite places<\/div>/);
+  assert.match(card, /<div class="subhead">Messages when away from adults<\/div>/);
+  // Which text app Hearth found, escaped; none known: just the words
+  assert.match(card, /Their text app <span title="com.samsung.android.messaging">\(Samsung &lt;Messages&gt;\)<\/span>/);
+  assert.match(card, /Alex<div class="muted small">Their text app<\/div>/);
+  // The shared rules that keep a row's controls off its name, and the "Add an app" selects one width
+  assert.match(source, /ul\.list li \{ display: flex; flex-wrap: wrap;/);
+  assert.match(source, /ul\.list > li > \.grow \{ min-width: min\(100%, 7\.5em\);/);
+  assert.match(source, /ul\.list > li > select \{ flex: 0 1 12\.5em; width: 12\.5em; min-width: 0; max-width: 100%; \}/);
+  // No Add on the page is filled
+  p._todo = { "person.sam": { today: [], tasks: [], ledger: [] } };
+  for (const tab of ["kids", "devices", "apps", "family"]) {
+    p._tab = tab;
+    assert.doesNotMatch(p._page(), /class="btn primary"[^>]*>Add</, tab);
+  }
+});
+
+test("Bonus time today says what's been given, and a kid's apps go by the names Hearth knows", () => {
+  const p = today(16, { sam: { time: { bonus: 30, bonus_left: 20 } } });
+  assert.match(p._extraTimeCard({ id: "person.sam", name: "Sam" }), /Given today: 30 min · 20 min of it left/);
+  // No numbers for the kid yet: no line
+  assert.doesNotMatch(p._extraTimeCard({ id: "person.alex", name: "Alex" }), /Given today|None given/);
+  const none = today(16, { sam: { time: { bonus: 0, bonus_left: 0 } } });
+  assert.match(none._extraTimeCard({ id: "person.sam", name: "Sam" }), /None given today\./);
+  // A list entry with no name of its own takes the one Hearth knows the package by
+  p._config.known_apps = { "com.example.audio": "Audio <Books>" };
+  assert.equal(p._named({ app: "com.example.audio", name: "" }), "Audio <Books>");
+  assert.equal(p._named({ app: "com.example.audio", name: "com.example.audio" }), "Audio <Books>");
+  assert.equal(p._named({ app: "com.example.other", name: "" }), "com.example.other");
+  p._config.always_allowed = { bedtime: false, kids: [{ person: "person.sam", name: "Sam", family_link: true, apps: [{ app: "com.example.audio", name: "", state: "always_allowed" }] }] };
+  assert.match(p._alwaysCard(), /<div title="com.example.audio">Audio &lt;Books&gt;<\/div>/);
+  // The activity log too
+  p._activity = [{ at: "2026-11-16T21:05:00Z", kind: "rule", person: "person.sam", target: ["com.example.audio"], reason: "away_messages", result: "opened" }];
+  p._activityOpen = true;
+  assert.match(p._activityCard(), /Messages when away: open · Audio &lt;Books&gt;/);
+});

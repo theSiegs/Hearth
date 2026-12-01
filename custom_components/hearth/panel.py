@@ -427,6 +427,8 @@ def config_document(hass: HomeAssistant, hub) -> dict[str, Any]:
         "away_messages": household.away.enabled(),
         "away_messages_apps": {person: household.away.added(person) for person in household.places.people()},
         "away_messages_choices": {person: household.away.choices(person) for person in household.places.people()},
+        # The text app Hearth found for each kid ({package, name}), so the page can say which one it is
+        "away_messages_text_app": {person: household.away.text_app_view(person) for person in household.places.people()},
         # Each person's Screen time today sensor, whose hourly statistics draw Today's hour-by-hour chart
         "screen_time_sensors": _screen_time_sensors(hass, hub),
         # What the installed integrations can do, found now: the page offers only those (nintendo.py)

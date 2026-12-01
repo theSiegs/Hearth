@@ -336,14 +336,21 @@ async def test_which_app(hass: HomeAssistant, hass_client_no_auth: ClientSession
     await sam_out_of_time(hass, hass_client_no_auth, freezer)
     away = _household(hass).away
     assert away.sms_apps(SAM) == {GOOGLE_MESSAGES}
+    # Hearth's page names the one found: Google Messages while the lists aren't known
+    assert away.text_app_view(SAM) == {"package": GOOGLE_MESSAGES, "name": "Messages"}
     _lists(hass, [SAMSUNG_MESSAGES, CHROME])
     assert away.sms_apps(SAM) == {SAMSUNG_MESSAGES}
+    assert away.text_app_view(SAM) == {"package": SAMSUNG_MESSAGES, "name": "Samsung Messages"}
+    from custom_components.hearth.panel import _hub, config_document
+
+    assert config_document(hass, _hub(hass))["away_messages_text_app"][SAM] == {"package": SAMSUNG_MESSAGES, "name": "Samsung Messages"}
     # Google Messages first when both are there
     _lists(hass, [SAMSUNG_MESSAGES, GOOGLE_MESSAGES, CHROME])
     assert away.sms_apps(SAM) == {GOOGLE_MESSAGES}
     # Neither: the rule is idle (it never opens), and an odd setting doesn't stop anything
     _lists(hass, [CHROME, GAME])
     assert away.sms_apps(SAM) == set()
+    assert away.text_app_view(SAM) is None
     await minutes(hass, freezer, 9, OUT)
     assert not _household(hass).away.on(SAM)
     # An app an adult added for Sam is lifted too
@@ -354,6 +361,8 @@ async def test_which_app(hass: HomeAssistant, hass_client_no_auth: ClientSession
     await hass.async_block_till_done()
     _lists(hass, [WHATSAPP, CHROME, GAME])
     assert _household(hass).away.sms_apps(SAM) == {WHATSAPP}
+    # An added app is never called the text app
+    assert _household(hass).away.text_app_view(SAM) is None
     await minutes(hass, freezer, 3, OUT)
     assert _household(hass).away.on(SAM)
     assert _household(hass).open_apps(SAM) == {WHATSAPP}

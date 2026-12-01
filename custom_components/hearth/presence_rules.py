@@ -41,6 +41,8 @@ CONF_AWAY_MESSAGES_APPS = "away_messages_apps"
 GOOGLE_MESSAGES = "com.google.android.apps.messaging"
 SAMSUNG_MESSAGES = "com.samsung.android.messaging"
 SMS_APPS = (GOOGLE_MESSAGES, SAMSUNG_MESSAGES)
+# Their names for Hearth's page, when the app catalog has none
+TEXT_APP_NAMES = {GOOGLE_MESSAGES: "Messages", SAMSUNG_MESSAGES: "Samsung Messages"}
 WHILE = When("apart", "adults")
 # Back to normal after this long with an adult or at home, without a break
 BACK_AFTER = timedelta(minutes=10)
@@ -77,15 +79,19 @@ class AwayMessages:
         """The kid's text app (the first of SMS_APPS installed and not blocked; Google Messages when that isn't
         known) and the apps added for them."""
         found = set(self.added(person))
-        child = self.household.family_link_child(person)
-        listed, blocked = fl.app_lists(self.household.hass, child) if child else (set(), None)
-        if not listed:
-            found.add(GOOGLE_MESSAGES)
-            return found
-        pick = next((p for p in SMS_APPS if p in listed and p not in (blocked or set())), None)
+        pick = self.text_app(person)
         if pick is not None:
             found.add(pick)
         return found
+
+    def text_app(self, person: str) -> str | None:
+        """The kid's text app alone: the first of SMS_APPS installed and not blocked, Google Messages when the lists
+        aren't known, None when the lists are known and have neither."""
+        child = self.household.family_link_child(person)
+        listed, blocked = fl.app_lists(self.household.hass, child) if child else (set(), None)
+        if not listed:
+            return GOOGLE_MESSAGES
+        return next((p for p in SMS_APPS if p in listed and p not in (blocked or set())), None)
 
     # State
 
@@ -172,6 +178,14 @@ class AwayMessages:
         state.update(on=False, since=None, back_since=None, unknown_since=None, closed_at=now.isoformat())
 
     # Views
+
+    def text_app_view(self, person: str) -> dict[str, str] | None:
+        """Hearth's page: the kid's text app as {package, name} (its usual name when the catalog has none)."""
+        package = self.text_app(person)
+        if package is None:
+            return None
+        name = self.household.app_names({package}, person).get(package) or TEXT_APP_NAMES.get(package) or package
+        return {"package": package, "name": name}
 
     def choices(self, person: str) -> list[dict[str, str]]:
         """The apps an adult may add for the kid: their installed Messaging apps (as Family Link lists them) and the

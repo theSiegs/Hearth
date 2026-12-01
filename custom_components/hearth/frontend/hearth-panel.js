@@ -168,6 +168,23 @@ const icon = (name, cls = "") => `<svg class="svg ${cls}" viewBox="0 0 24 24" ar
 // How long an Undo stays on offer: long enough for a phone in one hand while talking to a kid
 const UNDO_MS = 9000;
 
+// People's colors (their initials, where they have no picture): white text reads on each, and each reads on a light and
+// on a dark card
+const AVATAR_COLORS = ["#3466c2", "#b9501c", "#2f7d5b", "#8a52c9", "#c0392b", "#0f6b74", "#96690a", "#b8437f"];
+const personHash = (id) => {
+  let h = 2166136261;
+  for (const ch of String(id || "")) h = Math.imul(h ^ ch.codePointAt(0), 16777619) >>> 0;
+  return h;
+};
+// Options with the same label can't be told apart: those (only those) get their value after the name
+const tellApart = (items) => {
+  const count = {};
+  for (const i of items) count[i.label] = (count[i.label] || 0) + 1;
+  return items.map((i) => (count[i.label] > 1 ? { ...i, label: `${i.label} (${i.value})` } : i));
+};
+// A Home Assistant app's notify service as a name: "notify.mobile_app_robins_phone" reads "Robins phone"
+const phoneName = (service) => cap(String(service || "").replace(/^notify\.mobile_app_/, "").replace(/_/g, " "));
+
 const money = (cents) => `${cents < 0 ? "−" : ""}$${(Math.abs(cents) / 100).toFixed(2)}`;
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const repeatWords = (task) => {
@@ -2492,7 +2509,7 @@ class HearthPanel extends HTMLElement {
     if (!this._schDayKey) this._schDayKey = this._schTodayKey();
     if (!this._schScope) this._schScope = "weekly";
     const kids = `<div class="s-kids" role="group" aria-label="Kid">${(this._sched.kids || [])
-      .map((k) => `<button class="s-kidchip" data-action="sch-kid" data-kid="${esc(k.id)}" aria-pressed="${k.id === kid.id}"><span class="s-av">${esc((k.name || "?")[0])}</span>${esc(k.name)}</button>`)
+      .map((k) => `<button class="s-kidchip" data-action="sch-kid" data-kid="${esc(k.id)}" aria-pressed="${k.id === kid.id}"><span class="s-av" style="background:${this._personColor(k.id)}">${esc(this._initials(k.id, k.name) || "?")}</span>${esc(k.name)}</button>`)
       .join("")}</div>`;
     const week = `<div class="card flat s-week"><div class="s-axisrow"><span></span>${this._schAxis()}</div>${SCH_DAYS.map((_, i) => this._schWeekRow(kid, i)).join("")}</div>`;
     const main = `<div>
@@ -2842,7 +2859,23 @@ class HearthPanel extends HTMLElement {
     const name = this._personName(id);
     return pic
       ? `<img class="avatar" style="width:${size}px;height:${size}px" src="${esc(pic)}" alt="">`
-      : `<div class="avatar initials" style="width:${size}px;height:${size}px">${esc(name.slice(0, 1).toUpperCase())}</div>`;
+      : `<div class="avatar initials" style="width:${size}px;height:${size}px;font-size:${size < 30 ? 11 : 14}px;background:${this._personColor(id)}">${esc(this._initials(id, name))}</div>`;
+  }
+
+  // A person's own color, for their initials: from their id (a stable hash picks the place in AVATAR_COLORS), and the
+  // next free one when someone before them in the household took it, so no two people share a color while there are
+  // colors left. Never from a name, and never anything a device sent: only an entry of the list goes into the page
+  _personColor(id) {
+    const roles = this._config?.roles || {};
+    const people = Object.keys(roles).filter((p) => roles[p]).sort();
+    const taken = new Map();
+    for (const p of people.includes(id) ? people : [...people, id]) {
+      let slot = personHash(p) % AVATAR_COLORS.length;
+      for (let i = 0; i < AVATAR_COLORS.length && [...taken.values()].includes(slot); i++) slot = (slot + 1) % AVATAR_COLORS.length;
+      taken.set(p, slot);
+      if (p === id) break;
+    }
+    return AVATAR_COLORS[taken.get(id) ?? 0];
   }
 
   // A paired device's app (contract 3): the one locked at pairing with the version it reports, its own checks as
@@ -3076,12 +3109,12 @@ class HearthPanel extends HTMLElement {
       ${inner}${badge}</span>`;
   }
 
-  // A kid's initials: the first letter, or two ("Al", "An") when another kid's name starts the same: the first letter
-  // and the first one after it that tells them apart
+  // A person's initials: the first letter, or two ("Al", "An") when someone else in Hearth (a kid or an adult) has a
+  // name that starts the same: the first letter and the first one after it that tells them apart
   _initials(id, name) {
     const mine = String(name || "").trim();
     const first = mine.slice(0, 1).toUpperCase();
-    const others = this._kids()
+    const others = [...this._kids(), ...this._adults()]
       .filter((k) => k.id !== id)
       .map((k) => String(k.name || "").trim().toLowerCase())
       .filter((n) => n.slice(0, 1).toUpperCase() === first);
@@ -3753,7 +3786,8 @@ class HearthPanel extends HTMLElement {
     const line = (r) => {
       const at = clockAmPm(new Date(r.at));
       const kid = r.person ? this._personName(r.person) : "";
-      const targets = (r.target || []).join(", ");
+      const known = this._config?.known_apps || {};
+      const targets = (r.target || []).map((t) => known[t] || t).join(", ");
       let what;
       if (r.kind === "call") {
         what = [r.service, r.why, r.result, r.duration_ms !== undefined ? `${r.duration_ms} ms` : null].filter(Boolean).join(" · ");
@@ -3977,14 +4011,16 @@ class HearthPanel extends HTMLElement {
 
   _options(items, selected, placeholder = "Choose…") {
     return `<option value="">${esc(placeholder)}</option>${items
-      .map((i) => `<option value="${esc(i.value)}" ${i.value === selected ? "selected" : ""}>${esc(i.label)}</option>`)
+      .map((i) => `<option value="${esc(i.value)}"${i.title ? ` title="${esc(i.title)}"` : ""} ${i.value === selected ? "selected" : ""}>${esc(i.label)}</option>`)
       .join("")}`;
   }
 
+  // Entities to pick from, by name: the entity id is the option's tooltip, and shows after the name only where two
+  // options have the same name
   _entityOptions(list, selected, placeholder) {
-    const items = (list || []).map((e) => ({ value: e.entity_id, label: `${e.name} (${e.entity_id})` }));
-    if (selected && !items.some((i) => i.value === selected)) items.unshift({ value: selected, label: `${this._entityName(selected)} (${selected})` });
-    return this._options(items, selected, placeholder);
+    const items = (list || []).map((e) => ({ value: e.entity_id, label: e.name || e.entity_id, title: e.entity_id }));
+    if (selected && !items.some((i) => i.value === selected)) items.unshift({ value: selected, label: this._entityName(selected), title: selected });
+    return this._options(tellApart(items), selected, placeholder);
   }
 
   _kidsTab() {
@@ -4110,7 +4146,7 @@ class HearthPanel extends HTMLElement {
         <input id="todo-due-${p}" type="time" aria-label="Due by">
         <select id="todo-reward-${p}" aria-label="Reward"><option value="">No reward</option><option value="minutes">Bonus minutes</option><option value="money">Money</option></select>
         <input id="todo-amount-${p}" type="number" min="1" step="1" placeholder="15 min or $" aria-label="Amount" style="width:7em">
-        <button class="btn primary" data-action="todo-add" data-person="${p}">Add</button>
+        <button class="btn" data-action="todo-add" data-person="${p}">Add</button>
       </div>
       ${recent ? `<h4>Lately</h4><ul class="list compact">${recent}</ul>` : ""}
     </section>`;
@@ -4135,9 +4171,16 @@ class HearthPanel extends HTMLElement {
   }
 
   _extraTimeCard(kid) {
-    // Bonus time has no category: one amount (a raised limit is on Today, per category)
+    // Bonus time has no category: one amount (a raised limit is on Today, per category). What today already has shows
+    // above the box, so the amount typed is added to something seen
+    const time = this._summaryPerson(kid.id)?.time;
+    const given = time ? Math.max(0, time.bonus || 0) : null;
+    const so = given === null ? "" : given
+      ? `Given today: ${fmtMinutes(given)}${time.bonus_left !== null && time.bonus_left !== undefined ? ` · ${fmtMinutes(Math.max(0, time.bonus_left))} of it left` : ""}`
+      : "None given today.";
     return `<section class="card">
       <h3><ha-icon icon="mdi:plus-circle-outline"></ha-icon>${esc(WORDS.bonus)} today</h3>
+      ${so ? `<p class="muted small">${esc(so)}</p>` : ""}
       <div class="inline">
         <input id="custom-${esc(kid.id)}" type="number" step="5" placeholder="Minutes (−15 takes away)" data-enter="bonus-custom" data-person="${esc(kid.id)}">
         <button class="btn primary" data-action="bonus-custom" data-person="${esc(kid.id)}">Give</button>
@@ -4152,7 +4195,7 @@ class HearthPanel extends HTMLElement {
     const devices = cfg.devices || [];
     const sameChoices = [
       ...devices.map((dv) => ({ value: `hearth:${dv.id}`, label: `Hearth: ${dv.name || dv.id}` })),
-      ...(cfg.sources || []).map((s) => ({ value: s.id, label: s.name || s.entity_id })),
+      ...(cfg.sources || []).map((s) => ({ value: s.id, label: s.name || this._entityName(s.entity_id), title: s.entity_id })),
     ];
     return `<section class="card">
       <h3><ha-icon icon="mdi:chart-timeline-variant"></ha-icon>Screen time from other places</h3>
@@ -4168,7 +4211,7 @@ class HearthPanel extends HTMLElement {
           <label class="field">Time it can't put on an app counts in<select id="source-group-${esc(kid.id)}">${this._options(groups.filter((g) => g.id !== "all").map((g) => ({ value: g.id, label: g.name })), "", `${WORDS.daily} only`)}</select></label>
           <label class="field">The same device as (counted once)<select id="source-same-${esc(kid.id)}">${this._options(sameChoices, "", "A device of its own")}</select></label>
           <label class="check"><input type="checkbox" id="source-live-${esc(kid.id)}"> It says what's playing now (not a total)</label>
-          <div class="actions"><button class="btn primary" data-action="source-add" data-person="${esc(kid.id)}">Add</button></div>
+          <div class="actions"><button class="btn" data-action="source-add" data-person="${esc(kid.id)}">Add</button></div>
         </div>
       </details>
     </section>`;
@@ -4374,7 +4417,7 @@ class HearthPanel extends HTMLElement {
       <section class="card">
         <h3><ha-icon icon="mdi:devices"></ha-icon>Paired</h3>
         ${(cfg.devices || []).length ? `<ul class="list">${cfg.devices
-          .map((dv) => `<li><ha-icon icon="${dv.kind === "tv" ? "mdi:television" : "mdi:cellphone"}"></ha-icon><div class="grow"><div>${esc(dv.name || dv.id)}</div>
+          .map((dv) => `<li class="device-row"><ha-icon icon="${dv.kind === "tv" ? "mdi:television" : "mdi:cellphone"}"></ha-icon><div class="grow"><div>${esc(dv.name || dv.id)}</div>
             <div class="muted small">${dv.kind === "tv" ? "TV" : `Phone${dv.person ? ` · ${esc(this._personName(dv.person))}'s` : ""}`} · ${dv.connected ? "connected" : "not heard from lately"}</div>
             ${this._deviceClientLines(dv)}</div>
             ${dv.kind === "tv" ? `<select data-change="media-player" data-device="${esc(dv.id)}" aria-label="Its media player">${this._entityOptions(cfg.choices?.media_player, (cfg.media_players || {})[dv.id] || "", "Its media player…")}</select>` : ""}
@@ -4490,7 +4533,7 @@ class HearthPanel extends HTMLElement {
     const says = a.category_says ? ` · Hearth now knows it as ${esc(this._categoryLabel(a.category_says))}` : "";
     const kind = a.source ? ` · ${esc(a.category ? this._categoryLabel(a.category, a.detail) : a.source === "unknown" ? "kind not known" : "none of Hearth's kinds")} (${esc(this._sourceLabel(a))})` : "";
     const sub = `${extra}${kind}${says}`.replace(/^ · /, "");
-    return `<li><div class="grow"><div title="${esc(a.package)}">${esc(this._appName(a))}${a.moved ? ` <span class="chip small">moved by you</span>` : ""}${a.source === "ai" ? ` <span class="chip small warn">AI guess</span>` : ""}${this._blockChip(a.package)}${this._appLimitChip(a.package)}</div>
+    return `<li class="app-row"><div class="grow"><div title="${esc(a.package)}">${esc(this._appName(a))}${a.moved ? ` <span class="chip small">moved by you</span>` : ""}${a.source === "ai" ? ` <span class="chip small warn">AI guess</span>` : ""}${this._blockChip(a.package)}${this._appLimitChip(a.package)}</div>
       ${sub ? `<div class="muted small">${sub}</div>` : ""}</div>${a.source ? this._categorySelect(a) : ""}${this._groupSelect(a.package, a.group)}${this._blockButton(a)}</li>`;
   }
 
@@ -4556,12 +4599,12 @@ class HearthPanel extends HTMLElement {
         .map((k) => `<li><div class="grow"><div>${esc(k.name)}</div>
           ${k.family_link ? "" : `<div class="muted small">No Family Link set up (Kids tab, parental controls): nothing to block on Android</div>`}
           ${(k.blocks || []).length ? `<ul class="list compact">${k.blocks
-            .map((x) => `<li><div class="grow"><div title="${esc(x.app)}">${esc(x.name || x.app)}</div><div class="muted small">${esc(this._blockWhyLabel(x.why))} · ${esc(this._blockStateLabel(x))}</div></div>
-              <button class="btn" data-action="app-unblock" data-app="${esc(x.app)}" data-name="${esc(x.name || x.app)}" data-person="${esc(k.person)}">Unblock</button></li>`)
+            .map((x) => `<li><div class="grow"><div title="${esc(x.app)}">${esc(this._named(x))}</div><div class="muted small">${esc(this._blockWhyLabel(x.why))} · ${esc(this._blockStateLabel(x))}</div></div>
+              <button class="btn" data-action="app-unblock" data-app="${esc(x.app)}" data-name="${esc(this._named(x))}" data-person="${esc(k.person)}">Unblock</button></li>`)
             .join("")}</ul>` : k.family_link ? `<div class="muted small">Nothing blocked</div>` : ""}
           ${(k.parent_unblocked || []).length ? `<ul class="list compact">${k.parent_unblocked
-            .map((x) => `<li><div class="grow"><div title="${esc(x.app)}">${esc(x.name || x.app)}</div><div class="muted small">unblocked by a parent in Family Link: Hearth leaves it unblocked</div></div>
-              <button class="btn" data-action="app-block-kid" data-app="${esc(x.app)}" data-name="${esc(x.name || x.app)}" data-person="${esc(k.person)}">Block again</button></li>`)
+            .map((x) => `<li><div class="grow"><div title="${esc(x.app)}">${esc(this._named(x))}</div><div class="muted small">unblocked by a parent in Family Link: Hearth leaves it unblocked</div></div>
+              <button class="btn" data-action="app-block-kid" data-app="${esc(x.app)}" data-name="${esc(this._named(x))}" data-person="${esc(k.person)}">Block again</button></li>`)
             .join("")}</ul>` : ""}
           <div>${filter(k)}</div></div></li>`)
         .join("")}</ul>` : `<p class="muted small">No kids yet.</p>`}
@@ -4598,8 +4641,8 @@ class HearthPanel extends HTMLElement {
       ${kids.length ? `<ul class="list compact">${kids
         .map((k) => `<li><div class="grow"><div>${esc(k.name)}</div>
           <ul class="list compact">${(k.apps || [])
-            .map((x) => `<li><div class="grow"><div title="${esc(x.app)}">${esc(x.name || x.app)}</div><div class="muted small">${esc(states[x.state] || x.state)}${x.error ? ` · ${esc(x.error)}` : ""}</div></div>
-              ${x.state === "parent_changed" ? `<button class="btn" data-action="always-allow-again" data-app="${esc(x.app)}" data-name="${esc(x.name || x.app)}" data-person="${esc(k.person)}">Keep always allowed</button>` : ""}</li>`)
+            .map((x) => `<li><div class="grow"><div title="${esc(x.app)}">${esc(this._named(x))}</div><div class="muted small">${esc(states[x.state] || x.state)}${x.error ? ` · ${esc(x.error)}` : ""}</div></div>
+              ${x.state === "parent_changed" ? `<button class="btn" data-action="always-allow-again" data-app="${esc(x.app)}" data-name="${esc(this._named(x))}" data-person="${esc(k.person)}">Keep always allowed</button>` : ""}</li>`)
             .join("")}</ul>
           <div>${bedtime(k)}</div></div></li>`)
         .join("")}</ul>` : `<p class="muted small">No kid has Family Link set up.</p>`}
@@ -4617,9 +4660,9 @@ class HearthPanel extends HTMLElement {
       .filter((k) => (k.limits || []).length)
       .map((k) => `<li><div class="grow"><div>${esc(this._personName(k.person))}</div>
         <ul class="list compact">${k.limits
-          .map((x) => `<li><div class="grow"><div title="${esc(x.app)}">${esc(x.name || x.app)}${x.held ? ` <span class="chip small out">used up today</span>` : ""}</div>
+          .map((x) => `<li><div class="grow"><div title="${esc(x.app)}">${esc(this._named(x))}${x.held ? ` <span class="chip small out">used up today</span>` : ""}</div>
             <div class="muted small">School days ${esc(mins(x.weekday))} · other days ${esc(mins(x.weekend))}${x.used !== null && x.used !== undefined ? ` · ${esc(Math.round(x.used))} min today` : ""}</div></div>
-            <button class="btn" data-action="app-limit-remove" data-app="${esc(x.app)}" data-name="${esc(x.name || x.app)}" data-person="${esc(k.person)}">Take off</button></li>`)
+            <button class="btn" data-action="app-limit-remove" data-app="${esc(x.app)}" data-name="${esc(this._named(x))}" data-person="${esc(k.person)}">Take off</button></li>`)
           .join("")}</ul></div></li>`)
       .join("");
     return `<section class="card">
@@ -4648,6 +4691,13 @@ class HearthPanel extends HTMLElement {
     const parts = String(a.package || "").split(".").filter((x) => x && !["com", "org", "net", "android", "app", "apps", "x:xboxplt:"].includes(x));
     const last = parts[parts.length - 1] || a.package || "";
     return cap(last);
+  }
+
+  // An app in a kid's list ({app, name}) by name: the name it came with, else the one Hearth knows the package by;
+  // the package only when there is neither
+  _named(x) {
+    if (x.name && x.name !== x.app) return x.name;
+    return (this._config?.known_apps || {})[x.app] || x.app;
   }
 
   // A build for testing (Hearth's own .ardtest builds, a debug build): not an app a kid uses
@@ -4690,7 +4740,7 @@ class HearthPanel extends HTMLElement {
           <button class="btn" data-action="app-unlink" data-app="${esc(s.app)}" data-item="${esc(s.item)}" data-name="${esc(s.name)}">Not the same</button></li>`)
         .join("")}</ul>` : ""}
       ${links.length ? `<div class="muted small">Linked apps</div><ul class="list compact">${links
-        .map((x) => `<li><div class="grow"><div title="${esc(x.app)}">${esc(x.name || x.app)}</div>
+        .map((x) => `<li><div class="grow"><div title="${esc(x.app)}">${esc(this._named(x))}</div>
           <div class="muted small">${esc((x.keys || []).join(", "))}</div></div></li>`)
         .join("")}</ul>` : ""}
     </section>`;
@@ -4798,7 +4848,7 @@ class HearthPanel extends HTMLElement {
           .map((e) => `<label class="check"><input type="checkbox" data-app-watch value="${esc(e.entity_id)}" ${(cfg.app_watch || []).includes(e.entity_id) ? "checked" : ""}> ${esc(e.name)}</label>`)
           .join("") || `<span class="muted small">No Family Link app lists found.</span>`}</div>
         ${this._askPhones()}
-        <label class="field">Another phone that gets them too<select id="ask-notify">${this._options((cfg.notify_services || []).map((n) => ({ value: n, label: n.replace("notify.mobile_app_", "") })), cfg.ask_notify || "", "None")}</select></label>
+        <label class="field">Another phone that gets them too<select id="ask-notify">${this._options((cfg.notify_services || []).map((n) => ({ value: n, label: phoneName(n), title: n })), cfg.ask_notify || "", "None")}</select></label>
         <div class="actions"><button class="btn primary" data-action="new-apps-save">Save</button></div>
       </section>`;
   }
@@ -4811,7 +4861,7 @@ class HearthPanel extends HTMLElement {
     return `<ul class="list">${adults
       .map((p) => {
         const a = byAdult[p];
-        const found = (a.phones || []).map((x) => `${x.service.replace("notify.mobile_app_", "")}${x.os ? ` (${x.os === "ios" ? "iOS" : "Android"})` : ""}`);
+        const found = (a.phones || []).map((x) => `${phoneName(x.service)}${x.os ? ` (${x.os === "ios" ? "iOS" : "Android"})` : ""}`);
         return `<li>${this._avatar(p, 32)}<div class="grow">${esc(this._personName(p))}
           <div class="muted small">${found.length ? esc(found.join(", ")) : "No Home Assistant app found for them"}</div></div>
           <label class="check"><input type="checkbox" data-change="ask-on" data-person="${esc(p)}" ${a.on ? "checked" : ""}> Requests</label>
@@ -4834,7 +4884,7 @@ class HearthPanel extends HTMLElement {
   _familyTab() {
     const cfg = this._config;
     const roles = cfg.roles || {};
-    const row = (p) => `<li>${this._avatar(p.id, 32)}<div class="grow">${esc(p.name)}</div>
+    const row = (p) => `<li class="who-row">${this._avatar(p.id, 32)}<div class="grow">${esc(p.name)}</div>
             <div class="segmented" role="group" aria-label="${esc(p.name)}">
               ${[["kid", "Kid"], ["adult", "Adult"], ["", "Not in Hearth"]]
                 .map(([v, label]) => `<button class="${(roles[p.id] || "") === v ? "on" : ""}" data-action="role" data-person="${esc(p.id)}" data-role="${v}">${label}</button>`)
@@ -4901,27 +4951,34 @@ class HearthPanel extends HTMLElement {
 
   _placesCard() {
     const p = this._config.places || {};
-    const zones = (this._config.zones || []).map((z) => ({ value: z.entity_id, label: `${z.name} (${z.entity_id})` }));
+    const zones = tellApart((this._config.zones || []).map((z) => ({ value: z.entity_id, label: z.name || z.entity_id, title: z.entity_id })));
     const trackers = this._config.choices?.location || [];
     const kids = this._kids();
+    // Where Hearth has the kid now (the place's name only): shows that the location it found, or the one picked, works
+    const nowLine = (k) => {
+      const now = (this._config.places_now || {})[k.id];
+      if (!now?.name) return "";
+      const located = now.state && now.name !== "No location";
+      return `<div class="muted small">${esc(!located ? now.name : now.fresh === false ? `Last at ${now.name}` : `Now: ${now.name}`)}</div>`;
+    };
     return `<section class="card">
       <h3><ha-icon icon="mdi:map-marker-outline"></ha-icon>Places</h3>
       <p class="muted">Places are Home Assistant zones. Hearth keeps no coordinates and shows only the place's name, from each kid's Family Link location (or their person in Home Assistant when it's older than 20 minutes). Home is always your home zone. A Wi-Fi or router tracker is never used.</p>
       ${kids.length ? `<ul class="list">${kids
-        .map((k) => `<li class="wrap">${this._avatar(k.id, 32)}<div class="grow">${esc(k.name)}</div>
+        .map((k) => `<li class="place-row">${this._avatar(k.id, 32)}<div class="grow">${esc(k.name)}${nowLine(k)}</div>
           <select id="place-school-${esc(k.id)}" aria-label="${esc(k.name)}'s school">${this._options(zones, p.school?.[k.id], "School: none")}</select>
           <select id="place-tracker-${esc(k.id)}" aria-label="${esc(k.name)}'s Family Link location">${this._entityOptions(trackers, p.trackers?.[k.id], "Family Link location: found by Hearth")}</select>
-          <button class="btn" data-action="place-save" data-person="${esc(k.id)}">Save</button></li>`)
+          <button class="btn primary" data-action="place-save" data-person="${esc(k.id)}">Save</button></li>`)
         .join("")}</ul>` : `<p class="muted small">No kids yet.</p>`}
-      <div class="strong">Favorite places</div>
+      <div class="subhead">Favorite places</div>
       ${(p.favorites || []).length ? `<ul class="list">${p.favorites
         .map((f) => `<li><div class="grow" title="${esc(`${f.key} · ${f.zone}`)}">${esc(f.name)} <span class="muted small">${esc(this._entityName(f.zone))}</span></div>
           <button class="icon-btn" data-action="place-fav-remove" data-key="${esc(f.key)}" aria-label="Remove"><ha-icon icon="mdi:delete-outline"></ha-icon></button></li>`)
         .join("")}</ul>` : `<p class="muted small">None yet.</p>`}
-      <div class="row wrap">
+      <div class="inline">
         <select id="place-fav-zone" aria-label="Zone">${this._options(zones, "", "Zone")}</select>
         <input id="place-fav-name" placeholder="Name, e.g. Practice" maxlength="40">
-        <button class="btn primary" data-action="place-fav-add">Add</button>
+        <button class="btn" data-action="place-fav-add">Add</button>
       </div>
       ${this._awayMessagesSetting(kids)}
     </section>`;
@@ -4934,6 +4991,7 @@ class HearthPanel extends HTMLElement {
     const on = cfg.away_messages !== false;
     const added = cfg.away_messages_apps || {};
     const choices = cfg.away_messages_choices || {};
+    const texts = cfg.away_messages_text_app || {};
     const rows = on && kids.length
       ? `<ul class="list">${kids
           .map((k) => {
@@ -4941,15 +4999,18 @@ class HearthPanel extends HTMLElement {
             const named = (choices[k.id] || []).reduce((m, a) => ({ ...m, [a.package]: a.name }), {});
             const offer = (choices[k.id] || []).filter((a) => !mine.includes(a.package)).map((a) => ({ value: a.package, label: a.name }));
             const chips = mine
-              .map((p) => `<span class="chip small" title="${esc(p)}">${esc(named[p] || p)} <button class="lnk" data-action="away-app-remove" data-person="${esc(k.id)}" data-package="${esc(p)}" aria-label="Remove">×</button></span>`)
+              .map((p) => `<span class="chip small" title="${esc(p)}">${esc(named[p] || (cfg.known_apps || {})[p] || p)} <button class="lnk" data-action="away-app-remove" data-person="${esc(k.id)}" data-package="${esc(p)}" aria-label="Remove">×</button></span>`)
               .join(" ");
-            return `<li class="wrap">${this._avatar(k.id, 32)}<div class="grow">${esc(k.name)}<div class="muted small">Their text app${chips ? ` and ${chips}` : ""}</div></div>
+            // The text app Hearth found for the kid, by name (its package only when no name is known)
+            const text = texts[k.id];
+            const textName = text?.package ? ` <span title="${esc(text.package)}">(${esc(text.name || text.package)})</span>` : "";
+            return `<li class="away-row">${this._avatar(k.id, 32)}<div class="grow">${esc(k.name)}<div class="muted small">Their text app${textName}${chips ? ` and ${chips}` : ""}</div></div>
               ${offer.length ? `<select id="away-app-${esc(k.id)}" aria-label="${esc(k.name)}'s other app">${this._options(offer, "", "Add an app")}</select>
               <button class="btn" data-action="away-app-add" data-person="${esc(k.id)}">Add</button>` : ""}</li>`;
           })
           .join("")}</ul>`
       : "";
-    return `<div class="strong">${esc(WORDS.awayMessages)}</div>
+    return `<div class="subhead">${esc(WORDS.awayMessages)}</div>
       <p class="muted small">${esc(WORDS.awayMessagesHint)}</p>
       <label class="check"><input type="checkbox" data-change="away-messages" ${on ? "checked" : ""}> ${esc(WORDS.awayMessages)}</label>
       ${rows}`;
@@ -5069,7 +5130,7 @@ p { margin: 6px 0 12px; line-height: 1.45; }
 .grid.devices { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
 .row { display: flex; align-items: center; gap: 12px; }
 .avatar { border-radius: 50%; object-fit: cover; flex: none; }
-.avatar.initials { display: flex; align-items: center; justify-content: center; background: var(--primary-color); color: var(--text-primary-color, #fff); font-weight: 500; }
+.avatar.initials { display: flex; align-items: center; justify-content: center; background: var(--primary-color); color: #fff; font-weight: 600; letter-spacing: -.02em; }
 .kid-main { display: flex; flex-direction: column; gap: 10px; }
 .bar-row { display: grid; grid-template-columns: 80px 1fr auto; gap: 8px; align-items: center; margin: 6px 0; font-size: 13px; }
 .bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -5121,9 +5182,16 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--p
 table.limits input { width: 96px; }
 .minutes { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .filter { width: 100%; margin-bottom: 8px; }
-ul.list select { max-width: 45%; }
+ul.list > li > select { flex: 0 1 12.5em; width: 12.5em; min-width: 0; max-width: 100%; }
+ul.list > li.place-row > select { flex: 2 1 13em; width: auto; }
+.subhead { font-weight: 500; margin: 20px 0 6px; }
+.subhead + p { margin-top: 0; }
 .inline { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
 .inline input { flex: 1; min-width: 160px; }
+.inline select { flex: 1 1 12em; min-width: 0; }
+.inline input[type="time"] { min-width: 0; }
+/* Who's who: a short name stays beside its choice; the choice wraps under a name too long for the line */
+ul.list > li.who-row > .grow { min-width: min-content; }
 .form { display: grid; gap: 12px; margin-top: 10px; }
 .form.two { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); align-items: start; }
 .field { display: grid; gap: 4px; font-size: 13px; color: var(--secondary-text-color); }
@@ -5132,7 +5200,9 @@ ul.list select { max-width: 45%; }
 .checks { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 details summary { cursor: pointer; color: var(--primary-color); font-size: 14px; margin-top: 8px; }
 ul.list { list-style: none; margin: 0; padding: 0; }
-ul.list li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--divider-color, #eee); }
+ul.list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; border-top: 1px solid var(--divider-color, #eee); }
+/* A row's name keeps a readable width: the controls after it wrap under it on a narrow page, never over it */
+ul.list > li > .grow { min-width: min(100%, 7.5em); overflow-wrap: anywhere; }
 ul.list li:first-child { border-top: 0; }
 ul.list.compact li { padding: 6px 0; }
 ul.list ha-icon { color: var(--secondary-text-color); }
@@ -5179,7 +5249,17 @@ ol.steps { margin: 0; padding-left: 20px; line-height: 1.7; }
   .grid { grid-template-columns: 1fr; }
   .tab span:not(.badge) { display: none; }
   .tab { padding: 10px 12px; }
-  table.limits input { width: 92px; }
+  table.limits input { width: 84px; }
+  /* An app's row on a phone: its name on a line of its own, then what it is, its group and Block side by side */
+  ul.list > li.app-row > .grow { flex-basis: 100%; }
+  ul.list > li.app-row > select { flex: 1 1 7em; width: auto; }
+  /* A PIN's row: the adult on a line, then PIN, Again and the button together */
+  ul.list > li.pin-row > .grow { flex-basis: calc(100% - 44px); }
+  /* A paired TV: its name and dot on a line, its media player under them */
+  ul.list > li.device-row > select { order: 3; flex-basis: 100%; }
+  /* Three columns on a phone: the hint ("min · 2 h") goes under its box, so the table fits the card */
+  table.limits .minutes { flex-direction: column; align-items: flex-start; gap: 2px; }
+  table.limits th, table.limits td { padding: 6px 3px; overflow-wrap: anywhere; }
   .pin-row { flex-wrap: wrap; }
   .toolbar .text-btn span { display: none; }
 }
@@ -5445,9 +5525,9 @@ ol.steps { margin: 0; padding-left: 20px; line-height: 1.7; }
 .sched .b.sm { height: 32px; padding: 0 12px; font-size: 13px; }
 .s-kids { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0 10px; }
 .sched .s-kidchip { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 6px; border-radius: 999px; border: 1px solid var(--h-btn-line); background: var(--h-surface); font-weight: 600; }
-.s-kidchip .s-av { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; background: var(--h-surface-2); }
+.s-kidchip .s-av { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; letter-spacing: -.02em; color: #fff; background: var(--h-surface-2); }
 .sched .s-kidchip[aria-pressed="true"] { background: var(--h-accent-soft); border-color: var(--h-accent); }
-.s-kidchip[aria-pressed="true"] .s-av { background: var(--h-accent); color: var(--h-on-accent); }
+.s-kidchip[aria-pressed="true"] .s-av { box-shadow: 0 0 0 2px var(--h-surface), 0 0 0 4px var(--h-accent); }
 .s-nowcard { display: flex; align-items: center; gap: 12px; padding: 14px 16px !important; }
 .s-nowcard .s-dot { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex: none; }
 .s-cols { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 20px; align-items: start; }
