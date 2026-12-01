@@ -292,6 +292,61 @@ async def test_taken_off_the_list_while_hearth_pauses_it_goes_back_only_once_res
     assert len(calls["limit"]) == 2
 
 
+def _record_left_behind(hass: HomeAssistant, limit: int | None, prior: int = -2) -> None:
+    """Family Link's record of a pause of KEPT that nothing of Hearth's holds; KEPT at [limit] minutes (None: none)."""
+    hass.states.async_set(
+        "sensor.sam_apps_with_time_limits", "0" if limit is None else "1",
+        {
+            "child_id": CHILD,
+            "apps": [] if limit is None else [{"package": KEPT, "limit_minutes": limit, "enabled": True}],
+            "paused_apps": [{"package": KEPT, "pause_intact": False, "prior": prior}],
+        },
+    )
+
+
+async def test_taken_off_the_list_beside_a_pause_record_left_behind_it_still_goes_back(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """Family Link still has a record of a pause of the app, but the app shows Always allowed and nothing of Hearth's
+    holds it: taken off the list it goes back to what it had, it doesn't stay Always allowed for good."""
+    calls = await _set_up(hass, hass_client_no_auth, free=[GAME], limits={KEPT: 45})
+    await _call(hass, "always_allow", {"apps": [KEPT], "people": [SAM]})
+    await _recompute(hass)
+    assert _writes(calls["limit"]) == [(KEPT, -2)]
+    _lists(hass, free=[GAME], always=[KEPT])
+    _record_left_behind(hass, None)
+    await _recompute(hass)
+
+    await _call(hass, "always_allow", {"apps": [KEPT], "people": [SAM], "remove": True})
+    await _later(hass, freezer, 5)
+    assert _writes(calls["limit"]) == [(KEPT, -2), (KEPT, 45)]
+
+
+async def test_taken_off_the_list_under_a_pause_that_isn_t_hearth_s_it_waits_for_the_resume(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """The app reads a pause's 1 minute with Family Link's record of it, and Hearth holds nothing (a pause made with
+    Family Link's own service, say): writing what it had would lift that pause, and dropping Hearth's record would
+    leave it Always allowed for good after the resume. It waits, and goes back once it shows resumed."""
+    calls = await _set_up(hass, hass_client_no_auth, free=[GAME], limits={KEPT: 45})
+    await _call(hass, "always_allow", {"apps": [KEPT], "people": [SAM]})
+    await _recompute(hass)
+    _lists(hass, free=[GAME], always=[KEPT])
+    await _recompute(hass)
+
+    hass.states.async_set("sensor.sam_always_allowed_apps", "0", {"child_id": CHILD, "apps": []})
+    _record_left_behind(hass, 1)
+    await _call(hass, "always_allow", {"apps": [KEPT], "people": [SAM], "remove": True})
+    await _later(hass, freezer, 30)
+    assert _writes(calls["limit"]) == [(KEPT, -2)]
+    assert KEPT in _household(hass).always.records[SAM]
+
+    # Resumed in Family Link: Always allowed again (what the pause kept), and now it goes back
+    _lists(hass, free=[GAME], always=[KEPT])
+    await _later(hass, freezer, 1)
+    assert _writes(calls["limit"]) == [(KEPT, -2), (KEPT, 45)]
+
+
 async def test_a_failed_write_is_hearth_s_and_tried_again_with_a_doubling_wait(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:

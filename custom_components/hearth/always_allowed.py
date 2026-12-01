@@ -333,7 +333,10 @@ class AlwaysAllowed:
         for package in sorted(set(records) - wanted - {DOWNTIME}):
             record = records[package]
             mine = self.ours(record) and isinstance(record.get("before"), int)
-            if mine and package not in blocked and (package in lists["paused"] or package in holding):
+            # A pause record left behind beside the app showing Always allowed with no limit: that pause isn't in
+            # force (a pause reads as a 1-minute limit), and nothing of Hearth's holds it, so it doesn't wait
+            stale = package in always and package not in lists["limits"]
+            if mine and package not in blocked and (package in holding or (package in lists["paused"] and not stale)):
                 # No longer exempt, so Hearth's pause holds it now (or is about to): the setting it had, written now,
                 # would lift that pause in Family Link. Family Link's resume gives back Always allowed first; it
                 # goes back then
