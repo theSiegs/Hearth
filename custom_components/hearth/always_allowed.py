@@ -31,7 +31,8 @@ minutes -2:
   Always allowed waits too.
 - Taken off the list (hearth.always_allow remove, or the option changed): what Hearth itself wrote is put back to the
   setting it had (a time limit, or no limit of its own), also marked before the call; an app found Always allowed is
-  left as it is.
+  left as it is. Off the list the app is no longer exempt from Hearth's pauses: while one holds it (or is about to),
+  nothing is put back (the write would lift the pause); it goes back once Family Link shows it resumed.
 
 Bedtime: Family Link's bedtime lets the Always allowed apps through only while the child's "Allow apps with unlimited
 time during downtime" is on. It is one setting per child and lets every Always allowed app through bedtime (a
@@ -305,12 +306,20 @@ class AlwaysAllowed:
     ) -> bool:
         dirty = False
         installed, always, blocked = lists["installed"], lists["always"], lists["blocked"]
-        # What Hearth's pauses hold now, or may hold (a pause call that failed part-way)
-        holding = self.household.enforcement.family_link_holding(person)
+        # What Hearth's pauses hold now, may hold (a pause call that failed part-way), or are about to hold (wanted
+        # as of this recompute: its calls are on their way)
+        enforcement = self.household.enforcement
+        holding = enforcement.family_link_holding(person) | enforcement.family_link_wanted(person)
         # Taken off the list: what Hearth wrote goes back to what it had; one found Always allowed stays
         for package in sorted(set(records) - wanted - {DOWNTIME}):
             record = records[package]
-            if package in always and self.ours(record) and isinstance(record.get("before"), int) and package not in blocked:
+            mine = self.ours(record) and isinstance(record.get("before"), int)
+            if mine and package not in blocked and (package in lists["paused"] or package in holding):
+                # No longer exempt, so Hearth's pause holds it now (or is about to): the setting it had, written now,
+                # would lift that pause in Family Link. Family Link's resume gives back Always allowed first; it
+                # goes back then
+                continue
+            if package in always and mine and package not in blocked:
                 if self._due(record, now):
                     calls.append((person, entity_id, package, RELEASE, record["before"]))
                 continue

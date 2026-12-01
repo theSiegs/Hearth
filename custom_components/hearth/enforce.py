@@ -732,6 +732,15 @@ class Enforcement:
                 found |= _holding(held)
         return found - {DEVICES}
 
+    def family_link_wanted(self, person: str) -> set[str]:
+        """The packages Hearth wants paused for the person through Family Link as of the last update: held already,
+        or about to be (the calls of this pass may still be on their way); never the devices."""
+        found: set[str] = set()
+        for key, want in self._wanted.items():
+            if key_parts(key) == (FAMILY_LINK, person):
+                found |= want
+        return found - {DEVICES}
+
     def family_link_devices_held(self, person: str) -> bool:
         """Hearth holds the person's Family Link devices (the weekday's daily limit at 0), has started or is ending
         that hold, or just called Family Link: a today-only daily limit written now would open the devices and read

@@ -222,6 +222,49 @@ async def test_an_app_under_hearth_s_pause_waits_and_never_goes_back_to_the_paus
     assert _writes(calls["limit"]) == [(KEPT, -2), (KEPT, 45)]
 
 
+async def test_taken_off_the_list_while_hearth_pauses_it_goes_back_only_once_resumed(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
+) -> None:
+    """An app taken off the list is no longer exempt, so a pause that was waiting for it holds it at once. Its old
+    setting written then would lift that pause in Family Link: it goes back once the pause is over."""
+    calls = await _set_up(hass, hass_client_no_auth, free=[GAME, KEPT])
+    await _call(hass, "always_allow", {"apps": [KEPT], "people": [SAM]})
+    await _recompute(hass)
+    _lists(hass, free=[GAME], always=[KEPT])
+    await _recompute(hass)
+    # An adult's pause of the app: nothing yet, it's kept always allowed
+    await _call(hass, "pause", {"people": [SAM], "app": KEPT, "minutes": 60})
+    assert calls["pause"] == [] and _writes(calls["limit"]) == [(KEPT, -2)]
+
+    await _call(hass, "always_allow", {"apps": [KEPT], "people": [SAM], "remove": True})
+    await _recompute(hass)
+    assert [c.data["packages"] for c in calls["pause"]] == [[KEPT]]
+    # Not put back under the pause
+    assert _writes(calls["limit"]) == [(KEPT, -2)]
+    hass.states.async_set(
+        "sensor.sam_apps_with_time_limits", "1",
+        {
+            "child_id": CHILD,
+            "apps": [{"package": KEPT, "limit_minutes": 1, "enabled": True}],
+            "paused_apps": [{"package": KEPT, "pause_intact": True, "prior": -2}],
+        },
+    )
+    hass.states.async_set("sensor.sam_always_allowed_apps", "0", {"child_id": CHILD, "apps": []})
+    await _recompute(hass)
+    assert _writes(calls["limit"]) == [(KEPT, -2)]
+
+    # The pause ends: Family Link's resume gives back what it had (Always allowed), and then Hearth's write goes back
+    await _call(hass, "pause_end", {"people": [SAM], "app": KEPT})
+    assert [c.data["packages"] for c in calls["resume"]] == [[KEPT]]
+    _lists(hass, free=[GAME], always=[KEPT])
+    await _recompute(hass)
+    assert _writes(calls["limit"]) == [(KEPT, -2), (KEPT, -1)]
+    _lists(hass, free=[GAME, KEPT])
+    await _recompute(hass)
+    assert _household(hass).always.records.get(SAM, {}) == {}
+    assert len(calls["limit"]) == 2
+
+
 async def test_a_failed_write_is_hearth_s_and_tried_again_with_a_doubling_wait(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:
