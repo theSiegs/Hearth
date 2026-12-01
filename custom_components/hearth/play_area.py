@@ -20,8 +20,9 @@ Hearth only names a room it knows from Home Assistant's own area registry; anyth
 An Xbox's TV (`{"xbox": <the console's media_player>, "tv": <entity>, "above": <watts>}`) is the same sort of signal,
 for the TV set the console is plugged into: a binary sensor, switch or input boolean that is on while the set is, the
 set's own media player (off or standby is off), or a power sensor of the set's plug reading more than `above` watts.
-Never a Google TV puck (a Hearth TV, its media player, an Android TV Remote, Android Debug Bridge or Cast entity): it
-reads off while the set shows the Xbox's input, so it says nothing (`tv_on` is None) and is refused when set. With
+Never a streaming device on one of the set's inputs (a Google TV puck: a Hearth TV, its media player, an Android TV
+Remote, Android Debug Bridge or Cast entity; an Apple TV, a Kodi box, a Roku that isn't a Roku TV): it reads off or
+asleep while the set shows the Xbox's input, so it says nothing (`tv_on` is None) and is refused when set. With
 the signal, a game on a console whose TV is off isn't timed (household.py) and the console is turned off after 5
 minutes (xbox_off.py). No signal, or one unknown: None, and nothing changes.
 
@@ -212,18 +213,25 @@ def console_of(hass: HomeAssistant, options: dict[str, Any], source_id: str, tit
     return found[0] if len(found) == 1 else None
 
 
-# Integrations whose media player is a Google TV puck (or may be one): on one of the set's inputs, off while another
-# input shows. Never an Xbox's TV signal
-PUCK_PLATFORMS = frozenset({DOMAIN, "androidtv_remote", "androidtv", "cast"})
+# Integrations whose media player is a streaming device on one of the set's inputs (or may be one): a Google TV puck,
+# an Apple TV, a Kodi box. Off or asleep while another input shows. Never an Xbox's TV signal
+PUCK_PLATFORMS = frozenset({DOMAIN, "androidtv_remote", "androidtv", "cast", "apple_tv", "kodi"})
+# Roku's is a player on an input too, unless it says it is the TV set itself (a Roku TV: device class tv)
+ROKU_PLATFORM = "roku"
 
 
 def is_puck(hass: HomeAssistant, options: dict[str, Any], entity_id: str) -> bool:
-    """Whether an entity is a Google TV puck's (or may be): Hearth's own, a Hearth TV's media player (the options'
-    media_players), or an Android TV Remote, Android Debug Bridge or Cast entity."""
+    """Whether an entity is a streaming device's on one of the set's inputs (or may be): Hearth's own, a Hearth TV's
+    media player (the options' media_players), an Android TV Remote, Android Debug Bridge, Cast, Apple TV or Kodi
+    entity, or a Roku that doesn't say it is a TV set."""
     if entity_id in (options.get(CONF_MEDIA_PLAYERS) or {}).values():
         return True
     entry = er.async_get(hass).async_get(entity_id)
-    return entry is not None and entry.platform in PUCK_PLATFORMS
+    if entry is None:
+        return False
+    if entry.platform == ROKU_PLATFORM:
+        return (entry.device_class or entry.original_device_class) != "tv"
+    return entry.platform in PUCK_PLATFORMS
 
 
 def xbox_tvs(options: dict[str, Any]) -> dict[str, dict[str, Any]]:

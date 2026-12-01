@@ -323,7 +323,8 @@ so Hearth's own timing never brings a count below Microsoft's or Nintendo's tota
 
 **An Xbox's TV.** Hearth can't see a TV set by itself: a Hearth TV (and its Android TV Remote or Cast media player) is
 a Google TV device on one of the set's inputs, and reads off whenever the set shows another input, the Xbox's among
-them. So an Xbox's TV is a signal an administrator sets, `hearth.set_play_area` with
+them. An Apple TV, a Kodi box and a Roku player (not a Roku TV) sleep the same way, and are refused like it. So an
+Xbox's TV is a signal an administrator sets, `hearth.set_play_area` with
 `{xbox: <the console's media_player>, tv: <entity>, above?: <watts>}`:
 
 - the TV set's own media player (its maker's integration): on unless it says `off` or `standby`;

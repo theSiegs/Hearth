@@ -87,6 +87,49 @@ async def test_a_google_tv_puck_never_says_the_tv_is_off(hass: HomeAssistant) ->
     assert tv_on(hass, {"play_areas": [_signal(other.entity_id)]}, XBOX) is False
 
 
+async def test_another_streaming_box_never_says_the_tv_is_off_either(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, hass_admin_user
+) -> None:
+    """An Apple TV, a Roku player or a Kodi box sits on another input too, and sleeps (standby, off) while the set
+    shows the Xbox: taken as the TV, it would turn the console off mid-game."""
+    await _household_with_sam(hass, hass_client_no_auth)
+    registry = er.async_get(hass)
+    boxes = [
+        registry.async_get_or_create("media_player", "apple_tv", "box1", suggested_object_id="playroom_apple_tv"),
+        registry.async_get_or_create("media_player", "kodi", "box2", suggested_object_id="playroom_kodi"),
+        # A Roku player (a stick or box): the Roku integration says so, a receiver
+        registry.async_get_or_create(
+            "media_player", "roku", "box3", suggested_object_id="playroom_roku", original_device_class="receiver"
+        ),
+        registry.async_get_or_create("media_player", "roku", "box4", suggested_object_id="playroom_roku_unsaid"),
+    ]
+    admin = Context(user_id=hass_admin_user.id)
+    for box in boxes:
+        for state in ("standby", "off"):
+            hass.states.async_set(box.entity_id, state)
+            assert is_puck(hass, {}, box.entity_id), box.entity_id
+            assert tv_on(hass, {"play_areas": [_signal(box.entity_id)]}, XBOX) is None, box.entity_id
+        with pytest.raises(ServiceValidationError, match="on one of the TV's inputs"):
+            await hass.services.async_call(
+                DOMAIN, "set_play_area", {"xbox": XBOX, "tv": box.entity_id}, blocking=True, context=admin
+            )
+    # A Roku TV is the set itself: standby is the TV off
+    roku_tv = registry.async_get_or_create(
+        "media_player", "roku", "tv1", suggested_object_id="playroom_roku_tv", original_device_class="tv"
+    )
+    hass.states.async_set(roku_tv.entity_id, "standby")
+    assert not is_puck(hass, {}, roku_tv.entity_id)
+    assert tv_on(hass, {"play_areas": [_signal(roku_tv.entity_id)]}, XBOX) is False
+
+    # Straight in the options (an import, a hand edit): an Apple TV asleep all evening turns nothing off
+    await _options(hass, play_areas=[_signal(boxes[0].entity_id)])
+    hass.states.async_set(XBOX, "on", CAN_TURN_OFF)
+    hass.states.async_set(boxes[0].entity_id, "standby")
+    calls = async_mock_service(hass, "media_player", "turn_off")
+    await _looks(_hub(hass).household.xbox_off, dt_util.utcnow(), 60)
+    assert calls == []
+
+
 async def test_a_console_is_idle_only_when_that_is_known(hass: HomeAssistant) -> None:
     options = {"play_areas": [_signal()]}
     # No console, or a console with no state
