@@ -1904,7 +1904,7 @@
     },
     "set_play_area": {
       "name": "Set where play is",
-      "description": "Tells Hearth which room a kid's play is in. A Switch's dock signal: an entity that is on while the Switch is docked, or a power sensor of the dock's plug with the watts above which it's docked (its Playing entry gets the room, else the entity's own area, only while docked). A live source's console: the Xbox it's played on (the console's room while it's on). Replaces that Switch's or source's; with remove, takes it out. Administrators only.",
+      "description": "Tells Hearth which room a kid's play is in. A Switch's dock signal: an entity that is on while the Switch is docked, or a power sensor of the dock's plug with the watts above which it's docked (its Playing entry gets the room, else the entity's own area, only while docked). A live source's console: the Xbox it's played on (the console's room while it's on). An Xbox's TV: an entity that says whether the TV set the Xbox is plugged into is on (the set's own media player, a binary sensor or switch that is on with it, or a power sensor of its plug with the watts above which it's on; never a Google TV device on one of its inputs). With it, a game isn't timed while the TV is off, and the Xbox is turned off once it was on with its TV off for 5 minutes. Replaces that Switch's, source's or Xbox's; with remove, takes it out. Administrators only.",
       "fields": {
         "switch": {
           "name": "Switch",
@@ -1916,7 +1916,7 @@
         },
         "above": {
           "name": "Above (W)",
-          "description": "For a power sensor: docked while it reads more than this many watts."
+          "description": "For a power sensor: docked (or, for an Xbox's TV, on) while it reads more than this many watts."
         },
         "area_id": {
           "name": "Room",
@@ -1930,9 +1930,17 @@
           "name": "Console",
           "description": "The console's media player (the Xbox integration's)."
         },
+        "xbox": {
+          "name": "Xbox",
+          "description": "The Xbox's media player (the Xbox integration's), to set its TV."
+        },
+        "tv": {
+          "name": "Xbox's TV",
+          "description": "What says the TV set the Xbox is plugged into is on: the set's own media player, a binary sensor, switch or input boolean, or a power sensor of its plug. Not a Google TV device on one of the TV's inputs."
+        },
         "remove": {
           "name": "Remove",
-          "description": "Takes this Switch's or source's out."
+          "description": "Takes this Switch's, source's or Xbox's out."
         }
       }
     }

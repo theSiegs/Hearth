@@ -54,7 +54,15 @@ from .apps import (
     update_notification,
 )
 from .counting import ALL, DeviceUsage, Reading, group_seconds, merge, minus, without
-from .play_area import console_active, console_area, dock_area, hearth_device_area, hearth_tv_active
+from .play_area import (
+    console_active,
+    console_area,
+    console_idle,
+    console_of,
+    dock_area,
+    hearth_device_area,
+    hearth_tv_active,
+)
 from .categories import CategoryBook, values_document
 from .client import exempt_packages
 from .limits import (
@@ -146,6 +154,7 @@ from .phones import person_phones
 from .profiles import REF_PREFIX, is_ref, split_tv_key, tv_key
 from .schooldays import DAY_OFF, HALF_DAY, SCHOOL, SchoolDays
 from .live import LiveTracker, Observation, Together
+from .xbox_off import XboxOff
 from .nintendo import playing_entities, playing_title, switch_console, switch_name, watched_entities
 from .sources import (
     Source,
@@ -298,6 +307,8 @@ class Household:
         self._settle_until: datetime | None = dt_util.utcnow() if hass.state is CoreState.running else None
         self.limits = Limits(hass, hub.entry.entry_id)
         self.live = LiveTracker(hass, hub.entry.entry_id)
+        # TV off means Xbox off: a console left on with its TV set off is turned off (xbox_off.py)
+        self.xbox_off = XboxOff(hass, self)
         self.apps = AppCatalog(hass, hub.entry.entry_id)
         # What each app is, by its keys on every platform: the owner's overrides, Hearth's starter list, and store and
         # AI answers looked up when a kid first uses an app (categories.py)
@@ -1294,13 +1305,20 @@ class Household:
 
                     target, _ = target_of_counted(self, source.person, f"source:{source.id}")
                     entry = Playing(item, None, source.name, "playing", target, item, kind="game")
+                    timed = True
                     # A live source on a Switch is in its dock's room; any other (Xbox) in its console's
                     if target.startswith("nintendo:"):
                         entry.area_id = dock_area(self.hass, options, target.removeprefix("nintendo:"))
                     else:
                         entry.area_id = console_area(self.hass, options, source.id, item)
                         entry.active = console_active(self.hass, options, source.id)
-                    observe(entry, source.person, device, item, source.reading_source, item)
+                        # Only real play is timed: not while its console says paused, or the TV set it's on is off
+                        # (a console left on). Only when that is known: no console found, no TV signal set or one
+                        # that can't be read, and it's timed as before
+                        timed = not console_idle(self.hass, options, console_of(self.hass, options, source.id, item))
+                        if not timed:
+                            entry.active = False
+                    observe(entry, source.person, device, item, source.reading_source if timed else None, item)
             else:
                 reading = totals_reading(self.hass, source, today)
                 last = self._last_totals.get(source.id)

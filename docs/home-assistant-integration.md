@@ -305,6 +305,46 @@ Where a source only gives **totals** (Family Link, Family Safety, the Nintendo i
 increase since its last reading as minutes on that device, at the time it saw them grow. Those minutes have no exact
 time; they're "sometime before this reading".
 
+### Only real play
+
+Hearth means to count time only while something is actually used or played, not a menu, a paused video, a
+screensaver or a console left on. What each place does, and what it can't:
+
+| Where | Counted | Not counted | Still counted (no reliable signal) |
+|---|---|---|---|
+| Hearth TV | an app in front while the screen is on (the TV's own count) | the screen off or asleep, the screensaver, Hearth's own home, Google TV's own screens | a video paused inside an app, and an app's own menus, until the screensaver starts |
+| Phones and tablets (Hearth's app, Family Link) | apps in front while the screen is on | the screen off, the home screen, System screens | |
+| Xbox, timed by Hearth (a live source: now playing) | a game or app named as now playing | the dashboard ("Home"), nothing playing; a console whose media player says `paused`; a console whose TV set is off (below) | a game's own pause or menu |
+| Xbox, Microsoft's own total (Family Safety) | whatever Microsoft counts | | a console left on with a game running counts for Microsoft until it's off: see TV off means Xbox off |
+| Nintendo Switch | Nintendo's own play time | the Switch asleep (its Auto-Sleep ends a count by itself), the HOME menu with no software | software left open and awake |
+
+Where two sources see one device, the larger number still wins ([Counting each minute once](#counting-each-minute-once)),
+so Hearth's own timing never brings a count below Microsoft's or Nintendo's total.
+
+**An Xbox's TV.** Hearth can't see a TV set by itself: a Hearth TV (and its Android TV Remote or Cast media player) is
+a Google TV device on one of the set's inputs, and reads off whenever the set shows another input, the Xbox's among
+them. So an Xbox's TV is a signal an administrator sets, `hearth.set_play_area` with
+`{xbox: <the console's media_player>, tv: <entity>, above?: <watts>}`:
+
+- the TV set's own media player (its maker's integration): on unless it says `off` or `standby`;
+- a binary sensor, switch or input boolean that is on while the set is;
+- a power sensor of the set's smart plug, with `above`: on above that many watts.
+
+A Google TV device is refused, and one that got into the options anyway says nothing. Unknown, unavailable or not a
+number says nothing either. With a signal:
+
+- **Not timed while the TV is off.** A live source's game on that console isn't timed while its TV is known off (its
+  Playing entry says `active: false`). A console is the one set for the source (`{source, console}`), else the one
+  Xbox media player on with the same title.
+- **TV off means Xbox off.** A console that has been on with its TV off at every look for 5 minutes (looked at each
+  minute) is turned off with `media_player.turn_off`, which ends Microsoft's count. A look that finds the TV on, the
+  signal unknown or the console off or unavailable starts the 5 minutes again, and so does a restart of Home
+  Assistant, so a console just switched on while its TV's signal lags is never caught. A call that fails, or a
+  console still on, is tried again after another 5 minutes. Each time there is a logbook entry on the console
+  ("was turned off by Hearth: its TV had been off for 5 minutes"), the call in Hearth's Activity (`why: tv_off`) and
+  a `hearth_xbox_turned_off` event (`entity_id`, `tv`, `minutes`); no phone notification. An Xbox with no TV set for
+  it is never turned off, whatever is in its room. To stop it for one Xbox, take its signal out (`remove: true`).
+
 ### Counting each minute once
 
 Per person, per device, per app or title, the day's minutes are the **larger** of what each source says, never the
@@ -379,8 +419,10 @@ docked. The console and the dock signal are options (`play_areas`), set with `he
 - `{switch: ..., dock: <sensor of the dock plug's power>, above: <watts>, area_id?: <area>}`: docked above the watts.
 - `{source: <a live source's id>, console: <media_player>}`: the console an Xbox source is played on. Without one,
   the Xbox integration's media player that is on with the same title is used, when one room has it.
+- `{xbox: <the console's media_player>, tv: <entity>, above?: <watts>}`: the TV set an Xbox is plugged into, for
+  [Only real play](#only-real-play). It names no room.
 
-`remove: true` with `switch` or `source` takes it out. The room is `area_id`, else the entity's own (or its device's)
+`remove: true` with `switch`, `source` or `xbox` takes it out. The room is `area_id`, else the entity's own (or its device's)
 area. A TV's state is never used for a Switch: a Hearth TV is a Google TV puck on one HDMI input and reads off while
 another input shows.
 

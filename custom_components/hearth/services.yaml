@@ -1391,6 +1391,19 @@ set_play_area:
       selector:
         entity:
           domain: media_player
+    xbox:
+      selector:
+        entity:
+          domain: media_player
+    tv:
+      selector:
+        entity:
+          domain:
+            - binary_sensor
+            - switch
+            - input_boolean
+            - sensor
+            - media_player
     remove:
       selector:
         boolean:

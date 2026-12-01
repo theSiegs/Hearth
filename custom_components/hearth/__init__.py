@@ -1709,6 +1709,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> bo
 
     entry.async_on_unload(async_track_time_interval(hass, fs_windows_tick, timedelta(minutes=1)))
 
+    # TV off means Xbox off (xbox_off.py): a console on with its TV set off for 5 minutes is turned off; looked
+    # at every minute
+    async def xbox_off_tick(now) -> None:
+        await hub.household.xbox_off.async_tick(dt_util.as_utc(now))
+
+    entry.async_on_unload(async_track_time_interval(hass, xbox_off_tick, timedelta(minutes=1)))
+
     # Bedtime kept in step in Family Link and Family Safety (bedtime_sync.py): each minute (confirm what was written,
     # retry, see a parent's change), just after midnight (the new day's tonight), at 03:10 (the daily check), and when
     # extra time at bedtime ends (tonight's Family Link entry may be written again then)

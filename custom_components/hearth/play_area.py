@@ -17,6 +17,14 @@ Hearth only names a room it knows from Home Assistant's own area registry; anyth
   input (the Switch's) is showing, just as when the TV is off.
 - A phone's app: None (a phone moves with its kid).
 
+An Xbox's TV (`{"xbox": <the console's media_player>, "tv": <entity>, "above": <watts>}`) is the same sort of signal,
+for the TV set the console is plugged into: a binary sensor, switch or input boolean that is on while the set is, the
+set's own media player (off or standby is off), or a power sensor of the set's plug reading more than `above` watts.
+Never a Google TV puck (a Hearth TV, its media player, an Android TV Remote, Android Debug Bridge or Cast entity): it
+reads off while the set shows the Xbox's input, so it says nothing (`tv_on` is None) and is refused when set. With
+the signal, a game on a console whose TV is off isn't timed (household.py) and the console is turned off after 5
+minutes (xbox_off.py). No signal, or one unknown: None, and nothing changes.
+
 `active`: True while Hearth sees the play going on, False while it sees it stopped (paused), None when it can't tell.
 """
 
@@ -71,14 +79,39 @@ _CONSOLE = vol.Schema(
 )
 
 
+_CONSOLE_ENTITY = vol.All(str, vol.Match(r"^media_player\.[a-z0-9_]+$"))
+_XBOX_TV = vol.All(
+    vol.Schema(
+        {
+            vol.Required("xbox"): _CONSOLE_ENTITY,
+            vol.Required("tv"): vol.All(
+                _ENTITY, vol.Match(r"^(binary_sensor|switch|input_boolean|sensor|media_player)\.")
+            ),
+            # A power sensor's watts above which the TV set is on (the set's smart plug); a sensor needs it
+            vol.Optional("above"): vol.All(vol.Coerce(float), vol.Range(min=0, max=10000)),
+        }
+    ),
+    lambda d: d if d["tv"].startswith("sensor.") == ("above" in d)
+    else _invalid("A power sensor needs above (watts), and only a power sensor takes it"),
+    lambda d: d if d["tv"] != d["xbox"] else _invalid("The TV can't be the Xbox itself"),
+)
+# What an entry is listed by: one entry for each Switch, each source and each Xbox
+KEYS = ("switch", "source", "xbox")
+_ENTRY = vol.Any(_DOCK, _CONSOLE, _XBOX_TV)
+
+
+def _key_of(entry: dict[str, Any]) -> tuple[str, str]:
+    return next((key, entry[key]) for key in KEYS if key in entry)
+
+
 def _one_each(found: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    keys = [("switch", e["switch"]) if "switch" in e else ("source", e["source"]) for e in found]
+    keys = [_key_of(e) for e in found]
     if len(set(keys)) != len(keys):
-        raise vol.Invalid("Each Switch and each source is listed once")
+        raise vol.Invalid("Each Switch, each source and each Xbox is listed once")
     return found
 
 
-PLAY_AREAS_SCHEMA = vol.All([vol.Any(_DOCK, _CONSOLE)], vol.Length(max=MAX_PLAY_AREAS), _one_each)
+PLAY_AREAS_SCHEMA = vol.All([_ENTRY], vol.Length(max=MAX_PLAY_AREAS), _one_each)
 
 
 def play_areas(options: dict[str, Any]) -> list[dict[str, Any]]:
@@ -86,7 +119,7 @@ def play_areas(options: dict[str, Any]) -> list[dict[str, Any]]:
     found = []
     for entry in options.get(CONF_PLAY_AREAS) or []:
         try:
-            found.append(vol.Any(_DOCK, _CONSOLE)(entry))
+            found.append(_ENTRY(entry))
         except vol.Invalid:
             continue
     return found
@@ -161,6 +194,64 @@ def console_area(hass: HomeAssistant, options: dict[str, Any], source_id: str, t
                 return None
             rooms.add(area)
     return rooms.pop() if len(rooms) == 1 else None
+
+
+def console_of(hass: HomeAssistant, options: dict[str, Any], source_id: str, title: str) -> str | None:
+    """The console a live source's [title] is played on: the one set for the source unless it's off or shows another
+    title, else the one Xbox media player that is on with the same title; None when there is none or more than one."""
+    console = _set_console(options, source_id)
+    if console is not None:
+        return console if _console_shows(hass.states.get(console), title) is not False else None
+    found = [
+        entry.entity_id
+        for entry in er.async_get(hass).entities.values()
+        if entry.domain == "media_player"
+        and entry.platform == XBOX_DOMAIN
+        and _console_shows(hass.states.get(entry.entity_id), title) is True
+    ]
+    return found[0] if len(found) == 1 else None
+
+
+# Integrations whose media player is a Google TV puck (or may be one): on one of the set's inputs, off while another
+# input shows. Never an Xbox's TV signal
+PUCK_PLATFORMS = frozenset({DOMAIN, "androidtv_remote", "androidtv", "cast"})
+
+
+def is_puck(hass: HomeAssistant, options: dict[str, Any], entity_id: str) -> bool:
+    """Whether an entity is a Google TV puck's (or may be): Hearth's own, a Hearth TV's media player (the options'
+    media_players), or an Android TV Remote, Android Debug Bridge or Cast entity."""
+    if entity_id in (options.get(CONF_MEDIA_PLAYERS) or {}).values():
+        return True
+    entry = er.async_get(hass).async_get(entity_id)
+    return entry is not None and entry.platform in PUCK_PLATFORMS
+
+
+def xbox_tvs(options: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Each Xbox with a TV signal set: the console's media player -> its entry."""
+    return {e["xbox"]: e for e in play_areas(options) if "xbox" in e}
+
+
+def tv_on(hass: HomeAssistant, options: dict[str, Any], console: str | None) -> bool | None:
+    """Whether the TV set an Xbox is plugged into is on: True, False, or None (no signal set for the console, a puck,
+    or the signal unknown, unavailable or not a number). Only False ever stops a count or turns a console off."""
+    signal = xbox_tvs(options).get(console or "")
+    if signal is None or is_puck(hass, options, signal["tv"]):
+        return None
+    if not signal["tv"].startswith("media_player."):
+        return docked(hass, {"dock": signal["tv"], **({"above": signal["above"]} if "above" in signal else {})})
+    state = hass.states.get(signal["tv"])
+    if state is None or state.state in UNKNOWN_STATES:
+        return None
+    return state.state not in ("off", "standby")
+
+
+def console_idle(hass: HomeAssistant, options: dict[str, Any], console: str | None) -> bool:
+    """Whether what a console shows isn't being played now, for certain: its media player says paused, or its TV set
+    is off (tv_on). Anything unsure is False: it counts as before."""
+    state = hass.states.get(console) if console else None
+    if state is None:
+        return False
+    return state.state == "paused" or tv_on(hass, options, console) is False
 
 
 def console_active(hass: HomeAssistant, options: dict[str, Any], source_id: str) -> bool | None:

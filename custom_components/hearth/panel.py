@@ -73,7 +73,7 @@ from .limits import (
 )
 from .notifications import clear_pairing
 from .client import locked
-from .play_area import CONF_PLAY_AREAS, PLAY_AREAS_SCHEMA, play_areas
+from .play_area import CONF_PLAY_AREAS, KEYS as PLAY_AREA_KEYS, PLAY_AREAS_SCHEMA, is_puck, play_areas
 from .places import CONF_PLACES, FAVORITES, MAX_FAVORITES, MAX_NAME, RESERVED, SCHOOLS, TRACKERS
 from .presence_rules import CONF_AWAY_MESSAGES, CONF_AWAY_MESSAGES_APPS, MAX_APPS as AWAY_MAX_APPS
 from .schooldays import CONF_SCHOOL_DAYS
@@ -837,9 +837,9 @@ def async_register_pairing_service(hass: HomeAssistant) -> None:
 
 
 def async_register_play_area_service(hass: HomeAssistant) -> None:
-    """hearth.set_play_area: a Switch's dock signal ({switch, dock, above?, area_id?}) or a live source's console
-    ({source, console}), replacing that Switch's or source's; with remove, taken out (play_area.py). Administrators
-    only."""
+    """hearth.set_play_area: a Switch's dock signal ({switch, dock, above?, area_id?}), a live source's console
+    ({source, console}) or an Xbox's TV signal ({xbox, tv, above?}: never a Google TV puck), replacing that Switch's,
+    source's or Xbox's; with remove, taken out (play_area.py). Administrators only."""
 
     async def set_play_area(call: ServiceCall) -> ServiceResponse:
         user = await hass.auth.async_get_user(call.context.user_id) if call.context.user_id else None
@@ -849,13 +849,22 @@ def async_register_play_area_service(hass: HomeAssistant) -> None:
         if hub is None:
             raise ServiceValidationError("Hearth isn't set up")
         data = call.data
-        if ("switch" in data) == ("source" in data):
-            raise ServiceValidationError("A switch or a source")
-        key = "switch" if "switch" in data else "source"
+        given = [name for name in PLAY_AREA_KEYS if name in data]
+        if len(given) != 1:
+            raise ServiceValidationError("A switch, a source or an xbox")
+        key = given[0]
         kept = [e for e in play_areas(hub.entry.options) if e.get(key) != data[key]]
         if not data.get("remove"):
             if key == "switch":
                 fields = ("switch", "dock", "above", "area_id")
+            elif key == "xbox":
+                fields = ("xbox", "tv", "above")
+                # A puck reads off while the set shows the Xbox's input: it would turn the console off mid-game
+                if data.get("tv") and is_puck(hass, dict(hub.entry.options), data["tv"]):
+                    raise ServiceValidationError(
+                        "That is a Google TV device on one of the TV's inputs: it reads off while the TV shows the "
+                        "Xbox. Use the TV set's own entity, or a power sensor of its plug"
+                    )
             else:
                 fields = ("source", "console")
             entry = {name: data[name] for name in fields if data.get(name) is not None}
@@ -878,6 +887,8 @@ def async_register_play_area_service(hass: HomeAssistant) -> None:
                 vol.Optional("area_id"): cv.string,
                 vol.Optional("source"): cv.string,
                 vol.Optional("console"): cv.entity_domain("media_player"),
+                vol.Optional("xbox"): cv.entity_domain("media_player"),
+                vol.Optional("tv"): cv.entity_id,
                 vol.Optional("remove", default=False): cv.boolean,
             }
         ),
