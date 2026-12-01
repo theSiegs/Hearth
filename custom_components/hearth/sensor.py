@@ -168,6 +168,11 @@ class HearthSensor(HearthEntity, SensorEntity):
             registry = er.async_get(self.hass)
             for name, key in (("state_entity", "state"), ("media_title_entity", "media_title")):
                 attrs[name] = registry.async_get_entity_id("sensor", DOMAIN, f"{self.device_id}_{key}")
+            # Whose profile it is (Configure > People's TV profiles), as hearth_tv_profile_changed says it; None when
+            # Hearth hasn't been told
+            attrs["person"] = self.hub.tv_profile_person(
+                self.device_id, self.status.get("profile_id"), self.status.get("profile_ref")
+            )
         return attrs
 
 

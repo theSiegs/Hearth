@@ -8,6 +8,7 @@
 ### Home Assistant integration
 
 - **A TV's room in Playing.** A Hearth TV whose own device has no room now takes its media player's room (the one set for it under media players), so `sensor.hearth_<person>_playing` entries name it.
+- **Whose TV profile.** A TV's profile sensor has a `person` attribute: the `person.*` entity Hearth has for that profile (Configure > People), `null` when it has none.
 
 ## 2026.11.62
 

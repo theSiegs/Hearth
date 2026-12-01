@@ -511,7 +511,7 @@ class HearthHub:
             self.household.import_local_rules(device_id, status["local_rules"])
         self.household.recompute()
 
-    def _profile_person(self, device_id: str, profile_id: str | None, ref: str | None) -> str | None:
+    def tv_profile_person(self, device_id: str, profile_id: str | None, ref: str | None) -> str | None:
         found = self.household.profile_person(device_id, profile_id)
         return found or (self.household.profile_people().get(ref) if ref else None) or None
 
@@ -534,7 +534,7 @@ class HearthHub:
         return {
             "from_profile_ref": last[1],
             "from_profile_id": last[0],
-            "from_person": self._profile_person(device_id, last[0], last[1]),
+            "from_person": self.tv_profile_person(device_id, last[0], last[1]),
         }
 
     def _tell_profile_switch(
@@ -559,7 +559,7 @@ class HearthHub:
                 "profile_ref": status.get("profile_ref"),
                 "profile_id": status.get("profile_id"),
                 "kids_profile": status.get("kids_profile"),
-                "person": self._profile_person(device_id, status.get("profile_id"), status.get("profile_ref")),
+                "person": self.tv_profile_person(device_id, status.get("profile_id"), status.get("profile_ref")),
                 **switch,
                 "at": dt_util.as_local(now).isoformat(),
             },

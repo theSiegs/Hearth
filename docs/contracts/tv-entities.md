@@ -6,7 +6,7 @@ change without notice. Find a TV's entities from its profile sensor; never guess
 
 | Entity | State | Attributes |
 |---|---|---|
-| Profile sensor (`sensor.<tv>_profile`) | the profile's display name | `profile_id`, `profile_ref` (`name:<slug>`, stable across reinstalls), `kids_profile` (bool), `state_entity`, `media_title_entity` (the entity ids below, or `null` while not registered) |
+| Profile sensor (`sensor.<tv>_profile`) | the profile's display name | `profile_id`, `profile_ref` (`name:<slug>`, stable across reinstalls), `kids_profile` (bool), `person` (the `person.*` entity Hearth has for this profile, `null` when it has none), `state_entity`, `media_title_entity` (the entity ids below, or `null` while not registered) |
 | State sensor (`state_entity`) | `playing`, `paused`, `idle` or `off` (see `TV_STATES`) | none |
 | Media title sensor (`media_title_entity`) | the title playing, when the TV knows it | `album`, `duration_s`, `now_playing_available` |
 | `binary_sensor.<tv>_kids_profile` | on in a kids profile | none |

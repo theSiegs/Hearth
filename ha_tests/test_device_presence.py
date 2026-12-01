@@ -334,6 +334,8 @@ async def test_a_profile_switch_fires_the_event(
     assert len(events) == 2
     assert events[1].data["profile_ref"] == "name:alex" and events[1].data["from_profile_ref"] == "name:sam"
     assert events[1].data["kids_profile"] is False and events[1].data["person"] == "person.alex"
+    # The profile sensor says whose it is too
+    assert hass.states.get("sensor.kitchen_profile").attributes["person"] == "person.alex"
 
 
 async def test_no_event_for_the_first_report_after_a_reload_or_restart(
