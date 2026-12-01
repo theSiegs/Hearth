@@ -633,3 +633,29 @@ async def test_out_of_time_within_the_window_of_their_last_play_is_caught_with_n
     await _minute(hass, freezer, 6)
     await _budget(hass, "games", 5)
     assert [c.data["value"] for c in set_value] == [0]
+
+
+def test_the_console_s_minutes_alone_growing_later_reads_as_someone_else_until_the_player_s_grow_again() -> None:
+    """Someone else since, by the console's own minutes: if Nintendo ever uploads the console's minutes more than
+    SAME_UPLOAD after the player's, the player reads as not playing until their own minutes grow again (their next
+    upload), so being caught waits that long. Whether real uploads do this needs a real Switch's timings."""
+    now = dt_util.utcnow()
+
+    def state(entity_id: str, value: str, at, changed=None) -> State:
+        return State(entity_id, value, last_changed=changed or at, last_reported=at, last_updated=changed or at)
+
+    sam, console = sp.MinutesTrack(), sp.MinutesTrack()
+    sam.observe(state(SAM_MIN, "20", now), now)
+    console.observe(state(CONSOLE, "30", now), now)
+    grew = now + timedelta(minutes=5)
+    sam.observe(state(SAM_MIN, "25", grew), grew)
+    console.observe(state(CONSOLE, "30", grew, changed=now), grew)
+    assert sam.verdict(grew, sp.WINDOW, [console]) is True
+    later = grew + timedelta(minutes=3)
+    sam.observe(state(SAM_MIN, "25", later, changed=grew), later)
+    console.observe(state(CONSOLE, "35", later), later)
+    assert sam.verdict(later, sp.WINDOW, [console]) is False
+    again = later + timedelta(minutes=4)
+    sam.observe(state(SAM_MIN, "30", again), again)
+    console.observe(state(CONSOLE, "35", again, changed=later), again)
+    assert sam.verdict(again, sp.WINDOW, [console]) is True
