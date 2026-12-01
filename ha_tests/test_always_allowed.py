@@ -184,6 +184,44 @@ async def test_hearth_s_own_pause_of_the_app_is_no_parent_s_change(
     assert _states(hass)[GLINT] == "pending"
 
 
+async def test_an_app_under_hearth_s_pause_waits_and_never_goes_back_to_the_pause_s_minute(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
+) -> None:
+    """An app added to the list while Hearth's pause holds it reads the pause's 1 minute: that is never the setting
+    it had. It's written once the pause is gone, and taken off the list it goes back to its real limit."""
+    calls = await _set_up(hass, hass_client_no_auth, free=[GAME], limits={KEPT: 45})
+
+    def paused(on: bool) -> None:
+        hass.states.async_set(
+            "sensor.sam_apps_with_time_limits", "1",
+            {
+                "child_id": CHILD,
+                "apps": [{"package": KEPT, "limit_minutes": 1 if on else 45, "enabled": True}],
+                "paused_apps": [{"package": KEPT, "pause_intact": True, "prior": 45}] if on else [],
+            },
+        )
+
+    # Hearth's pause of the app, as Family Link shows it: 1 minute, with its record of the pause
+    paused(True)
+    await _recompute(hass)
+    await _call(hass, "always_allow", {"apps": [KEPT], "people": [SAM]})
+    await _recompute(hass)
+    assert (KEPT, -2) not in _writes(calls["limit"])
+    assert _states(hass)[KEPT] == "pending"
+
+    # Resumed: its own limit shows again, and now it's made always allowed
+    paused(False)
+    await _recompute(hass)
+    assert _writes(calls["limit"]) == [(KEPT, -2)]
+    _lists(hass, free=[GAME], always=[KEPT])
+    await _recompute(hass)
+
+    await _call(hass, "always_allow", {"apps": [KEPT], "people": [SAM], "remove": True})
+    await _recompute(hass)
+    # Back to the 45 minutes it had, never the pause's 1 minute
+    assert _writes(calls["limit"]) == [(KEPT, -2), (KEPT, 45)]
+
+
 async def test_a_failed_write_is_hearth_s_and_tried_again_with_a_doubling_wait(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:

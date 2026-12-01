@@ -23,6 +23,9 @@ minutes -2:
   that app and kid, which the button runs). The adult's latest word wins: the parent's change in the Family Link app,
   until an adult asks Hearth again. A change Hearth's own calls made (a pause, resume, block or unblock naming the
   app lately) isn't a parent's: it's written again. An app that left the device and comes back isn't either.
+- An app under Hearth's pause waits: Family Link shows it at the pause's 1 minute then (its record of the pause in
+  paused_apps, or Hearth still holding it), which must never be kept as the setting it had. Hearth's holds let go of
+  an app on the list, and it's written once Family Link shows it resumed.
 - A block wins: Hearth never writes to a blocked app (a limit written to it would unblock it). Hearth's own block
   (hearth.block_app refuses these apps for the kids they're kept for) waits; a parent's block of an app never shown
   Always allowed waits too.
@@ -302,6 +305,8 @@ class AlwaysAllowed:
     ) -> bool:
         dirty = False
         installed, always, blocked = lists["installed"], lists["always"], lists["blocked"]
+        # What Hearth's pauses hold now, or may hold (a pause call that failed part-way)
+        holding = self.household.enforcement.family_link_holding(person)
         # Taken off the list: what Hearth wrote goes back to what it had; one found Always allowed stays
         for package in sorted(set(records) - wanted - {DOWNTIME}):
             record = records[package]
@@ -342,6 +347,11 @@ class AlwaysAllowed:
                 dirty = True
             if package in blocked:
                 # A block wins: a limit written to it would unblock it
+                continue
+            if package in lists["paused"] or package in holding:
+                # Under Hearth's pause its setting reads the pause's 1 minute, never the one it had ("before", what
+                # it goes back to when taken off the list). Hearth lets go of an app it keeps Always allowed
+                # (exempt_of): written once Family Link shows it resumed
                 continue
             record = self._record(person, package)
             if self._due(record, now):
