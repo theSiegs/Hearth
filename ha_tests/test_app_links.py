@@ -165,6 +165,36 @@ async def test_a_pause_and_an_allow_of_a_linked_app(
     assert household.allows.of(SAM) == []
 
 
+async def test_a_pause_of_a_linked_app_for_every_kid_skips_a_kid_without_it(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
+) -> None:
+    """Roblox is only Sam's (on Windows): pausing it for every kid pauses Sam's, and isn't refused for Alex's sake."""
+    from custom_components.hearth.pause import app_pauses_of
+
+    await _sam(hass, hass_client_no_auth, fs=True)
+    alex = "person.alex"
+    hass.states.async_set(alex, "home", {"friendly_name": "Alex"})
+    entry = hass.config_entries.async_entries("hearth")[0]
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "roles": {SAM: "kid", alex: "kid"}})
+    await hass.async_block_till_done()
+    household = _household(hass)
+    assert household.people() == [alex, SAM]
+    assert household.app_links.held_keys(alex, "roblox") == set()
+
+    answer = await _call(hass, "pause", {"app": "roblox", "minutes": 30}, response=True)
+    assert answer == {"paused": [SAM], "without_app": [alex]}
+    assert [p["app"] for p in app_pauses_of(hass, SAM)] == [ROBLOX_PC]
+    assert app_pauses_of(hass, alex) == []
+
+    # Named, a kid without it is refused before anyone is paused; nobody having it is refused too
+    await _call(hass, "pause_end", {"app": "roblox"})
+    with pytest.raises(ServiceValidationError, match="Alex"):
+        await _call(hass, "pause", {"people": [SAM, alex], "app": "roblox", "minutes": 30})
+    assert app_pauses_of(hass, SAM) == []
+    with pytest.raises(ServiceValidationError, match="Roblox"):
+        await _call(hass, "pause", {"people": [alex], "app": "roblox", "minutes": 30})
+
+
 async def test_an_app_limit_of_a_linked_app_counts_every_key_together(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
 ) -> None:

@@ -224,7 +224,7 @@ call gave nothing for that person, so no origin was recorded, as with 0 minutes)
 | `hearth.raise_cap` | `{origin_id, origin_ids, <person>: {category, add, to, no_cap, until, origin_id}}`: the raise in effect after it (all grants together) |
 | `hearth.unlimited` | `{origin_id, origin_ids, id, until: {person: ISO}, text: {person: line}}` (`id`: the allow behind it) |
 | `hearth.add_bonus` (older name) | `{origin_id, origin_ids}`; with `device`, as before: `{id, until}` (extra time on one device has no origin) |
-| `hearth.pause` | Who was paused, `{paused: [person], not_paused: [the adults named]}` (every kid with no `people`; adults are never paused, and only adults is refused); Pause screens (the family pause) adds `{origin_id, origin_ids}` |
+| `hearth.pause` | Who was paused, `{paused: [person], not_paused: [the adults named]}` (every kid with no `people`; adults are never paused, and only adults is refused); Pause screens (the family pause) adds `{origin_id, origin_ids}`; a pause of a linked app for every kid adds `without_app: [person]`, the kids who don't have it (left out of `paused`) |
 
 The device API has no other adult action that gives time; asks are answered by an adult (`hearth.answer_request`, the
 phones' notification buttons), and the bonus they give records an origin with `source: ask`.

@@ -1306,7 +1306,9 @@ of its own keys is the app's.
   `hearth.set_app_limit` (minutes of every key together) and `hearth.clear_app_limit` (each key). A slug becomes the
   keys a kid has: its Android packages, and the ids of the kid's Family Safety apps that are it (their Applications
   lists name an Xbox app by an id of this household's, so an Xbox app joins a link through "Same app?"). A slug with
-  none for them is refused ("link one: Same app?").
+  none for them is refused ("link one: Same app?"). `hearth.pause` of a slug for every kid (no `people`) pauses the
+  kids who have it and names the others in `without_app`; a kid named who doesn't have it is refused before anyone
+  is paused.
 - **Blocks reach Hearth's own TVs and phones.** An adult's block (`hearth.block_app`) of an Android app is sent in the
   person's state document as a group with no time left (`{id: "block:<package>", name: "<name> (blocked)",
   minutes_left: 0, apps, paused: {until: null, reason: "Blocked", name}}`), so a Hearth TV (Google TV ignores Family

@@ -376,9 +376,21 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             if call.data.get("ends_on"):
                 raise ServiceValidationError("A pause of one app or group ends at a time, not at a place")
             if app is not None and household.app_links.is_slug(app):
-                # A linked app: a pause of each of its keys the kid has (app_limits.py)
+                # A linked app: a pause of each of its keys the kid has (app_limits.py). Worked out for everyone before
+                # anyone is paused: with every kid (none named) a kid who doesn't have the app is left out; named, they
+                # are refused
+                keys = {person: app_limits.expand_app(household, app, [person]) for person in people}
+                without = [person for person in people if not keys[person]]
+                if without and (named or len(without) == len(people)):
+                    raise ServiceValidationError(
+                        f"Hearth knows no Android, Xbox or Windows app of {household.app_links.name_of(app) or app} "
+                        f"for {', '.join(household.person_name(p) for p in without)} yet (link one: Same app?)"
+                    )
+                if without:
+                    people = [person for person in people if keys[person]]
+                    who = {**who, "paused": people, "without_app": without}
                 for person in people:
-                    for key in app_limits.expand_apps(household, [app], [person]):
+                    for key in keys[person]:
                         set_app_pause(hass, [person], until, call.data.get("reason"), key, None)
             else:
                 set_app_pause(hass, people, until, call.data.get("reason"), app, group)
