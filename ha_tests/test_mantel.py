@@ -134,8 +134,12 @@ async def test_a_future_already_done_or_cancelled_is_skipped(
     slow = hass.loop.create_future()
     async_dispatcher_send(hass, mantel.SIGNAL_CHECK_PARENT_PIN, KEY, WRONG, slow)
     slow.cancel()
-    await hass.async_block_till_done()
+    assert pin_lockout(hass, KEY).checking == 1
+    # The check is a background task with the hash in the executor, which async_block_till_done doesn't wait for
+    # by itself: waited for by name, or the test moves on (and may end) before the check reaches the cancelled future
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert slow.cancelled()
+    assert pin_lockout(hass, KEY).checking == 0
     assert pin_lockout(hass, KEY).failures == 1
     # One already answered
     done = hass.loop.create_future()
