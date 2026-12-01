@@ -387,6 +387,42 @@ async def test_a_family_link_bonus_that_failed_and_never_showed_is_taken_out(
     assert all(not r["devices"] for r in sync._given.values())
 
 
+async def test_a_parent_s_bonus_while_a_failed_one_is_watched_is_hearth_s_only_when_it_shows_the_minutes_asked(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """Family Link shows a number, not who gave it. While a bonus whose call failed is watched (10 minutes), one
+    showing the minutes Hearth asked for is taken as Hearth's own going through after all: a parent giving the very
+    same minutes in the Family Link app just then is the one case it can't tell apart (it then ends with Hearth's
+    extra time, which that parent meant it for). Any other bonus isn't Hearth's, and once the watch is over none of
+    it is."""
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0, second=0, microsecond=0))
+
+    async def fail(call: ServiceCall):
+        raise HomeAssistantError("Family Link did not add the time bonus")
+
+    hass.services.async_register("familylink", "add_time_bonus", fail)
+    await _sam_with_family_link(hass, hass_client_no_auth)
+    _phone(hass)
+    _remaining(hass, 10)
+    await _allow_all(hass, dt_util.now().replace(hour=13, minute=0).isoformat())
+    sync = _household(hass).sync
+    assert sync.own_bonus() == {"dev1": 50} and len(sync.fl_pending) == 1
+
+    # A parent gives 20 minutes in the Family Link app: not the 50 asked, so nothing is confirmed
+    _phone(hass, bonus=20)
+    freezer.tick(timedelta(minutes=5))
+    await sync.async_pending_tick()
+    assert len(sync.fl_pending) == 1
+    # The watch over: Hearth's 50 was never given, and the 20 on the phone are all the parent's
+    freezer.tick(timedelta(minutes=6))
+    await sync.async_pending_tick()
+    assert sync.own_bonus() == {} and sync.fl_pending == []
+    # Later bonuses are never taken as the failed call's
+    _phone(hass, bonus=50)
+    await sync.async_pending_tick()
+    assert sync.own_bonus() == {}
+
+
 async def test_a_family_link_bonus_refused_before_it_went_out_is_not_hearth_s(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:
