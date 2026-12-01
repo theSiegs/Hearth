@@ -2,8 +2,12 @@
 
 Mantel (domain `mantel`) is the household integration that serves Glint Panels: wall tablets, their config, voice and
 shared house items. Hearth keeps the Parent PINs, roles and kids' time. Mantel reaches them only as below: no
-`hass.data`, no imports of Hearth's code. Mantel's own contracts (panel config, hello, voice) live in the Mantel
-repository's `docs/contracts/`.
+`hass.data`, no imports of Hearth's code.
+
+Mantel's own contracts are in the Mantel repository's `docs/contracts/`: `hello.md`, `panel-voice.md`,
+`household-item.md`, `phone-events.md`, `people-names.md`, `home-facts.md` and `panel-config.md`. Its `person-roles.md`
+says how Mantel reads Hearth's role labels. The labels contract itself stays Hearth's:
+[person-roles.md](person-roles.md).
 
 ## Roles
 

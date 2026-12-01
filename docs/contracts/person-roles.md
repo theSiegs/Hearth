@@ -26,10 +26,16 @@ below. They never keep a list of their own and never import Hearth's code.
 
 Code: `custom_components/hearth/roles_mirror.py`.
 
+## Readers
+
+- **Mantel** (`house/roles.py`). Its own `docs/contracts/person-roles.md` gives its fallback when no person is
+  labelled: its adults option, then the persons of Home Assistant's administrators.
+
 ## Rule for where a feature goes
 
 A new feature goes to the integration that will be the only writer of the fact it needs. Everyone else reads that fact
 from Home Assistant (person entities, labels, services, sensors), never by importing another integration's code.
 Hearth owns rules about a person or a device: screen time, schedules, bedtime, approvals, Parent PINs, who is an adult
 or a kid, and remote control of a phone or TV. Mantel owns what's spoken, heard or shown and what the whole house
-shares (voice, timers, wall panels and their config). See [mantel.md](mantel.md) for what Hearth gives Mantel.
+shares (voice, timers, wall panels and their config). See [mantel.md](mantel.md) for what Hearth gives Mantel. The full
+rule is in Mantel's README, "Where a new feature goes".
