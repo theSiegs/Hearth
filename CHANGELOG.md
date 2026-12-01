@@ -3,6 +3,12 @@
 > **Draft.** Hearth is in early development and this document is a draft: features, settings and
 > setup steps may change or be incomplete.
 
+## Unreleased
+
+### Home Assistant integration
+
+- **A TV's room in Playing.** A Hearth TV whose own device has no room now takes its media player's room (the one set for it under media players), so `sensor.hearth_<person>_playing` entries name it.
+
 ## 2026.11.62
 
 ### Home Assistant integration

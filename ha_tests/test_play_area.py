@@ -68,6 +68,14 @@ async def test_a_tv_s_entry_is_in_the_tv_s_room_and_the_sensor_says_whose(
     # No room set for the TV: none
     assert _entries(hass)[0]["area_id"] is None and _entries(hass)[0]["active"] is True
 
+    # Its media player's room, when the TV's own device has none
+    player = er.async_get(hass).async_get_or_create("media_player", "androidtv_remote", "tv1", suggested_object_id="den_tv")
+    await _options(hass, media_players={TV_ID: player.entity_id})
+    er.async_get(hass).async_update_entity(player.entity_id, area_id=_area(hass, "Den"))
+    await _recompute(hass)
+    assert _entries(hass)[0]["area_id"] == _area(hass, "Den")
+
+    # The TV's own device's room wins
     dr.async_get(hass).async_update_device(_tv_device(hass).id, area_id=_area(hass))
     await _recompute(hass)
     assert _entries(hass)[0]["area_id"] == _area(hass)

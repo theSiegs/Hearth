@@ -2,7 +2,8 @@
 
 Hearth only names a room it knows from Home Assistant's own area registry; anything unsure is None, never a guess:
 
-- A Hearth TV's app: the TV's own Home Assistant device's area.
+- A Hearth TV's app: the TV's own Home Assistant device's area, else its media player's (the one set for it in the
+  options' media_players).
 - A live source (Xbox now playing): the console's area, only while the console itself is on. The console is the one
   set for the source in the options (`play_areas`: `{"source": <source id>, "console": <media_player>}`), else found:
   the Xbox integration's media player that is on, shows the same title and has an area (one room only). Set or found,
@@ -29,7 +30,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 import voluptuous as vol
 
-from .const import DOMAIN
+from .const import CONF_MEDIA_PLAYERS, DOMAIN
 from .sources import normalize
 
 if TYPE_CHECKING:
@@ -105,7 +106,8 @@ def entity_area(hass: HomeAssistant, entity_id: str | None) -> str | None:
 
 
 def hearth_device_area(hass: HomeAssistant, hub: HearthHub, device_id: str) -> str | None:
-    """A Hearth device's area (its Home Assistant device's), as hearth_tv_profile_changed names it."""
+    """A Hearth device's area: its Home Assistant device's, else (a TV) its media player's (options' media_players,
+    the same TV seen by another integration), as hearth_tv_profile_changed names it."""
     devices = dr.async_get(hass)
     # async_get_device with identifiers stops working in Home Assistant 2027.8
     by_identifier = getattr(devices, "async_get_device_by_identifier", None)
@@ -114,7 +116,9 @@ def hearth_device_area(hass: HomeAssistant, hub: HearthHub, device_id: str) -> s
         if by_identifier is not None
         else devices.async_get_device(identifiers={(DOMAIN, device_id)})
     )
-    return entry.area_id if entry is not None else None
+    if entry is not None and entry.area_id:
+        return entry.area_id
+    return entity_area(hass, (hub.entry.options.get(CONF_MEDIA_PLAYERS) or {}).get(device_id))
 
 
 def _same(a: str | None, b: str | None) -> bool:
