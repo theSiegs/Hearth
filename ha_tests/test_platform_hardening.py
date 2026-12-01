@@ -166,6 +166,78 @@ async def test_a_raise_to_the_day_s_budget_waits_while_hearth_holds_the_family_l
     assert [c.data for c in limit] == [{"child_id": "42", "daily_minutes": 180}]
 
 
+async def test_a_raise_isn_t_worked_out_from_the_hold_s_0_still_showing_after_hearth_let_go(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """Hearth let the devices go and put the weekday's 120 back, but Family Link still reads the hold's 0 past the
+    quiet minute: a raise worked out from that 0 would write today's budget of 90 as a today-only limit, below the
+    parent's 120. It waits until the limit put back is read."""
+    from test_schedule import YEAR, _at, _budget, _set_up, _tick
+
+    limit = async_mock_service(hass, "familylink", "set_daily_limit")
+    async_mock_service(hass, "switch", "turn_off")
+    day_off = date(2026, 11, 26)
+    household = await _set_up(
+        hass, hass_client_no_auth, freezer, _at(day_off, 0, 1), {**YEAR, "days_off": "2026-11-26"},
+        {"follow_family_link": True},
+    )
+    await _budget(hass, 90, "other_days")
+    enforcement = household.enforcement
+    enforcement._closed = True
+    held = enforcement.held["family_link|person.sam"] = Held(
+        {enforce.DEVICES}, "sensor.sam_family_link_daily_screen_time",
+        restore={"lock_minutes": 120, "lock_child": "42", "lock_weekday": 4, "lock_day": day_off.isoformat()},
+    )
+    hass.states.async_set("number.sam_family_link_thursday_limit", "0", {"child_id": "42", "weekly_minutes": 0})
+    await _tick(hass, household, freezer, _at(day_off, 7, 0))
+    assert limit == []
+
+    # Let go: the weekday's own limit goes back, and Family Link doesn't show it yet
+    assert await enforcement._unlock_devices(held) == enforce.RESTORED
+    del enforcement.held["family_link|person.sam"]
+    put_back = {"child_id": "42", "daily_minutes": 120, "day": 4}
+    assert [c.data for c in limit] == [put_back]
+    await _tick(hass, household, freezer, _at(day_off, 7, 2))
+    await _tick(hass, household, freezer, _at(day_off, 7, 3))
+    assert [c.data for c in limit] == [put_back]
+
+    # Read: the parent's 120 is over the day's 90, nothing to raise
+    hass.states.async_set("number.sam_family_link_thursday_limit", "120", {"child_id": "42", "weekly_minutes": 120})
+    await _tick(hass, household, freezer, _at(day_off, 7, 4))
+    assert [c.data for c in limit] == [put_back]
+    # ... and a bigger budget is raised to as ever
+    await _budget(hass, 180, "other_days")
+    await _tick(hass, household, freezer, _at(day_off, 7, 5))
+    assert [c.data for c in limit] == [put_back, {"child_id": "42", "daily_minutes": 180}]
+
+
+async def test_a_limit_of_0_that_stays_after_a_put_back_is_the_limit_s_own(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """The wait for the limit put back to be read ends by itself: a 0 still there 15 minutes on is taken as it reads."""
+    from test_schedule import YEAR, _at, _budget, _set_up, _tick
+
+    limit = async_mock_service(hass, "familylink", "set_daily_limit")
+    day_off = date(2026, 11, 26)
+    household = await _set_up(
+        hass, hass_client_no_auth, freezer, _at(day_off, 7, 0), {**YEAR, "days_off": "2026-11-26"},
+        {"follow_family_link": True},
+    )
+    await _budget(hass, 90, "other_days")
+    enforcement = household.enforcement
+    enforcement._closed = True
+    hass.states.async_set("number.sam_family_link_thursday_limit", "0", {"child_id": "42", "weekly_minutes": 0})
+    held = Held(
+        {enforce.DEVICES}, "sensor.sam_family_link_daily_screen_time",
+        restore={"lock_minutes": 120, "lock_child": "42", "lock_weekday": 4, "lock_day": day_off.isoformat()},
+    )
+    assert await enforcement._unlock_devices(held) == enforce.RESTORED
+    await _tick(hass, household, freezer, _at(day_off, 7, 10))
+    assert len(limit) == 1
+    await _tick(hass, household, freezer, _at(day_off, 7, 20))
+    assert [c.data for c in limit][1:] == [{"child_id": "42", "daily_minutes": 90}]
+
+
 # 6. Family Safety extra time that fails with a plain error
 
 

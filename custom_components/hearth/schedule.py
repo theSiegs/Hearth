@@ -756,6 +756,9 @@ class Scheduler:
             return True
         if self.household.enforcement.family_link_devices_held(person):
             return False
+        # Just let go, and the weekday's limit still reads the hold's 0: the raise would be worked out from it
+        if self.household.enforcement.family_link_limit_unread(child):
+            return False
         target = self._family_link_target(person, child, today)
         if target is None:
             return True

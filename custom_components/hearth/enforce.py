@@ -640,6 +640,9 @@ class Enforcement:
         # Kept over a reload or restart (the store): a change Hearth's own call caused mustn't read as a parent's
         # because Hearth started again in between
         self._quiet_until: dict[str, datetime] = {}
+        # A Family Link weekday limit Hearth put back (above 0) when it let a device hold go, by child: {weekday, at}.
+        # Until Family Link reads it, the limit still shows the hold's 0 (family_link_limit_unread); in memory only
+        self._lock_put_back: dict[str, dict[str, Any]] = {}
         # Swaps between the device lock and pausing every app, by Family Link enforcer key: {kind, at: [ISO times of
         # the swaps of the last hour], until: ISO time the breaker holds the device lock to} (kept in the store)
         self._swaps: dict[str, dict[str, Any]] = {}
@@ -748,6 +751,38 @@ class Enforcement:
         key = f"{FAMILY_LINK}|{person}"
         held = self.held.get(key)
         return (held is not None and DEVICES in _holding(held)) or self._quiet(key)
+
+    def family_link_limit_unread(self, child: str) -> bool:
+        """Hearth put today's weekday limit of the child back (a hold let go) and Family Link still reads the hold's 0
+        for it: not the weekday's own limit yet. schedule.py's raise to the day's budget waits, or it would be worked
+        out from that 0 and written as a today-only limit below the parent's. Only within OWN_PUT_BACK_WITHIN: a 0
+        that stays is the limit's own."""
+        mark = self._lock_put_back.get(str(child))
+        if mark is None:
+            return False
+        value = None
+        if mark["weekday"] == dt_util.now().isoweekday() and dt_util.utcnow() - mark["at"] <= OWN_PUT_BACK_WITHIN:
+            suffix = f"_{WEEKDAYS[mark['weekday'] - 1]}_limit"
+            state = next(
+                (
+                    s
+                    for s in self.hass.states.async_all("number")
+                    if s.entity_id.endswith(suffix) and str(s.attributes.get("child_id")) == str(child)
+                ),
+                None,
+            )
+            if state is None:
+                return False
+            value = _number(state.attributes.get("weekly_minutes"))
+            if value is None:
+                value = _number(state.state)
+            if value is None:
+                # Not read just now: nothing to go by yet
+                return False
+        if value == 0:
+            return True
+        self._lock_put_back.pop(str(child), None)
+        return False
 
     def _save(self) -> None:
         self._store.async_delay_save(self._data, 2)
@@ -2055,6 +2090,9 @@ class Enforcement:
                     blocking=True,
                 )
                 outcome = RESTORED
+                weekday = restore.get("lock_weekday")
+                if int(restore["lock_minutes"]) > 0 and isinstance(weekday, int) and 1 <= weekday <= 7:
+                    self._lock_put_back[str(restore["lock_child"])] = {"weekday": weekday, "at": dt_util.utcnow()}
                 # The daily limits Hearth switched on for the hold go off again (unless a parent already did)
                 if restore.get("lock_switched_on"):
                     switch = fl.daily_limit_switch(self.hass, str(restore["lock_child"]))
