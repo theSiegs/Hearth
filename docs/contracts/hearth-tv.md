@@ -124,6 +124,11 @@ What the TV sends: `screen`, `state`, `app`, `app_package`, `profile`, `profile_
 are taken. It does not send `utc_offset_minutes`,
 `commands_done` or `contract` at the top level.
 
+`seconds_today`, `app_seconds_today` and `usage_today[*].seconds/apps` are time an app was in front with the screen
+on. The TV leaves out its own home, Google TV's screens, the screensaver and, from HearthTV d2b143d2, an app whose
+media session has been paused or stopped for 2 minutes with no remote key, until it plays, a key is pressed or the app
+changes (TV: PausedPlayback.java). Home Assistant takes the counts as sent.
+
 The answer: `{ok, contract, state, day, clock_off?, local_rules_taken?, push?}` (api.py:368-383). The TV reads `state`
 and `local_rules_taken` only (TV: HaStatusReporter.java:625-649); `state` replaces its stored copy whole, no merging
 (HaAllowance.java:205-209). Counts, Hearth's day and `clock_off`: [device-api.md, Hearth's day](device-api.md#hearths-day-additive-within-contract-3).
