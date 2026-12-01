@@ -214,18 +214,22 @@ async def test_a_raise_isn_t_worked_out_from_the_hold_s_0_still_showing_after_he
 async def test_a_limit_of_0_that_stays_after_a_put_back_is_the_limit_s_own(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:
-    """The wait for the limit put back to be read ends by itself: a 0 still there 15 minutes on is taken as it reads."""
+    """The wait for the limit put back to be read is no failure at the morning check, and ends by itself: a 0 still
+    there 15 minutes on is taken as it reads."""
     from test_schedule import YEAR, _at, _budget, _set_up, _tick
 
     limit = async_mock_service(hass, "familylink", "set_daily_limit")
     day_off = date(2026, 11, 26)
     household = await _set_up(
-        hass, hass_client_no_auth, freezer, _at(day_off, 7, 0), {**YEAR, "days_off": "2026-11-26"},
+        hass, hass_client_no_auth, freezer, _at(day_off, 5, 50), {**YEAR, "days_off": "2026-11-26"},
         {"follow_family_link": True},
     )
     await _budget(hass, 90, "other_days")
+    told: list[str] = []
+    household.scheduler.tell = lambda title, message, _id, *_people: told.append(message)
     enforcement = household.enforcement
     enforcement._closed = True
+    freezer.move_to(_at(day_off, 7, 0))
     hass.states.async_set("number.sam_family_link_thursday_limit", "0", {"child_id": "42", "weekly_minutes": 0})
     held = Held(
         {enforce.DEVICES}, "sensor.sam_family_link_daily_screen_time",
@@ -233,7 +237,7 @@ async def test_a_limit_of_0_that_stays_after_a_put_back_is_the_limit_s_own(
     )
     assert await enforcement._unlock_devices(held) == enforce.RESTORED
     await _tick(hass, household, freezer, _at(day_off, 7, 10))
-    assert len(limit) == 1
+    assert len(limit) == 1 and told == []
     await _tick(hass, household, freezer, _at(day_off, 7, 20))
     assert [c.data for c in limit][1:] == [{"child_id": "42", "daily_minutes": 90}]
 

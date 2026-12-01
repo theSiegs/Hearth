@@ -1355,11 +1355,13 @@ class Scheduler:
         if config.follow_family_link and not self.household.backstop.enabled():
             for person in people:
                 child = self.child(person)
-                # Waiting for Hearth's own hold of the devices to be let go is no failure
+                # Waiting for Hearth's own hold of the devices to be let go (or for the limit it put back to be
+                # read) is no failure
                 if (
                     child is not None
                     and self._family_link_target(person, child, today) is not None
                     and not self.household.enforcement.family_link_devices_held(person)
+                    and not self.household.enforcement.family_link_limit_unread(child)
                 ):
                     name = self.household.person_name(person)
                     problems.append(f"{name}'s limit couldn't be raised to today's budget")
