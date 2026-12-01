@@ -15,6 +15,11 @@ Careful by design, since a wrong call ends someone's game:
   memory only, counted from Hearth's own looks).
 - A call that failed, or a console still on after it, is tried again only after another whole wait.
 
+A TV off also stops the timing of a game on that console (household.py), which must never become free time: a
+console still on with its TV off after UNTIMED_FOR (both tries, and a minute for the looks) is timed again
+(`tv_off_too_long`), until it is really off or its TV has been on at every look for UNTIMED_FOR. Those clocks only
+move on what is known: an unknown signal or console starts none and ends none, and a reload keeps them.
+
 Each time, the adults can see why: a logbook entry on the console, the action log's call (why: tv_off) and the
 `hearth_xbox_turned_off` event. No phone notification: it happens most evenings.
 """
@@ -38,6 +43,13 @@ _LOGGER = logging.getLogger(__name__)
 
 # A console on with its TV off this long is turned off
 OFF_AFTER = timedelta(minutes=5)
+# How long a game on a console whose TV is off goes untimed at most (household.py): the wait, one more try after a
+# whole wait again, and a minute for the looks in between (each minute). A console still on after both tries wasn't
+# turned off (it can't be, or the call keeps failing), and may be played with no TV: remote play, a headset
+UNTIMED_FOR = 2 * OFF_AFTER + timedelta(minutes=1)
+# A console's really off in one of these (unavailable or unknown says nothing)
+REALLY_OFF = ("off", "standby")
+_CLOCKS = f"{DOMAIN}_xbox_tv_off"
 EVENT_XBOX_TURNED_OFF = "hearth_xbox_turned_off"
 WHY = "tv_off"
 # MediaPlayerEntityFeature.TURN_OFF: a console that can't be turned off is left alone
@@ -52,9 +64,48 @@ class XboxOff:
         self.household = household
         # console -> the first of the looks in a row that found it on with its TV off
         self.since: dict[str, datetime] = {}
+        # console -> {"off": since when it's been on with its TV off, "on": the first of the looks in a row that found
+        # its TV on since}, for tv_off_too_long. Kept outside the entry, as enforce.py's start is: a reload (any
+        # setting saved) mustn't start the untimed minutes anew. A restart of Home Assistant does
+        self.clocks: dict[str, dict[str, datetime]] = hass.data.setdefault(_CLOCKS, {}).setdefault(
+            household.hub.entry.entry_id, {}
+        )
+
+    def _note(self, now: datetime) -> None:
+        """Takes a look at each console's TV for tv_off_too_long."""
+        options = self.household.options
+        consoles = xbox_tvs(options)
+        for console in list(self.clocks):
+            if console not in consoles:
+                del self.clocks[console]
+        for console in consoles:
+            state = self.hass.states.get(console)
+            clock = self.clocks.setdefault(console, {})
+            tv = tv_on(self.hass, options, console)
+            if state is not None and state.state in REALLY_OFF:
+                clock.clear()
+            elif tv is True:
+                # On again for a moment buys nothing: only on at every look for as long as the untimed minutes last
+                if "off" in clock and now - clock.setdefault("on", now) >= UNTIMED_FOR:
+                    clock.clear()
+            else:
+                clock.pop("on", None)
+                # Its TV's signal or the console itself unknown or unavailable starts nothing, and ends nothing
+                if tv is False and state is not None and state.state not in OFF_STATES:
+                    clock.setdefault("off", now)
+
+    def tv_off_too_long(self, console: str | None, now: datetime) -> bool:
+        """Whether a console has been on with its TV off for longer than UNTIMED_FOR: it's timed again (household.py)
+        until it is really off (off or standby), or its TV has been on at every look for UNTIMED_FOR."""
+        if not console:
+            return False
+        self._note(now)
+        since = self.clocks.get(console, {}).get("off")
+        return since is not None and now - since >= UNTIMED_FOR
 
     def due(self, now: datetime) -> list[str]:
         """Takes a look; answers the consoles to turn off now."""
+        self._note(now)
         options = self.household.options
         consoles = xbox_tvs(options)
         for console in list(self.since):

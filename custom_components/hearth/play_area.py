@@ -23,8 +23,9 @@ set's own media player (off or standby is off), or a power sensor of the set's p
 Never a streaming device on one of the set's inputs (a Google TV puck: a Hearth TV, its media player, an Android TV
 Remote, Android Debug Bridge or Cast entity; an Apple TV, a Kodi box, a Roku that isn't a Roku TV): it reads off or
 asleep while the set shows the Xbox's input, so it says nothing (`tv_on` is None) and is refused when set. With
-the signal, a game on a console whose TV is off isn't timed (household.py) and the console is turned off after 5
-minutes (xbox_off.py). No signal, or one unknown: None, and nothing changes.
+the signal, a game on a console whose TV is off isn't timed (household.py; while the console itself names the game,
+and for xbox_off.py's UNTIMED_FOR at most) and the console is turned off after 5 minutes (xbox_off.py). No signal, or
+one unknown: None, and nothing changes.
 
 `active`: True while Hearth sees the play going on, False while it sees it stopped (paused), None when it can't tell.
 """
@@ -253,13 +254,25 @@ def tv_on(hass: HomeAssistant, options: dict[str, Any], console: str | None) -> 
     return state.state not in ("off", "standby")
 
 
-def console_idle(hass: HomeAssistant, options: dict[str, Any], console: str | None) -> bool:
+def console_idle(hass: HomeAssistant, options: dict[str, Any], console: str | None, title: str | None = None) -> bool:
     """Whether what a console shows isn't being played now, for certain: its media player says paused, or its TV set
-    is off (tv_on). Anything unsure is False: it counts as before."""
+    is off (tv_on). Anything unsure is False: it counts as before. With [title] (a live source's game), the TV only
+    says so while the console itself names that title: a set console on that names nothing (its dashboard) may not be
+    where the game is played (a PC, the cloud), and its TV says nothing about that."""
     state = hass.states.get(console) if console else None
     if state is None:
         return False
-    return state.state == "paused" or tv_on(hass, options, console) is False
+    if state.state == "paused":
+        return True
+    if title is not None and _console_shows(state, title) is not True:
+        return False
+    return tv_on(hass, options, console) is False
+
+
+def console_paused(hass: HomeAssistant, console: str | None) -> bool:
+    """A console's media player says paused: its own word."""
+    state = hass.states.get(console) if console else None
+    return state is not None and state.state == "paused"
 
 
 def console_active(hass: HomeAssistant, options: dict[str, Any], source_id: str) -> bool | None:

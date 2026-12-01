@@ -12,6 +12,7 @@ from pytest_homeassistant_custom_component.common import async_capture_events, a
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth import enforce
+from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.enforce import Held
 from test_enforce import _add_enforcer, _bonus, _budget, settled  # noqa: F401 - the fixture
 from test_fs_upstream import (
@@ -240,6 +241,63 @@ async def test_a_limit_of_0_that_stays_after_a_put_back_is_the_limit_s_own(
     assert len(limit) == 1 and told == []
     await _tick(hass, household, freezer, _at(day_off, 7, 20))
     assert [c.data for c in limit][1:] == [{"child_id": "42", "daily_minutes": 90}]
+
+
+async def test_the_wait_for_the_limit_put_back_outlasts_a_reload(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """Any setting saved reloads Hearth. One right after a hold was let go, with Family Link still reading the hold's
+    0, mustn't bring the raise worked out from that 0 back (today's 90 as a today-only limit under the parent's
+    120): what Hearth put back is kept in the store, for the same 15 minutes at most."""
+    from test_schedule import YEAR, _at, _budget, _set_up, _tick
+
+    limit = async_mock_service(hass, "familylink", "set_daily_limit")
+    async_mock_service(hass, "switch", "turn_off")
+    day_off = date(2026, 11, 26)
+    household = await _set_up(
+        hass, hass_client_no_auth, freezer, _at(day_off, 5, 50), {**YEAR, "days_off": "2026-11-26"},
+        {"follow_family_link": True},
+    )
+    await _budget(hass, 90, "other_days")
+    enforcement = household.enforcement
+    enforcement._closed = True
+    freezer.move_to(_at(day_off, 7, 0))
+    hass.states.async_set("number.sam_family_link_thursday_limit", "0", {"child_id": "42", "weekly_minutes": 0})
+    held = Held(
+        {enforce.DEVICES}, "sensor.sam_family_link_daily_screen_time",
+        restore={"lock_minutes": 120, "lock_child": "42", "lock_weekday": 4, "lock_day": day_off.isoformat()},
+    )
+    assert await enforcement._unlock_devices(held) == enforce.RESTORED
+    put_back = {"child_id": "42", "daily_minutes": 120, "day": 4}
+    assert [c.data for c in limit] == [put_back]
+
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    household = entry.runtime_data.household
+    assert household.enforcement is not enforcement
+    assert household.enforcement.family_link_limit_unread("42") is True
+    await _tick(hass, household, freezer, _at(day_off, 7, 5))
+    assert [c.data for c in limit] == [put_back]
+
+    # Still the 15 minutes from when it was put back, not from the reload: a 0 that stays is the limit's own
+    await _tick(hass, household, freezer, _at(day_off, 7, 14))
+    assert [c.data for c in limit] == [put_back]
+    freezer.move_to(_at(day_off, 7, 16))
+    assert household.enforcement.family_link_limit_unread("42") is False
+
+    # What the store says is never trusted for longer: a time ahead of the clock counts from now, an old one is gone
+    base = dt_util.utcnow()
+    for at, expected in ((timedelta(hours=3), True), (-timedelta(minutes=16), False)):
+        again = enforce.Enforcement(hass, "stored")
+        await again._store.async_save(
+            {"lock_put_back": {"42": {"weekday": 4, "at": (dt_util.utcnow() + at).isoformat()}, "43": "bad"}}
+        )
+        await again.async_load()
+        assert again.family_link_limit_unread("42") is expected
+        freezer.move_to(base + timedelta(minutes=16))
+        assert again.family_link_limit_unread("42") is False
+        freezer.move_to(base)
 
 
 # 6. Family Safety extra time that fails with a plain error

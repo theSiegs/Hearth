@@ -314,7 +314,7 @@ screensaver or a console left on. What each place does, and what it can't:
 |---|---|---|---|
 | Hearth TV | an app in front while the screen is on (the TV's own count) | the screen off or asleep, the screensaver, Hearth's own home, Google TV's own screens | a video paused inside an app, and an app's own menus, until the screensaver starts |
 | Phones and tablets (Hearth's app, Family Link) | apps in front while the screen is on | the screen off, the home screen, System screens | |
-| Xbox, timed by Hearth (a live source: now playing) | a game or app named as now playing | the dashboard ("Home"), nothing playing; a console whose media player says `paused`; a console whose TV set is off (below) | a game's own pause or menu |
+| Xbox, timed by Hearth (a live source: now playing) | a game or app named as now playing | the dashboard ("Home"), nothing playing; a console whose media player says `paused`; a console whose TV set is off, for 11 minutes at most (below) | a game's own pause or menu |
 | Xbox, Microsoft's own total (Family Safety) | whatever Microsoft counts | | a console left on with a game running counts for Microsoft until it's off: see TV off means Xbox off |
 | Nintendo Switch | Nintendo's own play time | the Switch asleep (its Auto-Sleep ends a count by itself), the HOME menu with no software | software left open and awake |
 
@@ -336,7 +336,16 @@ number says nothing either. With a signal:
 
 - **Not timed while the TV is off.** A live source's game on that console isn't timed while its TV is known off (its
   Playing entry says `active: false`). A console is the one set for the source (`{source, console}`), else the one
-  Xbox media player on with the same title.
+  Xbox media player on with the same title. Its TV only says so while the console's own media player names that
+  title: a set console that is on and names nothing (its dashboard) may not be where the game is played (a PC, the
+  cloud), so the game is timed as before.
+- **For 11 minutes at most.** A TV off never means free time for good. The console should be off after 5 minutes
+  (next), or after one more try 5 minutes later. One still on 11 minutes after its TV went off (two tries and a
+  minute for the looks) wasn't turned off, because it can't be or the call keeps failing, and can be played with no
+  TV (remote play, a headset): its game is timed again, with the TV still off (`active` is then `null`). It stays
+  timed until the console is really off (`off` or `standby`), or its TV has been on at every look for 11 minutes;
+  the TV on for a moment, or its signal unknown for a while, starts no new 11 minutes, and neither does a reload of
+  Hearth (a restart of Home Assistant does).
 - **TV off means Xbox off.** A console that has been on with its TV off at every look for 5 minutes (looked at each
   minute) is turned off with `media_player.turn_off`, which ends Microsoft's count. A look that finds the TV on, the
   signal unknown or the console off or unavailable starts the 5 minutes again, and so does a restart of Home

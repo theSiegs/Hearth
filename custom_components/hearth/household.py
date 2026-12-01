@@ -58,6 +58,7 @@ from .play_area import (
     console_active,
     console_area,
     console_idle,
+    console_paused,
     console_of,
     dock_area,
     hearth_device_area,
@@ -1315,7 +1316,12 @@ class Household:
                         # Only real play is timed: not while its console says paused, or the TV set it's on is off
                         # (a console left on). Only when that is known: no console found, no TV signal set or one
                         # that can't be read, and it's timed as before
-                        timed = not console_idle(self.hass, options, console_of(self.hass, options, source.id, item))
+                        console = console_of(self.hass, options, source.id, item)
+                        timed = not console_idle(self.hass, options, console, item)
+                        # A TV off never means untimed for good: a console still on after Hearth's two tries to turn
+                        # it off (it can't be, the call fails) is timed again (xbox_off.py, UNTIMED_FOR)
+                        if not timed and not console_paused(self.hass, console):
+                            timed = self.xbox_off.tv_off_too_long(console, now)
                         if not timed:
                             entry.active = False
                     observe(entry, source.person, device, item, source.reading_source if timed else None, item)

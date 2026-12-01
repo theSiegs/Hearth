@@ -17,7 +17,7 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 from custom_components.hearth import enforce
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.play_area import PLAY_AREAS_SCHEMA, console_idle, is_puck, play_areas, tv_on
-from custom_components.hearth.xbox_off import EVENT_XBOX_TURNED_OFF, OFF_AFTER
+from custom_components.hearth.xbox_off import EVENT_XBOX_TURNED_OFF, OFF_AFTER, UNTIMED_FOR
 from test_init import TV_ID
 from test_now_playing import _hub, _options
 from test_people import _household_with_sam
@@ -232,7 +232,7 @@ async def test_a_game_isn_t_timed_while_its_tv_is_off_or_its_console_says_paused
 
     # The TV set switched off, the console left on with the game running: not played, not timed
     hass.states.async_set(TV_PLUG, "0.6", {"unit_of_measurement": "W"})
-    await _minutes_pass(hass, freezer, 20)
+    await _minutes_pass(hass, freezer, 8)
     assert _games(hass) == before + 10
     assert _playing(hass)["active"] is False
 
@@ -276,6 +276,144 @@ async def test_a_game_is_timed_as_before_with_no_tv_signal_or_a_puck_s(
     hass.states.async_set(TV_SET, "off")
     await _minutes_pass(hass, freezer, 5)
     assert _games(hass) == before + 15
+
+
+@pytest.mark.parametrize("turn_off", ["cannot", "fails"])
+async def test_a_console_that_stays_on_with_its_tv_off_is_timed_again_after_the_two_tries(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer, turn_off: str
+) -> None:
+    """A console Hearth can't turn off, or whose turn off keeps failing, is still on with a game running (remote
+    play, a headset): not timed for UNTIMED_FOR at most, never for the rest of the day."""
+    assert UNTIMED_FOR == timedelta(minutes=11)
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0))
+    await _household_with_sam(hass, hass_client_no_auth)
+    tries = []
+
+    async def refuse(call) -> None:
+        tries.append(call)
+        raise RuntimeError("the console didn't answer")
+
+    hass.services.async_register("media_player", "turn_off", refuse)
+    features = CAN_TURN_OFF if turn_off == "fails" else {"supported_features": 1}
+    hass.states.async_set(XBOX, "on", {"media_title": "Minecraft", **features})
+    hass.states.async_set(TV_PLUG, "85", {"unit_of_measurement": "W"})
+    await _xbox_source(hass, _signal())
+    before = _games(hass)
+    hass.states.async_set(XBOX_SENSOR, "Minecraft")
+    await hass.async_block_till_done()
+    await _minutes_pass(hass, freezer, 10)
+    assert _games(hass) == before + 10
+
+    # The TV off and the console still on an hour later: the first 11 minutes aren't timed, the rest is
+    hass.states.async_set(TV_PLUG, "0.6", {"unit_of_measurement": "W"})
+    await _minutes_pass(hass, freezer, 10)
+    assert _games(hass) == before + 10 and _playing(hass)["active"] is False
+    await _minutes_pass(hass, freezer, 50)
+    assert before + 10 + 47 <= _games(hass) <= before + 10 + 50
+    # Timed, and nobody can say it's played: not "paused" any more
+    assert _playing(hass)["active"] is None
+    assert len(tries) >= 2 if turn_off == "fails" else tries == []
+
+    # The TV on for a moment and off again buys no new 11 minutes
+    counted = _games(hass)
+    for _ in range(3):
+        hass.states.async_set(TV_PLUG, "85", {"unit_of_measurement": "W"})
+        await _minutes_pass(hass, freezer, 2)
+        hass.states.async_set(TV_PLUG, "0.6", {"unit_of_measurement": "W"})
+        await _minutes_pass(hass, freezer, 8)
+    assert _games(hass) >= counted + 27
+
+    # The TV's signal gone and back off: none either
+    counted = _games(hass)
+    hass.states.async_set(TV_PLUG, "unavailable")
+    await _minutes_pass(hass, freezer, 3)
+    hass.states.async_set(TV_PLUG, "0.6", {"unit_of_measurement": "W"})
+    await _minutes_pass(hass, freezer, 8)
+    assert _games(hass) >= counted + 10
+
+    # Really off, and switched on again later with its TV still off: a console left on is again not timed, at first
+    hass.states.async_set(XBOX, "off", features)
+    hass.states.async_set(XBOX_SENSOR, "")
+    await _minutes_pass(hass, freezer, 3)
+    counted = _games(hass)
+    hass.states.async_set(XBOX, "on", {"media_title": "Minecraft", **features})
+    hass.states.async_set(XBOX_SENSOR, "Minecraft")
+    await hass.async_block_till_done()
+    await _minutes_pass(hass, freezer, 8)
+    assert _games(hass) == counted
+    await _minutes_pass(hass, freezer, 10)
+    assert _games(hass) >= counted + 5
+
+
+async def test_the_tv_on_for_a_good_while_starts_the_untimed_minutes_anew(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0))
+    await _household_with_sam(hass, hass_client_no_auth)
+    hass.states.async_set(XBOX, "on", {"media_title": "Minecraft"})
+    hass.states.async_set(TV_PLUG, "0.6", {"unit_of_measurement": "W"})
+    await _xbox_source(hass, _signal())
+    hass.states.async_set(XBOX_SENSOR, "Minecraft")
+    await hass.async_block_till_done()
+    await _minutes_pass(hass, freezer, 30)
+    # Played on the TV again for as long as the untimed minutes last, then left on once more
+    hass.states.async_set(TV_PLUG, "85", {"unit_of_measurement": "W"})
+    await _minutes_pass(hass, freezer, 12)
+    hass.states.async_set(TV_PLUG, "0.6", {"unit_of_measurement": "W"})
+    await _minutes_pass(hass, freezer, 1)
+    counted = _games(hass)
+    await _minutes_pass(hass, freezer, 8)
+    assert _games(hass) == counted and _playing(hass)["active"] is False
+
+
+async def test_a_reload_gives_no_new_untimed_minutes(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """Any setting saved reloads Hearth: the console's TV has been off just as long."""
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0))
+    await _household_with_sam(hass, hass_client_no_auth)
+    hass.states.async_set(XBOX, "on", {"media_title": "Minecraft"})
+    hass.states.async_set(TV_PLUG, "0.6", {"unit_of_measurement": "W"})
+    await _xbox_source(hass, _signal())
+    hass.states.async_set(XBOX_SENSOR, "Minecraft")
+    await hass.async_block_till_done()
+    await _minutes_pass(hass, freezer, 15)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    await _minutes_pass(hass, freezer, 2)
+    counted = _games(hass)
+    await _minutes_pass(hass, freezer, 8)
+    assert _games(hass) >= counted + 7
+
+
+async def test_a_set_console_that_names_no_title_isn_t_taken_as_where_the_game_is_played(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """The source's set console is on at its dashboard (no title) with its TV off, and the same game is played on a
+    PC or the cloud: nothing says it's this console's game, so its TV says nothing about it."""
+    options = {"play_areas": [_signal()]}
+    hass.states.async_set(TV_PLUG, "0.6", {"unit_of_measurement": "W"})
+    hass.states.async_set(XBOX, "on")
+    assert console_idle(hass, options, XBOX, "Minecraft") is False
+    hass.states.async_set(XBOX, "on", {"media_title": "Forza"})
+    assert console_idle(hass, options, XBOX, "Minecraft") is False
+    hass.states.async_set(XBOX, "on", {"media_title": "Minecraft"})
+    assert console_idle(hass, options, XBOX, "Minecraft") is True
+    # Its own word needs no title
+    hass.states.async_set(XBOX, "paused")
+    assert console_idle(hass, options, XBOX, "Minecraft") is True
+
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0))
+    await _household_with_sam(hass, hass_client_no_auth)
+    hass.states.async_set(XBOX, "on")
+    await _xbox_source(hass, _signal())
+    before = _games(hass)
+    hass.states.async_set(XBOX_SENSOR, "Minecraft")
+    await hass.async_block_till_done()
+    await _minutes_pass(hass, freezer, 10)
+    assert _games(hass) == before + 10
+    assert _playing(hass)["active"] is None
 
 
 # TV off means Xbox off

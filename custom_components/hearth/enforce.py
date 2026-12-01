@@ -641,7 +641,8 @@ class Enforcement:
         # because Hearth started again in between
         self._quiet_until: dict[str, datetime] = {}
         # A Family Link weekday limit Hearth put back (above 0) when it let a device hold go, by child: {weekday, at}.
-        # Until Family Link reads it, the limit still shows the hold's 0 (family_link_limit_unread); in memory only
+        # Until Family Link reads it, the limit still shows the hold's 0 (family_link_limit_unread). Kept in the store:
+        # a reload right after (any setting saved) mustn't bring the raise worked out from that 0 back
         self._lock_put_back: dict[str, dict[str, Any]] = {}
         # Swaps between the device lock and pausing every app, by Family Link enforcer key: {kind, at: [ISO times of
         # the swaps of the last hour], until: ISO time the breaker holds the device lock to} (kept in the store)
@@ -700,6 +701,12 @@ class Enforcement:
             # Never longer than Hearth itself sets it (a clock set back mustn't keep parents' changes unseen)
             if (when := _utc(until)) is not None and now < when <= now + QUIET_AFTER_CALL:
                 self._quiet_until[key] = when
+        for child, mark in (stored.get("lock_put_back") or {}).items():
+            weekday = mark.get("weekday") if isinstance(mark, dict) else None
+            when = _utc(mark.get("at")) if isinstance(mark, dict) else None
+            # Never longer than OWN_PUT_BACK_WITHIN from now (a time ahead of the clock counts from now)
+            if type(weekday) is int and 1 <= weekday <= 7 and when is not None and now - when <= OWN_PUT_BACK_WITHIN:
+                self._lock_put_back[str(child)] = {"weekday": weekday, "at": min(when, now)}
         self._swaps = {
             key: {"kind": record.get("kind"), "at": list(record.get("at") or []), "until": record.get("until")}
             for key, record in (stored.get("swaps") or {}).items()
@@ -803,6 +810,12 @@ class Enforcement:
             # Until when a change is Hearth's own call showing, by enforcer
             "quiet": {key: until.isoformat() for key, until in self._quiet_until.items() if until > dt_util.utcnow()},
             "swaps": self._swaps,
+            # A Family Link weekday limit Hearth just put back, until it's read (family_link_limit_unread)
+            "lock_put_back": {
+                child: {"weekday": mark["weekday"], "at": mark["at"].isoformat()}
+                for child, mark in self._lock_put_back.items()
+                if dt_util.utcnow() - mark["at"] <= OWN_PUT_BACK_WITHIN
+            },
             # A shared Switch's caught hold, turn or arming, and each player's minutes Hearth has seen today
             "switch": {key: w.to_dict() for key, w in self.switch.items() if w.caught_at or w.turn or w.since},
             "minutes": {key: t.to_dict() for key, t in self.minutes.items() if t.value is not None},
@@ -2093,6 +2106,7 @@ class Enforcement:
                 weekday = restore.get("lock_weekday")
                 if int(restore["lock_minutes"]) > 0 and isinstance(weekday, int) and 1 <= weekday <= 7:
                     self._lock_put_back[str(restore["lock_child"])] = {"weekday": weekday, "at": dt_util.utcnow()}
+                    self._save()
                 # The daily limits Hearth switched on for the hold go off again (unless a parent already did)
                 if restore.get("lock_switched_on"):
                     switch = fl.daily_limit_switch(self.hass, str(restore["lock_child"]))
