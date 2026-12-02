@@ -161,16 +161,57 @@ async def test_a_limit_reached_today_stays_held_while_the_sources_settle(
     limits = _household(hass).app_limits
     assert limits.held[SAM] == {WHATSAPP}
     now = dt_util.now()
-    # Right after a start the count looks low: still held while settling, not after
+    # Right after a start the count looks low: still held while settling, and after (reached stays reached)
     limits.update({}, now, settling=True)
     assert limits.held[SAM] == {WHATSAPP}
     limits.update({}, now, settling=False)
-    assert limits.held.get(SAM, set()) == set()
+    assert limits.held[SAM] == {WHATSAPP}
     # A new day starts every count again, settling or not
-    limits.update({}, now, settling=False)
     limits.reached[SAM] = {WHATSAPP}
     limits.update({}, now + timedelta(days=1), settling=True)
     assert limits.held.get(SAM, set()) == set() and limits.reached.get(SAM, set()) == set()
+
+
+async def test_a_limit_reached_stays_reached_when_a_later_reading_shows_fewer_minutes(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer, monkeypatch
+) -> None:
+    calls = await _sam(hass, hass_client_no_auth, freezer)
+    await _limit(hass, 60)
+    assert _paused(calls) == [[WHATSAPP]]
+    limits = _household(hass).app_limits
+    # A later reading counts fewer minutes, then leaves the app out: still held, nothing resumed
+    monkeypatch.setattr(limits, "minutes_used", lambda day, app: 40.0)
+    await _recompute(hass)
+    monkeypatch.setattr(limits, "minutes_used", lambda day, app: 0.0)
+    await _recompute(hass)
+    assert calls["resume_app"] == []
+    monkeypatch.setattr(limits, "minutes_used", lambda day, app: 40.0)
+    assert _household(hass).app_limits.held[SAM] == {WHATSAPP}
+    # The same limit set again, or a lower one: still held
+    await _limit(hass, 60)
+    await _limit(hass, 30)
+    assert calls["resume_app"] == []
+    # A higher limit than the one it holds at lets it go
+    await _limit(hass, 45)
+    assert _resumed(calls) == [[WHATSAPP]]
+    assert _household(hass).app_limits.held.get(SAM, set()) == set()
+
+
+async def test_the_limit_reached_at_survives_a_reload(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    await _sam(hass, hass_client_no_auth, freezer)
+    await _limit(hass, 60)
+    household = _household(hass)
+    await household.app_limits.async_flush()
+    from custom_components.hearth.app_limits import AppLimits
+
+    fresh = AppLimits(hass, household, household.hub.entry.entry_id)
+    await fresh.async_load()
+    assert fresh.reached_at == {SAM: {WHATSAPP: 60}}
+    # After the reload a lower reading still holds it
+    fresh.update({}, dt_util.now(), settling=False)
+    assert fresh.held[SAM] == {WHATSAPP}
 
 
 async def test_midnight_lets_it_go(hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer) -> None:

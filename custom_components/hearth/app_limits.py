@@ -39,7 +39,8 @@ both, per kid. It counts Hearth's way:
 - Enforced through the holds Hearth has: once its minutes reach the limit, the app is held as an adult's pause of it is
   (enforce.py's app_limit reason: Family Link's pause_app, Family Safety's pause_app, and on Hearth's own TVs and
   phones a group with 0 minutes in the state document). It's let go by a higher limit, the rule taken off, or
-  midnight; nothing else (an allow, a bonus of its category). Since it is one more reason in the enforcer's union, an
+  midnight; nothing else (an allow, a bonus of its category, a later reading that shows fewer minutes or leaves the
+  app out: the limit it was reached at is kept with the rules). Since it is one more reason in the enforcer's union, an
   app is resumed only when no reason (School time, a pause, the schedule, a budget) is left.
 - No native write: Family Link's per-app setting stays whatever a parent set (pause_app saves and restores it), and
   Hearth never writes a Family Link or Family Safety app limit as a backstop for its own. replace_native: true clears a
@@ -48,7 +49,7 @@ both, per kid. It counts Hearth's way:
 - not_covered: what can't hold the app, said in the answer and in hearth.explain. Hearth never suspends a whole
   Switch for one capped game, and never pauses an app a parent made Always allowed in Family Link.
 - Unlimited (unlimited.py) holds nothing while it runs. Right after a start a limit reached today stays held while the
-  sources settle (the reached apps are kept with the rules).
+  sources settle, as it does all day (the reached apps are kept with the rules).
 """
 
 from __future__ import annotations
@@ -305,6 +306,8 @@ class AppLimits:
         self.limits: dict[str, dict[str, dict[str, int | None]]] = {}
         # The apps whose limit was used up today, by person (kept over a restart: held while the sources settle)
         self.reached: dict[str, set[str]] = {}
+        # The limit each was reached at (person -> app -> minutes): only a higher one lets it go before midnight
+        self.reached_at: dict[str, dict[str, int]] = {}
         self.reached_day: str | None = None
         # As of the last recompute: each rule's minutes used today, and the apps held (person -> app)
         self.used: dict[str, dict[str, float]] = {}
@@ -327,12 +330,18 @@ class AppLimits:
             self.reached = {
                 str(p): {a for a in apps if isinstance(a, str)} for p, apps in reached.items() if isinstance(apps, list)
             }
+            at = stored.get("reached_at")
+            for person, apps in (at.items() if isinstance(at, dict) else ()):
+                for app, minutes in (apps.items() if isinstance(apps, dict) else ()):
+                    if isinstance(app, str) and (kept := _minutes(minutes)) is not None:
+                        self.reached_at.setdefault(str(person), {})[app] = kept
 
     def _data(self) -> dict[str, Any]:
         return {
             "limits": self.limits,
             "reached_day": self.reached_day,
             "reached": {p: sorted(a) for p, a in self.reached.items() if a},
+            "reached_at": {p: dict(a) for p, a in self.reached_at.items() if a},
         }
 
     def _save(self) -> None:
@@ -357,6 +366,7 @@ class AppLimits:
         else:
             rules.pop(app, None)
             self.reached.get(person, set()).discard(app)
+            self.reached_at.get(person, {}).pop(app, None)
         if not rules:
             self.limits.pop(person, None)
         self._save()
@@ -401,11 +411,13 @@ class AppLimits:
     # Each recompute
 
     def update(self, days: dict[str, Any], now: datetime, settling: bool) -> None:
-        """Which apps' limits are used up now (before the enforcer runs). Midnight starts every count again; while the
-        sources settle after a start, an app reached today stays reached."""
+        """Which apps' limits are used up now (before the enforcer runs). An app reached today stays reached until
+        midnight, a limit higher than the one it was reached at, or its rule taken off: a later reading that shows
+        fewer minutes or leaves the app out (a source settling after a start, a total that drops) doesn't let it go.
+        Midnight starts every count again. [settling] is kept for the caller: reached already holds through it."""
         today = dt_util.as_local(now).date().isoformat()
         if self.reached_day != today:
-            self.reached_day, self.reached = today, {}
+            self.reached_day, self.reached, self.reached_at = today, {}, {}
             self._save()
         used: dict[str, dict[str, float]] = {}
         held: dict[str, set[str]] = {}
@@ -414,13 +426,23 @@ class AppLimits:
                 continue
             unlimited = self.household.unlimited.active(person, now) is not None
             mine = self.reached.setdefault(person, set())
+            at = self.reached_at.setdefault(person, {})
             for app in rules:
                 minutes = self.minutes_used(days.get(person), app)
                 used.setdefault(person, {})[app] = round(minutes, 1)
                 limit = self.limit_today(person, app, now)
-                if limit is not None and (minutes >= limit or (settling and app in mine)):
+                if app in mine and limit is not None and (app not in at or limit < at[app]):
+                    # Reached before this was kept (an older store), or lowered since: the limit it holds at now
+                    at[app] = limit
+                    self._save()
+                if limit is not None and (minutes >= limit or (app in mine and limit <= at[app])):
+                    if app in mine and limit > at[app]:
+                        # A higher limit, used up too: reached at it now
+                        at[app] = limit
+                        self._save()
                     if app not in mine:
                         mine.add(app)
+                        at[app] = limit
                         self._save()
                         self.hass.bus.async_fire(
                             EVENT_REACHED, {"person": person, "app": app, "limit_minutes": limit}
@@ -430,11 +452,13 @@ class AppLimits:
                         held.setdefault(person, set()).add(app)
                 elif app in mine:
                     mine.discard(app)
+                    at.pop(app, None)
                     self._save()
                     self.household.activity.hold(False, person, app, "limit_raised", "hearth")
             for app in list(mine):
                 if app not in rules:
                     mine.discard(app)
+                    at.pop(app, None)
                     self._save()
         self.used, self.held = used, held
 

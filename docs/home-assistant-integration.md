@@ -1268,8 +1268,10 @@ Every app. `hearth/config` carries it as `app_limits`.
   "Daily limit reached", until midnight). It is one more reason in the enforcer (`why: app_limit` on Hearth's page),
   so an app held for School time, a pause, the schedule, bedtime or a budget too is resumed only when none is left.
 - **Let go** by a higher limit, the limit taken off, or midnight. An allow doesn't lift it (an allow of the app lifts
-  its category's hold, not its own limit), nor does its category's bonus. Unlimited holds nothing while it runs.
-  Right after a start a limit reached today stays held while the sources settle.
+  its category's hold, not its own limit), nor does its category's bonus. Once reached it stays reached: a later
+  reading that shows fewer minutes or leaves the app out (a source settling after a start, a count revised down)
+  doesn't let it go, and only a limit higher than the one it was reached at does (both kept with the rules, over a
+  restart). Unlimited holds nothing while it runs.
 - **No native write.** Hearth never writes a Family Link or Family Safety app limit for its own limit (no native
   backstop, by design): `pause_app` keeps and puts back whatever a parent set there. A parent's own limit of
   the app stays theirs and is named in the answer (`native`); one lower than Hearth's cuts in first, and
