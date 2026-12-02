@@ -3847,12 +3847,14 @@ refused.
 
 **Risk.** Hearth classes the action's domain and each entity's (its domain, and the integration it belongs to), and
 the strictest wins; the caller's `action_class` wins only when it's stricter still.
-- Low: `light`, `media_player`, `timer`, `weather`, `todo`, `shopping_list`, `conversation`.
-- Medium: `cover`, `climate`, `fan`, `scene`, `script`, `switch`, `vacuum`, `input_*`, and any domain not listed.
+- Low: `light`, `media_player`, `timer`, `weather`, `todo`, `shopping_list`, `calendar`, `conversation`.
+- Medium: `lock`, `cover` (garage doors included), `climate`, `fan`, `scene`, `script`, `switch`, `vacuum`, `input_*`,
+  and any domain not listed.
   A generic action such as `homeassistant.turn_on` (what Assist's intents call) takes its risk from the entities it
   targets; with no entities it is medium.
-- High: `lock`, `alarm_control_panel`, `camera`; a garage (a cover whose device class is `garage`, or any entity id
-  with "garage" in it); a purchase (a service whose name has "purchase" or "buy"); and **screen time**: anything in
+- High: `alarm_control_panel`, `camera`; the network (`eero`, `unifi`, `network`); admin and system changes
+  (`hassio`, `backup`, `update`, `recorder`, `logger`, `system_log`, `person`, `zone`, and `homeassistant.restart`,
+  `stop`, `reload_*`, `set_location`, `update_entity`); a purchase (a service whose name has "purchase" or "buy"); and **screen time**: anything in
   `hearth`, `familylink`, `microsoft_family_safety` or `nintendo_parental_controls`, or an entity of one of them.
 
 **Identity.** A `login` with a person names that person (no confidence floor). A `voice_id` with a person names them
@@ -3866,7 +3868,7 @@ role on Hearth's page: kid, then adult; no one: guest), with reason `unknown_spe
 | Role | Low | Medium | High |
 |---|---|---|---|
 | Adult | allowed | allowed | step up `confirm` |
-| Kid | allowed | step up `approval` | refused; screen time: step up `approval` (reason `screen_time_approval`) |
+| Kid | allowed | allowed | refused; screen time: step up `approval` (reason `screen_time_approval`) |
 | Guest | allowed | refused | refused |
 
 **Voice is permission** (per person, off for everyone by default). Off, a recognized voice may restrict the answer but

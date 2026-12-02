@@ -3,6 +3,14 @@
 > **Draft.** Hearth is in early development and this document is a draft: features, settings and
 > setup steps may change or be incomplete.
 
+## Unreleased
+
+### Home Assistant integration
+
+- Voice may: kids may now do medium-risk actions by voice (locks, garage doors, covers, the thermostat, scenes),
+  and calendars are low risk. Network, admin and system changes are high risk now. Screen time still needs an adult's
+  approval, and an unknown voice still gets the strictest rules of whoever is home.
+
 ## 2026.12.02
 
 ### Home Assistant integration

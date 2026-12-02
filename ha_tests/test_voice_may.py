@@ -21,7 +21,7 @@ from test_init import _set_up
 
 ALEX, SAM, JO = "person.alex", "person.sam", "person.jo"
 ALEX_USER = "alex-user-id"
-LOW, MEDIUM, HIGH = "light.turn_on", "climate.set_temperature", "lock.unlock"
+LOW, MEDIUM, HIGH = "light.turn_on", "climate.set_temperature", "alarm_control_panel.alarm_disarm"
 
 
 async def _hearth(hass: HomeAssistant, *, home=(ALEX, SAM, JO), voice=None, alex_user=ALEX_USER) -> None:
@@ -56,7 +56,7 @@ def _answer(response: dict) -> tuple:
     ("person", "role", "expected"),
     [
         (ALEX, "adult", [(True, None), (True, None), (False, "confirm")]),
-        (SAM, "kid", [(True, None), (False, "approval"), (False, None)]),
+        (SAM, "kid", [(True, None), (True, None), (False, None)]),
         (JO, "guest", [(True, None), (False, None), (False, None)]),
         (None, "guest", [(True, None), (False, None), (False, None)]),
     ],
@@ -96,8 +96,8 @@ async def test_a_person_s_own_floor(hass: HomeAssistant) -> None:
     assert (await _ask(hass, person=ALEX, confidence=0.55, action=HIGH))["step_up"] == "confirm"
     assert (await _ask(hass, person=SAM, confidence=0.9, action=LOW))["reason"] == "below_threshold"
     # The household's medium floor is 0.7 now; a malformed high one stays 0.9
-    assert (await _ask(hass, person=SAM, confidence=0.75, action=MEDIUM))["step_up"] == "approval"
-    assert (await _ask(hass, person=SAM, confidence=0.85, action="lock.lock"))["reason"] == "below_threshold"
+    assert (await _ask(hass, person=SAM, confidence=0.75, action=MEDIUM))["reason"] == "allowed"
+    assert (await _ask(hass, person=SAM, confidence=0.85, action=HIGH))["reason"] == "below_threshold"
 
 
 @pytest.mark.parametrize(
@@ -114,14 +114,14 @@ async def test_a_person_s_own_floor(hass: HomeAssistant) -> None:
 async def test_no_identity_is_the_most_restrictive_role_at_home(hass: HomeAssistant, data, reason) -> None:
     # A kid home: kid rules
     await _hearth(hass, home=(ALEX, SAM), voice=_everyone_on())
-    response = await _ask(hass, action=MEDIUM, **data)
-    assert (response["role"], _answer(response), response["reason"]) == ("kid", (False, "approval"), reason)
+    response = await _ask(hass, action=HIGH, **data)
+    assert (response["role"], _answer(response), response["reason"]) == ("kid", (False, None), reason)
     assert response["run_as_user_id"] is None and response["would_allow"] is False
     # Only an adult home: adult rules (Jo, home without a role, is no one known)
     hass.states.async_set(SAM, "not_home")
     hass.states.async_set(JO, "home")
-    response = await _ask(hass, action=MEDIUM, **data)
-    assert response["role"] == "adult" and response["allowed"] and response["run_as_user_id"] is None
+    response = await _ask(hass, action=HIGH, **data)
+    assert response["role"] == "adult" and response["step_up"] == "confirm" and response["run_as_user_id"] is None
     # Nobody known home: guest
     hass.states.async_set(ALEX, "not_home", {"user_id": ALEX_USER})
     response = await _ask(hass, action=MEDIUM, **data)
@@ -129,11 +129,19 @@ async def test_no_identity_is_the_most_restrictive_role_at_home(hass: HomeAssist
 
 
 async def test_voice_is_permission_off_never_elevates(hass: HomeAssistant) -> None:
-    # Off by default: Alex's voice is heard, but Sam is home, so a medium action gets the kid's answer
+    # Off by default: Alex's voice is heard, but Sam is home, so a high action gets the kid's answer
     await _hearth(hass, home=(ALEX, SAM))
-    off = await _ask(hass, person=ALEX, confidence=0.95, action=MEDIUM)
-    assert _answer(off) == (False, "approval") and off["reason"] == "voice_permission_off" and off["role"] == "kid"
-    assert off["would_allow"] is True and off["run_as_user_id"] is None
+    off = await _ask(hass, person=ALEX, confidence=0.95, action=HIGH)
+    assert _answer(off) == (False, None) and off["reason"] == "voice_permission_off" and off["role"] == "kid"
+    assert off["run_as_user_id"] is None
+    # Nobody with a role home: a medium action gets the guest's answer, though Alex's would allow it
+    hass.states.async_set(ALEX, "not_home", {"user_id": ALEX_USER})
+    hass.states.async_set(SAM, "not_home")
+    away = await _ask(hass, person=ALEX, confidence=0.95, action=MEDIUM)
+    assert _answer(away) == (False, None) and away["reason"] == "voice_permission_off" and away["role"] == "guest"
+    assert away["would_allow"] is True
+    hass.states.async_set(ALEX, "home", {"user_id": ALEX_USER})
+    hass.states.async_set(SAM, "home")
     # A low action is the same either way
     low = await _ask(hass, person=ALEX, confidence=0.95, action=LOW)
     assert low["allowed"] and low["reason"] == "allowed" and low["role"] == "adult" and low["run_as_user_id"] is None
@@ -160,8 +168,8 @@ async def test_voice_is_permission_off_never_elevates(hass: HomeAssistant) -> No
     high = await _ask(hass, person=ALEX, confidence=0.95, action=HIGH)
     assert high["step_up"] == "confirm" and high["run_as_user_id"] == ALEX_USER
     # ...but a weak identity is still the role at home, never Alex's user
-    weak = await _ask(hass, person=ALEX, source="room_owner", action=MEDIUM)
-    assert weak["step_up"] == "approval" and weak["run_as_user_id"] is None and weak["reason"] == "weak_source"
+    weak = await _ask(hass, person=ALEX, source="room_owner", action=HIGH)
+    assert _answer(weak) == (False, None) and weak["run_as_user_id"] is None and weak["reason"] == "weak_source"
 
 
 async def test_screen_time_for_a_kid_asks_for_approval(hass: HomeAssistant) -> None:
@@ -185,8 +193,9 @@ async def test_screen_time_for_a_kid_asks_for_approval(hass: HomeAssistant) -> N
     assert adult["step_up"] == "confirm"
     guest = await _ask(hass, person=JO, source="login", action="hearth.add_time")
     assert _answer(guest) == (False, None)
-    # Not screen time: a lock is denied to a kid
+    # Not screen time: an alarm disarm is denied to a kid, a lock is fine
     assert _answer(await _ask(hass, person=SAM, source="login", action=HIGH)) == (False, None)
+    assert _answer(await _ask(hass, person=SAM, source="login", action="lock.unlock")) == (True, None)
 
 
 async def test_the_stricter_risk_class_wins(hass: HomeAssistant) -> None:
@@ -205,16 +214,18 @@ async def test_the_stricter_risk_class_wins(hass: HomeAssistant) -> None:
     assert await risk("homeassistant.turn_on", entity_ids=["light.kitchen"]) == "low"
     assert await risk("homeassistant.turn_on") == "medium"
     # An entity's own domain counts too
-    assert await risk("homeassistant.turn_on", entity_ids=["lock.front_door"]) == "high"
+    assert await risk("homeassistant.turn_on", entity_ids=["lock.front_door"]) == "medium"
+    assert await risk("homeassistant.turn_on", entity_ids=["alarm_control_panel.home"]) == "high"
     assert await risk("input_boolean.turn_on") == "medium"
     assert await risk("todo.add_item") == "low"
-    # Garage doors, cameras, alarms, purchases
+    assert await risk("calendar.get_events") == "low"
+    # Locks and garage doors are medium; cameras, alarms, network, system changes and purchases high
     hass.states.async_set("cover.side_door", "closed", {"device_class": "garage"})
-    hass.states.async_set("cover.blinds", "closed", {"device_class": "blind"})
-    assert await risk("cover.open_cover", entity_ids=["cover.side_door"]) == "high"
-    assert await risk("cover.open_cover", entity_ids=["cover.garage_door"]) == "high"
-    assert await risk("switch.turn_on", entity_ids=["switch.garage_opener"]) == "high"
-    assert await risk("cover.open_cover", entity_ids=["cover.blinds"]) == "medium"
+    assert await risk("lock.unlock") == "medium"
+    assert await risk("cover.open_cover", entity_ids=["cover.side_door"]) == "medium"
+    assert await risk("eero.pause_device") == "high"
+    assert await risk("homeassistant.restart") == "high"
+    assert await risk("backup.create") == "high"
     assert await risk("camera.turn_on") == "high"
     assert await risk("alarm_control_panel.alarm_disarm") == "high"
     assert await risk("media_player.buy_album") == "high"

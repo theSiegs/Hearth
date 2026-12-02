@@ -49,8 +49,33 @@ MODE_ENFORCE = "enforce"
 SOURCES = ("voice_id", "room_owner", "login", "none")
 ADULT, KID, GUEST = "adult", "kid", "guest"
 
-LOW_DOMAINS = frozenset({"light", "media_player", "timer", "weather", "todo", "shopping_list", "conversation"})
-HIGH_DOMAINS = frozenset({"lock", "alarm_control_panel", "camera"})
+LOW_DOMAINS = frozenset(
+    {"light", "media_player", "timer", "weather", "todo", "shopping_list", "conversation", "calendar"}
+)
+# Locks are medium: fine for an identified kid, not for an unknown voice.
+HIGH_DOMAINS = frozenset(
+    {
+        "alarm_control_panel",
+        "camera",
+        # Network
+        "eero",
+        "unifi",
+        "network",
+        # Admin and system
+        "hassio",
+        "backup",
+        "update",
+        "recorder",
+        "logger",
+        "system_log",
+        "person",
+        "zone",
+    }
+)
+# homeassistant.* services that change the system rather than act on entities
+SYSTEM_SERVICES = frozenset(
+    {"restart", "stop", "reload_all", "reload_core_config", "reload_config_entry", "set_location", "update_entity"}
+)
 # Screen time: Hearth itself and the kid-control integrations
 SCREEN_TIME_DOMAINS = frozenset({DOMAIN, "familylink", "microsoft_family_safety", "nintendo_parental_controls"})
 PURCHASE_WORDS = ("purchase", "buy")
@@ -148,7 +173,7 @@ def _domain_risk(domain: str, service: str) -> tuple[str, bool]:
         return HIGH, True
     if any(word in service for word in PURCHASE_WORDS):
         return HIGH, False
-    if domain in HIGH_DOMAINS:
+    if domain in HIGH_DOMAINS or (domain == "homeassistant" and service in SYSTEM_SERVICES):
         return HIGH, False
     if domain in LOW_DOMAINS:
         return LOW, False
@@ -171,15 +196,6 @@ def classify(hass: HomeAssistant, action: str, entity_ids: list[str]) -> tuple[s
         entry = registry.async_get(entity_id)
         if entry is not None and entry.platform in SCREEN_TIME_DOMAINS:
             one, screen = HIGH, True
-        if "garage" in entity_id.lower():
-            one = HIGH
-        elif entity_domain == "cover":
-            state = hass.states.get(entity_id)
-            device_class = state.attributes.get("device_class") if state is not None else None
-            if device_class is None and entry is not None:
-                device_class = entry.device_class or entry.original_device_class
-            if device_class == "garage":
-                one = HIGH
         risk = _stricter_risk(risk, one)
         screen_time = screen_time or screen
     return risk, screen_time
@@ -209,9 +225,9 @@ def rule(role: str, risk: str, screen_time: bool) -> tuple[bool, str | None]:
     if role == ADULT:
         return ALLOW if risk == MEDIUM else CONFIRM
     if role == KID:
-        if risk == MEDIUM or screen_time:
+        if screen_time:
             return APPROVAL
-        return DENY
+        return ALLOW if risk == MEDIUM else DENY
     return DENY
 
 
