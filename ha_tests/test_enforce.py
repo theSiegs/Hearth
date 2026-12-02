@@ -745,7 +745,7 @@ async def test_a_pause_of_games_holds_the_switch_and_a_pause_of_video_doesn_t(
     assert [c.data["value"] for c in set_value] == [0, 120]
 
 
-async def test_a_paused_kid_s_shared_switch_is_held_only_while_they_are_playing(
+async def test_a_paused_kid_s_shared_switch_is_held_at_once_when_every_kid_on_it_is_paused(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:
     freezer.move_to(dt_util.now().replace(hour=18, minute=0))
@@ -758,8 +758,10 @@ async def test_a_paused_kid_s_shared_switch_is_held_only_while_they_are_playing(
         hass, "enforce", {"person": "person.sam", "nintendo": NINTENDO_LIMIT, "nintendo_playing": [playing]}
     )
     await _pause(hass, minutes=60)
-    # Someone else is playing: the Switch is theirs
-    assert set_value == []
+    # Sam is the only kid who plays it, so every kid on it is paused: held at once, whoever is playing (an adult
+    # may play in a turn: hearth.let_someone_play). With only some of its kids paused, a paused kid is held only once
+    # caught playing (test_switch_play)
+    assert [c.data["value"] for c in set_value] == [0]
     hass.states.async_set(playing, "on")
     await hass.async_block_till_done()
     assert [c.data["value"] for c in set_value] == [0]

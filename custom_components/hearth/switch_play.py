@@ -27,6 +27,10 @@ Any source saying "playing" wins; else any trusted "not playing"; else unknown. 
 a Switch is let go only when its kid has time again or an adult gives a turn (enforce.py). Unknown only means Hearth
 doesn't catch anyone with it.
 
+An adult's pause that holds every kid who plays the Switch (a family pause, say) holds it at once, with no one to
+catch (SwitchWatch.paused). When the pause ends it is let go, or, if something else would still hold it for a kid,
+open again until that kid plays after it. If only some of its kids are paused, they are caught as above.
+
 Play nobody's player counts (the console's minutes growing past all its players' together: software that needs no
 user, or no user picked) can't be put on anyone. While a kid on the Switch would be held if caught, UNATTRIBUTED
 minutes of it are told to the adults (ConsoleWatch) with a button to hold the Switch now; Hearth never holds it by
@@ -344,6 +348,8 @@ class SwitchWatch:
     absorb_until: datetime | None = None
     # Someone else's turn: {started, until, for_person, by}
     turn: dict[str, Any] | None = None
+    # Held (caught_at) for an adult's pause of every kid who plays it, not for play: open again once that pause ends
+    paused: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         def iso(value: datetime | None) -> str | None:
@@ -359,6 +365,7 @@ class SwitchWatch:
             "baseline": self.baseline,
             "absorb_until": iso(self.absorb_until),
             "turn": turn,
+            "paused": self.paused,
         }
 
     @classmethod
@@ -378,6 +385,7 @@ class SwitchWatch:
             float(baseline) if isinstance(baseline, (int, float)) else None,
             when(raw.get("absorb_until")),
             turn,
+            raw.get("paused") is True,
         )
 
     def arm(self, now: datetime, minutes: float | None, absorb: bool = False) -> None:

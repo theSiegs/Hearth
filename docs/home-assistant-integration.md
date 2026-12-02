@@ -846,8 +846,16 @@ until the group has time again (a bonus, a higher budget, a new day):
     An adult's **pause** holds the Switch the same way, through the same hold: a family pause of the person
     (`hearth.pause` without an app or group), or a pause of a group the enforcer covers (`group: games` with the
     defaults; a pause of Video doesn't touch it). It's let go when the pause ends (or 2 minutes before midnight, as
-    above), and on a shared Switch it's held once the person is caught playing, as for a budget. A parent's grant in the
-    Nintendo app (a changed limit, bonus time) lifts it as it lifts a budget's hold; an allow doesn't, as for any pause.
+    above), and on a shared Switch it's held once the person is caught playing, as for a budget, unless the pause holds
+    **every kid who plays that Switch** (each Nintendo enforcer row on it: a family pause of everyone, say): then it's
+    held at once, with no one to catch (`hearth_switch` `what: paused`, no notice: the adults paused them). When that
+    pause ends the Switch goes back to normal: let go, or, if something else would still hold it for one of its kids
+    (out of time, say), open again until that kid is caught playing after it (`what: pause_ended`; the first upload
+    within 12 minutes is forgiven, as after a hold). If only some of its kids are paused, a paused kid is held only once
+    caught, as before. **Let someone else play** works during it as an adult's override (a turn for nobody named; one
+    for a paused kid is refused): when the turn ends and the pause still holds everyone, it's held again at once. A
+    parent's grant in the Nintendo app (a changed limit, bonus time) lifts it as it lifts a budget's hold; an allow
+    doesn't, as for any pause.
 
     **A shared Switch.** One kid out of time can only be held by holding the whole Switch, so on a Switch the family
     shares (an enforcer row with a `player` or `playing` entity) Hearth waits until that kid is **caught** playing it,

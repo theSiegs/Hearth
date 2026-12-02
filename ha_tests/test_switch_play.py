@@ -599,6 +599,133 @@ async def _both_caught(hass, hass_client_no_auth, freezer):
     return calls
 
 
+# A pause of every kid who plays it
+
+
+async def _two_kids(hass, hass_client_no_auth, freezer):
+    """Sam and Alex (kids) both play the shared Switch, both with time; nobody playing."""
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0, second=0))
+    _switch(hass)
+    await _household_with_sam(hass, hass_client_no_auth)
+    hass.states.async_set("person.alex", "home", {"friendly_name": "Alex"})
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "roles": {**entry.options.get("roles", {}), "person.alex": "kid"}}
+    )
+    await hass.async_block_till_done()
+    calls = _nintendo_services(hass)
+    await _add_enforcer(hass, {"kind": "nintendo", "person": "person.sam", "entity_id": LIMIT, "player": [SAM_MIN]})
+    await _add_enforcer(hass, {"kind": "nintendo", "person": "person.alex", "entity_id": LIMIT, "player": [ALEX_MIN]})
+    await _minute(hass, freezer, 2)
+    assert calls[0] == []
+    return calls
+
+
+def _values(set_value) -> list[int]:
+    """The Switch's limit as written, a value written again at once (each kid's hold let go in one run) once."""
+    out: list[int] = []
+    for call in set_value:
+        if not out or out[-1] != call.data["value"]:
+            out.append(call.data["value"])
+    return out
+
+
+async def _pause(hass: HomeAssistant, **data) -> None:
+    await hass.services.async_call(DOMAIN, "pause", {"minutes": 45, **data}, blocking=True)
+    await hass.async_block_till_done()
+
+
+async def _pause_end(hass: HomeAssistant) -> None:
+    await hass.services.async_call(DOMAIN, "pause_end", {}, blocking=True)
+    await hass.async_block_till_done()
+
+
+async def test_a_family_pause_holds_a_shared_switch_at_once_and_lets_it_go_when_it_ends(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    switch_events = async_capture_events(hass, "hearth_switch")
+    set_value, _on, _off = await _two_kids(hass, hass_client_no_auth, freezer)
+    # Every kid who plays it is paused: held now, with nobody caught playing
+    await _pause(hass)
+    assert _values(set_value) == [0]
+    hass.states.async_set(LIMIT, "0")
+    await _minute(hass, freezer, 5)
+    assert _values(set_value) == [0]
+    assert _hub(hass).attention.item(NOTICE) is None
+    assert {e.data["what"] for e in switch_events} == {"paused"}
+    # The pause ends: back to normal
+    await _pause_end(hass)
+    assert _values(set_value) == [0, 120]
+    assert _hub(hass).household.enforcement.switch_view(LIMIT)["caught"] == []
+
+
+async def test_a_pause_of_some_of_a_switch_s_kids_still_waits_until_one_is_caught(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    set_value, _on, _off = await _two_kids(hass, hass_client_no_auth, freezer)
+    await _pause(hass, people=["person.sam"])
+    await _minute(hass, freezer, 3)
+    # Alex may play it: open
+    assert set_value == []
+    assert _hub(hass).household.enforcement.switch_view(LIMIT)["waiting"] == ["person.sam"]
+    # Sam plays: caught, as before
+    await _minute(hass, freezer, 1, sam="25")
+    assert _values(set_value) == [0]
+
+
+async def test_let_someone_play_in_a_family_pause_is_an_adult_s_override(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    set_value, _on, _off = await _two_kids(hass, hass_client_no_auth, freezer)
+    await _pause(hass, minutes=120)
+    assert _values(set_value) == [0]
+    hass.states.async_set(LIMIT, "0")
+    # A turn for a paused kid is refused; one for an adult (nobody named) lifts it
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN, "let_someone_play", {"device": f"nintendo:{LIMIT}", "minutes": 30, "for_person": "person.alex"},
+            blocking=True,
+        )
+    response = await hass.services.async_call(
+        DOMAIN, "let_someone_play", {"device": f"nintendo:{LIMIT}", "minutes": 30}, blocking=True, return_response=True
+    )
+    await hass.async_block_till_done()
+    assert sorted(response["held_for"]) == ["person.alex", "person.sam"]
+    assert _values(set_value) == [0, 120]
+    hass.states.async_set(LIMIT, "120")
+    # The adult plays: nothing happens
+    await _minute(hass, freezer, 10, jordan="10", console="40")
+    assert _values(set_value) == [0, 120]
+    # The turn is over and the pause still runs: held again at once
+    await _minute(hass, freezer, 21)
+    assert _values(set_value) == [0, 120, 0]
+
+
+async def test_after_a_family_pause_a_kid_out_of_time_is_caught_again_only_by_playing(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    set_value, _on, _off = await _two_kids(hass, hass_client_no_auth, freezer)
+    # Sam is out of Games time but hasn't played: open for Alex
+    await _budget(hass, "games", 5)
+    await _minute(hass, freezer, 1)
+    assert set_value == []
+    await _pause(hass)
+    assert _values(set_value) == [0]
+    hass.states.async_set(LIMIT, "0")
+    await _minute(hass, freezer, 5)
+    # The pause ends: Sam still can't play, but nobody caught them, so it's open again
+    await _pause_end(hass)
+    assert _values(set_value) == [0, 120]
+    hass.states.async_set(LIMIT, "120")
+    await _minute(hass, freezer, 3)
+    assert _values(set_value) == [0, 120]
+    assert _hub(hass).household.enforcement.switch_view(LIMIT)["waiting"] == ["person.sam"]
+    # Sam plays after it: caught
+    await _minute(hass, freezer, 10)
+    await _minute(hass, freezer, 1, sam="30")
+    assert _values(set_value) == [0, 120, 0]
+
+
 async def test_a_turn_refused_for_a_kid_the_switch_is_held_for_lifts_nobody_s_hold(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:

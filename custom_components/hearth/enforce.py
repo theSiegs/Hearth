@@ -923,6 +923,8 @@ class Enforcement:
         self.enforcers = enforcers
         now = dt_util.now()
         self._console_entities = {}
+        # The shared Switches whose every kid an adult's pause holds: held at once, no one to catch (_switch_gate)
+        everyone_paused = self._everyone_paused(enforcers, paused_groups_of, granted_of, device_lifted_of, now)
         wanted_now: dict[str, set[str]] = {}
         why_now: dict[str, dict[str, str]] = {}
         platform_open: dict[str, list[dict[str, str]]] = {}
@@ -1021,7 +1023,9 @@ class Enforcement:
                 if not_on:
                     platform_open.setdefault(e.person, []).extend(not_on)
             wanted_now[e.key] = (budget | school | paused | limited | scheduled) - granted - device_lifted - set(spared)
-            if e.kind == NINTENDO and not self._switch_gate(e, SWITCH in wanted_now[e.key], verdict, now, days):
+            if e.kind == NINTENDO and not self._switch_gate(
+                e, SWITCH in wanted_now[e.key], verdict, now, days, e.entity_id in everyone_paused
+            ):
                 wanted_now[e.key].discard(SWITCH)
             if e.kind == FAMILY_LINK and exempt_of:
                 wanted_now[e.key] -= exempt_of(e.person)
@@ -1166,13 +1170,38 @@ class Enforcement:
             except Exception:  # noqa: BLE001 - a notice failing mustn't stop the holds
                 _LOGGER.exception("Hearth couldn't tell the adults about the Switch")
 
+    def _everyone_paused(
+        self, enforcers: list[Enforcer], paused_groups_of, granted_of, device_lifted_of, now: datetime
+    ) -> set[str]:
+        """The shared Switches an adult's pause holds for every kid who plays them (each Nintendo enforcer on it: a
+        family pause, or a pause of a group each covers, not lifted by a grant or extra time on the Switch)."""
+        if not paused_groups_of:
+            return set()
+        by_switch: dict[str, list[bool]] = {}
+        for e in enforcers:
+            if e.kind != NINTENDO or not e.shared:
+                continue
+            held = paused_switch(e, set(paused_groups_of(e.person)), now, True)
+            granted = (granted_of(e.person) or {}).get(e.kind, set()) if granted_of else set()
+            lifted = device_lifted_of(e) if device_lifted_of else set()
+            by_switch.setdefault(e.entity_id, []).append(SWITCH in (held - granted - lifted))
+        return {entity_id for entity_id, paused in by_switch.items() if paused and all(paused)}
+
     def _switch_gate(
-        self, enforcer: Enforcer, reason: bool, playing: bool | None, now: datetime, days: dict[str, PersonDay]
+        self,
+        enforcer: Enforcer,
+        reason: bool,
+        playing: bool | None,
+        now: datetime,
+        days: dict[str, PersonDay],
+        everyone_paused: bool = False,
     ) -> bool:
         """Whether to hold the Switch for this person now, given whether something would ([reason]): once they're
         caught playing it stays held until the reason is gone (time back, a grant, midnight), but in someone else's
         turn; caught again when they play in it. A Switch nobody else plays is caught at once. What the playing
-        sources say never lets a hold go."""
+        sources say never lets a hold go. [everyone_paused]: an adult's pause holds every kid who plays this shared
+        Switch, so it's held at once (watch.paused), no one caught; when that ends and something else would still
+        hold it, it's open again until they play after it."""
         key = enforcer.key
         today = dt_util.as_local(now).date().isoformat()
         self.switch_reason[key] = reason
@@ -1209,7 +1238,19 @@ class Enforcement:
             # Held already (by an older Hearth, or a run under way): that's caught
             watch.caught_at = now
             self._save()
+        if watch.paused and not everyone_paused:
+            # Held for a pause of everyone, which is over: open as before it, caught only for play after now
+            watch.paused = False
+            watch.arm(now, minutes, absorb=True)
+            self._save()
+            self._tell(enforcer, "pause_ended")
         if watch.caught_at is not None:
+            return True
+        if everyone_paused and enforcer.shared:
+            watch.caught_at, watch.paused = now, True
+            watch.since = watch.baseline = watch.absorb_until = None
+            self._save()
+            self._tell(enforcer, "paused")
             return True
         if not enforcer.shared:
             catch = True
@@ -1265,7 +1306,7 @@ class Enforcement:
             # Nintendo's next upload may still carry play from before the hold: forgiven once
             grace = watch.caught_at + sp.UPLOAD_GRACE if watch.caught_at else watch.absorb_until
             watch.turn = {"started": now, "until": now + timedelta(minutes=minutes), "for_person": for_person, "by": by}
-            watch.caught_at = None
+            watch.caught_at, watch.paused = None, False
             watch.since, watch.baseline = now, value
             watch.absorb_until = grace if grace is not None and grace > now else None
             found.append(e.person)
