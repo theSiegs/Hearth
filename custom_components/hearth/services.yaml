@@ -1410,3 +1410,53 @@ set_play_area:
 
 # For Mantel (mantel.py): userless calls only; returns each kid's time today
 kids_time: {}
+
+# For Mantel (voice_may.py): whether a voice action may run, log only; administrators and userless calls only
+voice_may:
+  fields:
+    action:
+      required: true
+      example: lock.unlock
+      selector:
+        text:
+    person:
+      selector:
+        entity:
+          domain: person
+    confidence:
+      selector:
+        number:
+          min: 0
+          max: 1
+          step: 0.01
+    source:
+      selector:
+        select:
+          options:
+            - voice_id
+            - room_owner
+            - login
+            - none
+    action_class:
+      selector:
+        select:
+          options:
+            - low
+            - medium
+            - high
+    entity_ids:
+      selector:
+        entity:
+          multiple: true
+    satellite:
+      selector:
+        text:
+    turn_id:
+      selector:
+        text:
+    utterance_id:
+      selector:
+        text:
+    shadow:
+      selector:
+        boolean:

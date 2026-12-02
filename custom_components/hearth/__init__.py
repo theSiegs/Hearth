@@ -38,7 +38,7 @@ from .places import ARRIVE, LEAVE
 from .bt_proxy import SIGNAL_BT_CAPABLE
 from . import app_limits
 from . import adult_offer, bt_proxy, client_settings_ws, glint_api, llm_api, notify_service, panel, suggest_push, todo_ws, weekly_ws
-from . import glint_panel, mantel
+from . import glint_panel, mantel, voice_may
 from .glint_panel_seam import HearthPanelHost
 from .todos import migrated_options
 from .categories import async_migrate_catalog
@@ -480,6 +480,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     panel.async_register_play_area_service(hass)
     # hearth.kids_time, for Mantel's kid cards (mantel.py)
     mantel.async_register_services(hass)
+    # hearth.voice_may: whether a voice action may run, for Mantel to log (voice_may.py)
+    voice_may.async_register_service(hass)
     # A game on a kid's Switch's allow list, through Hearth (the page's allow list makes the same call)
     panel.async_register_switch_allow_service(hass)
     # An administrator's Make adult or Not now on the offer for a person who signed in from a phone (adult_offer.py)

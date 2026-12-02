@@ -3830,6 +3830,63 @@ adopted the panels isn't a rollback (their devices and entities have moved): res
 also leaves out a login Mantel's options name as a panel's (`panel_logins`, user ids) and a token named as one of
 Mantel's panel devices (`adult_offer.device_login`).
 
+## Voice may
+
+**`hearth.voice_may`** (response only, `voice_may.py`): whether a voice action may run. A voice assistant (Mantel)
+calls it before a medium or high risk voice action. This is phase A, **log only**: the caller logs the answer and
+enforces nothing, and the service never changes anything (it reads the options, the person states and the entity
+registry, fires one event and logs one line). Callers: administrators and calls with no user (Mantel's, an
+automation's). Any other signed-in user is refused (`Unauthorized`), an adult on Hearth's page who isn't an
+administrator too.
+
+**Request.** `action` (`domain.service`, required); `person` (`person.x` or null: who the assistant thinks is
+speaking); `confidence` (0 to 1 or null); `source` (`voice_id`, the default, `room_owner`, `login` or `none`);
+`action_class` (`low`, `medium` or `high`: the caller's own hint); `entity_ids`; `satellite`; `turn_id` and
+`utterance_id` (echoed in the event); `shadow` (accepted; voice_may never changes anything anyway). Anything else is
+refused.
+
+**Risk.** Hearth classes the action's domain and each entity's (its domain, and the integration it belongs to), and
+the strictest wins; the caller's `action_class` wins only when it's stricter still.
+- Low: `light`, `media_player`, `timer`, `weather`, `todo`, `shopping_list`, `conversation`.
+- Medium: `cover`, `climate`, `fan`, `scene`, `script`, `switch`, `vacuum`, `input_*`, and any domain not listed.
+- High: `lock`, `alarm_control_panel`, `camera`; a garage (a cover whose device class is `garage`, or any entity id
+  with "garage" in it); a purchase (a service whose name has "purchase" or "buy"); and **screen time**: anything in
+  `hearth`, `familylink`, `microsoft_family_safety` or `nintendo_parental_controls`, or an entity of one of them.
+
+**Identity.** A `login` with a person names that person (no confidence floor). A `voice_id` with a person names them
+when `confidence` is at least their floor for the risk. Anything else (no person, `room_owner`, `none`, below the
+floor) names no one: the answer is the **most restrictive role at home** (a person whose state is `home` and who has a
+role on Hearth's page: kid, then adult; no one: guest), with reason `unknown_speaker`, `weak_source` or
+`below_threshold`. A person with no role on Hearth's page is a guest.
+
+**Roles.**
+
+| Role | Low | Medium | High |
+|---|---|---|---|
+| Adult | allowed | allowed | step up `confirm` |
+| Kid | allowed | step up `approval` | refused; screen time: step up `approval` (reason `screen_time_approval`) |
+| Guest | allowed | refused | refused |
+
+**Voice is permission** (per person, off for everyone by default). Off, a recognized voice may restrict the answer but
+never makes it more permissive: the answer is the stricter of the person's role and the most restrictive role at home
+(reason `voice_permission_off` when that changed it). On, the person's own role decides, and `run_as_user_id` is
+their Home Assistant user (the person's `user_id`); otherwise it's null. `would_allow` is `allowed` with it on.
+
+**Answer.** `{allowed, step_up (null, "confirm" or "approval"), run_as_user_id, reason, role, risk, mode: "log_only",
+would_allow, decision_id (a uuid's 32 hex), policy_version}`. `reason` is the identity's (above),
+`voice_permission_off`, `screen_time_approval`, or the outcome: `allowed`, `confirm_required`, `approval_required`,
+`not_allowed`.
+
+**Policy** (the options' `voice`; no settings on Hearth's page yet; missing or malformed values are the defaults):
+`{"mode": "log_only", "floors": {"low": 0.6, "medium": 0.8, "high": 0.9}, "people": {"person.x": {"floor": 0.7 or
+{"high": 0.95}, "voice_is_permission": false}}}`. `mode` is `log_only` only (`enforce` is reserved and read as
+`log_only` for now). `policy_version` is a 12-hex hash of the effective policy, so a log line says which policy
+answered.
+
+**Audit.** Each answer fires **`hearth_voice_decision`** `{request, response}` (the request after validation, with its
+default `source`) and logs one INFO line with the decision id, action, entities, risk, person, source and answer.
+Nothing else is stored.
+
 ## Security
 
 - A device's secret works on Hearth's endpoints only. A leaked one can post that device's status, events and
@@ -3854,6 +3911,8 @@ Mantel's panel devices (`adult_offer.device_login`).
   their own) gets Home Assistant's Unauthorized error, for the read-only ones too (`explain`, `get_watch_log`,
   `watch_digest`): a kid doesn't read the watch log. A script a kid starts from a dashboard runs as the kid, so it's
   refused as well. The same goes for changing a person's budget and bonus number entities (`number.set_value`).
+  Two are narrower: `hearth.kids_time` takes calls with no user only, and `hearth.voice_may` those and an
+  administrator's (Mantel and Voice may).
 - **Assistants** (MCP Server, Assist) get Hearth's tools only for an adult, or for a voice satellite while Let voice
   assistants use Hearth is on, and then every action waits for an adult's tap on their phone (MCP and voice).
 - **A kid's own user** may use `hearth/me`, `hearth/me/subscribe` and `hearth/ask`, which take no person: each is
