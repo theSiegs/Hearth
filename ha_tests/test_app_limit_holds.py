@@ -153,6 +153,62 @@ async def test_unlimited_holds_nothing(
     assert _paused(calls) == [[WHATSAPP]]
 
 
+async def test_minutes_used_while_unlimited_don_t_count_toward_an_app_limit(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer, monkeypatch
+) -> None:
+    from custom_components.hearth import unlimited as unlimited_module
+
+    monkeypatch.setattr(unlimited_module, "SETTLE", timedelta(0))
+    calls = await _sam(hass, hass_client_no_auth, freezer, whatsapp=30.0)
+    await _limit(hass, 60)
+    limits = _household(hass).app_limits
+    await _call(hass, "unlimited", {"person": SAM, "until": "turned_off"})
+    await _recompute(hass)
+    # 50 more minutes while unlimited: nothing held, and none of them count once it ends
+    _usage(hass, whatsapp=80.0)
+    await hass.async_block_till_done()
+    await _recompute(hass)
+    assert calls["pause_app"] == []
+    await _call(hass, "unlimited_end", {"person": SAM})
+    await _recompute(hass)
+    assert calls["pause_app"] == []
+    assert limits.used[SAM][WHATSAPP] == pytest.approx(30.0, abs=0.2)
+    assert limits.held.get(SAM, set()) == set()
+    # It picks up where it was: 15 more is 45, then 16 more reaches it (each after that much time)
+    freezer.tick(timedelta(minutes=20))
+    _usage(hass, whatsapp=95.0)
+    await hass.async_block_till_done()
+    await _recompute(hass)
+    assert limits.used[SAM][WHATSAPP] == pytest.approx(45.0, abs=0.2) and calls["pause_app"] == []
+    freezer.tick(timedelta(minutes=20))
+    _usage(hass, whatsapp=111.0)
+    await hass.async_block_till_done()
+    await _recompute(hass)
+    assert _paused(calls) == [[WHATSAPP]]
+
+
+async def test_an_app_limit_set_while_unlimited_runs_counts_what_came_before(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer, monkeypatch
+) -> None:
+    from custom_components.hearth import unlimited as unlimited_module
+
+    monkeypatch.setattr(unlimited_module, "SETTLE", timedelta(0))
+    calls = await _sam(hass, hass_client_no_auth, freezer, whatsapp=30.0)
+    await _call(hass, "unlimited", {"person": SAM, "until": "turned_off"})
+    await _recompute(hass)
+    _usage(hass, whatsapp=40.0)
+    await hass.async_block_till_done()
+    # Set during the window: the 30 before it still count, the minutes from now on while it runs don't
+    await _limit(hass, 35)
+    _usage(hass, whatsapp=70.0)
+    await hass.async_block_till_done()
+    await _call(hass, "unlimited_end", {"person": SAM})
+    await _recompute(hass)
+    limits = _household(hass).app_limits
+    assert limits.used[SAM][WHATSAPP] == pytest.approx(40.0, abs=0.2)
+    assert _paused(calls) == [[WHATSAPP]]
+
+
 async def test_a_limit_reached_today_stays_held_while_the_sources_settle(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:

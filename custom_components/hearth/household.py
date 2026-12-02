@@ -247,6 +247,8 @@ class PersonDay:
     together_s: float = 0.0
     # Today's seconds per group before unlimited windows were left out (unlimited.py)
     raw_groups: dict[str, float] = field(default_factory=dict)
+    # Today's seconds per app limit of theirs, unlimited windows left out (app_limits.py counted_keys)
+    app_seconds: dict[str, float] = field(default_factory=dict)
     # A lock entity of theirs is on (Family Link's bedtime or school time, say)
     locked: bool = False
     locked_by: list[str] = field(default_factory=list)
@@ -1445,9 +1447,22 @@ class Household:
                 if self.unlimited.windows.get(person)
                 else None
             )
-            seconds = self.unlimited.exclude(person, raw, now, by_device)
+            # Each app limit's count too, so its minutes while unlimited aren't counted toward it (app_limits.py)
+            counted = self.app_limits.counted_keys(person, devices)
+            if counted:
+                if by_device is not None:
+                    by_device = {
+                        device: {**groups, **self.app_limits.counted_keys(person, {device: devices[device]})}
+                        for device, groups in by_device.items()
+                    }
+                    self.unlimited.start_keys(person, counted, by_device)
+                seconds, app_seconds = self.app_limits.split_counted(
+                    self.unlimited.exclude(person, {**raw, **counted}, now, by_device)
+                )
+            else:
+                seconds, app_seconds = self.unlimited.exclude(person, raw, now, by_device), {}
             day = PersonDay(person, devices, seconds, playing=playing.get(person, []),
-                            together_s=self.live.together_s.get(person, 0.0), raw_groups=raw)
+                            together_s=self.live.together_s.get(person, 0.0), raw_groups=raw, app_seconds=app_seconds)
             for group in self.groups:
                 day.limits[group.id] = self.limits.state(
                     person, group.id, seconds.get(group.id, 0.0) / 60, kind, day_limits.get(group.id)

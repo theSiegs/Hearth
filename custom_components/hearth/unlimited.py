@@ -218,6 +218,33 @@ class Unlimited:
             self._save()
         return {g: max(0.0, s - excluded.get(g, 0.0)) for g, s in seconds.items()}
 
+    @callback
+    def start_keys(
+        self, person: str, seconds: dict[str, float], by_device: dict[str, dict[str, float]] | None = None
+    ) -> None:
+        """Keys always counted (app_limits.py's counted_keys, 0 too) that a window's notes lack were added after them
+        (an app limit set while it lasts, or after it settled): they start from now in it, so the minutes before are
+        never taken for the window's. (A group's key is left out at 0, so exclude() reads a missing one as 0.)"""
+        changed = False
+        for window in self.windows.get(person) or ():
+            base = window.get("base")
+            if base is not None and window.get("excluded") is None:
+                for key, s in seconds.items():
+                    if key not in base:
+                        base[key] = float(s)
+                        changed = True
+            after_devices = (window.get("after") or {}).get("devices") or {}
+            for device, groups in (by_device or {}).items():
+                noted = after_devices.get(device)
+                if noted is None:
+                    continue
+                for key in seconds:
+                    if key in groups and key not in noted:
+                        noted[key] = float(groups[key])
+                        changed = True
+        if changed:
+            self._save()
+
     @staticmethod
     def _late(window: dict[str, Any], by_device: dict[str, dict[str, float]], now: datetime) -> bool:
         """A settled window's late minutes, per device and group (window["late"]): from each device's counts at the

@@ -48,8 +48,10 @@ both, per kid. It counts Hearth's way:
   limit it found.
 - not_covered: what can't hold the app, said in the answer and in hearth.explain. Hearth never suspends a whole
   Switch for one capped game, and never pauses an app a parent made Always allowed in Family Link.
-- Unlimited (unlimited.py) holds nothing while it runs. Right after a start a limit reached today stays held while the
-  sources settle, as it does all day (the reached apps are kept with the rules).
+- Unlimited (unlimited.py) holds nothing while it runs, and the minutes used while it runs aren't counted toward the
+  app's limit afterwards, as for budgets: each rule's count goes through Unlimited's exclusion next to the groups'
+  (counted_keys). A rule set while a window lasts counts from then on in it. Right after a start a limit reached today
+  stays held while the sources settle, as it does all day (the reached apps are kept with the rules).
 """
 
 from __future__ import annotations
@@ -282,6 +284,8 @@ EVENT_REACHED = "hearth_app_limit_reached"
 APP_LIMIT = "app_limit"
 # The state document's groups for an app limit used up
 DOCUMENT_PREFIX = "app_limit:"
+# An app limit's count next to the groups', for Unlimited to leave its minutes out (never a group id: those are slugs)
+COUNTED_PREFIX = "app_limit_minutes:"
 SCHOOL_DAYS = "weekday"
 OTHER_DAYS = "weekend"
 DAY_KINDS = (SCHOOL_DAYS, OTHER_DAYS)
@@ -395,18 +399,36 @@ class AppLimits:
 
     def minutes_used(self, day: Any, app: str) -> float:
         """The app's minutes today, every device and source summed (each device's own count already takes each
-        app's most seconds of its sources once)."""
+        app's most seconds of its sources once), without the minutes Unlimited left out (counted_keys)."""
+        counted = getattr(day, "app_seconds", None) if day is not None else None
+        if counted and app in counted:
+            return counted[app] / 60
+        return self._seconds(day.devices if day is not None else {}, app) / 60
+
+    def _seconds(self, devices: dict[str, Any], app: str) -> float:
         from .sources import title_key
 
         keys = self.keys_of(app)
         targets = keys | {title_key(self.household.titles, k) for k in keys}
         matches = getattr(getattr(self.household, "app_links", None), "matches", None)
         seconds = 0.0
-        for usage in (day.devices.values() if day is not None else ()):
+        for usage in devices.values():
             for item, value in usage.items.items():
                 if item in targets or (matches is not None and matches(app, item)):
                     seconds += float(value)
-        return seconds / 60
+        return seconds
+
+    def counted_keys(self, person: str, devices: dict[str, Any]) -> dict[str, float]:
+        """Today's seconds of each of the person's rules, as keys next to the groups' (COUNTED_PREFIX + app, 0 too):
+        Unlimited (unlimited.py) leaves its minutes out of them as it does of budgets. Empty for no rule."""
+        return {f"{COUNTED_PREFIX}{app}": self._seconds(devices, app) for app in self.limits.get(person, {})}
+
+    @staticmethod
+    def split_counted(seconds: dict[str, float]) -> tuple[dict[str, float], dict[str, float]]:
+        """[seconds] with counted_keys in it, split: (the groups', {app: seconds})."""
+        groups = {k: v for k, v in seconds.items() if not k.startswith(COUNTED_PREFIX)}
+        apps = {k[len(COUNTED_PREFIX):]: v for k, v in seconds.items() if k.startswith(COUNTED_PREFIX)}
+        return groups, apps
 
     # Each recompute
 

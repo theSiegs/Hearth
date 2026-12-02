@@ -682,8 +682,8 @@ ends it), `include_bedtime`, `reason`}; `hearth.unlimited_end` {`person` or `peo
 It's always over at midnight.
 
 While it lasts nothing Hearth holds for daily time or a category's limit holds the kid (it's an allow of daily time:
-[Exceptions](#exceptions)), and **the minutes used aren't counted**: daily time, every limit and bonus time pick up
-exactly where they were when it started ("Limits back on · 1 h 10 min left today"). Bedtime, School time and Pause
+[Exceptions](#exceptions)), and **the minutes used aren't counted**: daily time, every limit (Hearth's app limits
+too) and bonus time pick up exactly where they were when it started ("Limits back on · 1 h 10 min left today"). Bedtime, School time and Pause
 screens still lock the kid; with `include_bedtime`, bedtime is lifted for the window too (Family Link's bedtime moved,
 [Extra time at bedtime](#extra-time-at-bedtime)).
 
@@ -1271,7 +1271,8 @@ Every app. `hearth/config` carries it as `app_limits`.
   its category's hold, not its own limit), nor does its category's bonus. Once reached it stays reached: a later
   reading that shows fewer minutes or leaves the app out (a source settling after a start, a count revised down)
   doesn't let it go, and only a limit higher than the one it was reached at does (both kept with the rules, over a
-  restart). Unlimited holds nothing while it runs.
+  restart). Unlimited holds nothing while it runs, and the minutes used while it runs don't count toward the app's
+  limit afterwards, the same way they don't count toward budgets (a limit set while it runs counts from then on).
 - **No native write.** Hearth never writes a Family Link or Family Safety app limit for its own limit (no native
   backstop, by design): `pause_app` keeps and puts back whatever a parent set there. A parent's own limit of
   the app stays theirs and is named in the answer (`native`); one lower than Hearth's cuts in first, and

@@ -8,6 +8,7 @@
 ### Home Assistant integration
 
 - **An app limit reached stays reached.** Once an app has used up its Hearth app limit (`hearth.set_app_limit`), it stays held until midnight, a higher limit or the limit taken off. A later reading that counts fewer minutes for the app or leaves it out no longer lets it go the same day.
+- **Unlimited minutes don't count toward an app limit.** Minutes a kid uses while they have Unlimited no longer count toward an app's own limit afterwards, the same way they don't count toward daily time and categories. A limit set while Unlimited runs counts from when it was set.
 - **A Hearth TV asks before it unpairs.** A TV told that Hearth was removed (410 `removed`), or that has had no working Hearth for a week, no longer unpairs itself: it asks an adult in its notification Bell, with the Parent PIN, and asks again every 24 hours until answered or Hearth answers normally again (Hearth TV's next release; the contract says so).
 
 ## 2026.12.01
