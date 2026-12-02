@@ -9,6 +9,7 @@
 
 - **An app limit reached stays reached.** Once an app has used up its Hearth app limit (`hearth.set_app_limit`), it stays held until midnight, a higher limit or the limit taken off. A later reading that counts fewer minutes for the app or leaves it out no longer lets it go the same day.
 - **Unlimited minutes don't count toward an app limit.** Minutes a kid uses while they have Unlimited no longer count toward an app's own limit afterwards, the same way they don't count toward daily time and categories. A limit set while Unlimited runs counts from when it was set.
+- **Always allowed refuses an app with an app limit.** `hearth.always_allow` now refuses an app that has a Hearth app limit for the kid (`hearth.set_app_limit`), as `hearth.set_app_limit` already refused an app Hearth keeps always allowed. The error names the limit ("WhatsApp for Sam (60 min a day)") and says to take it off first with `hearth.set_app_limit` and `minutes: null`.
 - **A Hearth TV asks before it unpairs.** A TV told that Hearth was removed (410 `removed`), or that has had no working Hearth for a week, no longer unpairs itself: it asks an adult in its notification Bell, with the Parent PIN, and asks again every 24 hours until answered or Hearth answers normally again (Hearth TV's next release; the contract says so).
 
 ## 2026.12.01

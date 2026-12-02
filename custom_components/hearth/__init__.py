@@ -632,6 +632,11 @@ def _register_app_blocks(hass: HomeAssistant, loaded_household) -> None:
             held = sorted({a for p in people for a in apps if a in blocks.adult.get(p, {})})
             if held:
                 raise ServiceValidationError(f"Hearth blocks these (hearth.block_app): unblock them first: {', '.join(held)}")
+            # The reverse of hearth.set_app_limit refusing an app Hearth keeps Always allowed
+            from .app_limits import limited_for_always_allow
+
+            if limited := limited_for_always_allow(household, apps, people):
+                raise ServiceValidationError(limited)
         options = dict(household.options)
         current = household.always.configured()
         if apps:

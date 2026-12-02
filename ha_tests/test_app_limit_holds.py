@@ -467,3 +467,24 @@ async def test_set_app_limit_refuses_what_hearth_never_holds(
         await _limit(hass, 60, people=["person.nobody"])
     # Taking a limit off Glint is fine (there's none)
     await _limit(hass, None, app=GLINT)
+
+
+async def test_always_allow_refuses_an_app_with_a_hearth_app_limit(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """The reverse of set_app_limit refusing an app Hearth keeps Always allowed: Always allowed is unlimited time, so
+    it would never let the limit hold."""
+    await _sam(hass, hass_client_no_auth, freezer)
+    await _limit(hass, 60, days="school_days")
+    with pytest.raises(ServiceValidationError) as err:
+        await _call(hass, "always_allow", {"apps": [WHATSAPP]}, True)
+    message = str(err.value)
+    assert "app limit" in message and "60 min on school days" in message
+    assert "hearth.set_app_limit" in message and "minutes: null" in message
+    assert WHATSAPP not in (_household(hass).always.configured() or {})
+    # Taking one off the list is never refused
+    await _call(hass, "always_allow", {"apps": [WHATSAPP], "remove": True}, True)
+    # With the limit taken off it's kept always allowed
+    await _limit(hass, None)
+    answer = await _call(hass, "always_allow", {"apps": [WHATSAPP], "people": [SAM]}, True)
+    assert WHATSAPP in answer["always_allowed"]

@@ -1154,6 +1154,34 @@ def check_app(household: Household, app: str, people: list[str]) -> None:
         )
 
 
+def limited_for_always_allow(household: Household, apps: list[str], people: list[str]) -> str | None:
+    """hearth.always_allow's refusal of apps Hearth has an app limit on (the reverse of check_app): Always allowed is
+    unlimited time in Family Link, so the limit could never hold. Says each one, its limit and how to take it off;
+    None when there's none."""
+    limits = household.app_limits
+    found = []
+    for person in people:
+        for app in apps:
+            rule = limits.rule_of(person, app)
+            if rule is None:
+                continue
+            days = limits.limits.get(person, {}).get(rule) or {}
+            school, other = days.get(SCHOOL_DAYS), days.get(OTHER_DAYS)
+            if school == other:
+                said = f"{school} min a day"
+            else:
+                said = ", ".join(
+                    f"{m} min on {kind}" for m, kind in ((school, "school days"), (other, "other days")) if m is not None
+                )
+            found.append(f"{limits.name_of(rule, person)} for {household.person_name(person)} ({said})")
+    if not found:
+        return None
+    return (
+        f"Hearth has an app limit on {'; '.join(found)}: take it off first (hearth.set_app_limit with minutes: null "
+        "for that app and kid), then keep it always allowed"
+    )
+
+
 def async_register_services(hass, loaded_household) -> None:
     """hearth.clear_app_limit, hearth.set_app_limit and hearth.link_app (adults only, like Hearth's other
     services)."""

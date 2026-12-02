@@ -1173,7 +1173,9 @@ apps Always allowed in Family Link for every kid with Family Link (`always_allow
   Phone for every kid. `hearth.always_allow` (adults only) changes it: `apps` (package names) for `people` (every kid
   when left out), `remove: true` to take them off, `bedtime` (below). An app Hearth blocks (`hearth.block_app`) is
   refused until it's unblocked, and `hearth.block_app` refuses an app Hearth keeps Always allowed for that kid (Glint
-  is never blocked anyway). Hearth's page has an "Always allowed by Hearth" card: each kid's apps and where each
+  is never blocked anyway). An app with a Hearth app limit for the kid (`hearth.set_app_limit`, App limits) is
+  refused too, naming the limit, until it's taken off (`minutes: null`): Always allowed is unlimited time, so the
+  limit could never hold. `hearth.set_app_limit` refuses the reverse. Hearth's page has an "Always allowed by Hearth" card: each kid's apps and where each
   stands, the bedtime setting, and Keep always allowed after a parent's change. `hearth/config` carries it as
   `always_allowed`.
 - **Written once, when installed.** Hearth writes `familylink.set_app_daily_limit` (`minutes: -2`) for an app that is
@@ -1285,7 +1287,8 @@ Every app. `hearth/config` carries it as `app_limits`.
   parent made Always allowed in Family Link (never paused, as for a budget); an Android app of a kid with no Family
   Link (only Hearth's own TVs and phones hold it).
 - Refused: an app Hearth never holds (its own, Family Link's, the system's, keyboards, launchers, the Accessibility
-  apps) and one it keeps Always allowed for the kid. Taking a limit off always works.
+  apps) and one it keeps Always allowed for the kid. Taking a limit off always works. The reverse too:
+  `hearth.always_allow` refuses an app with a Hearth app limit for the kid, naming the limit.
 - `hearth.explain` of an app held by its limit: `blocked_by` has `{kind: app_limit, by: "hearth.set_app_limit",
   provider: "Hearth", app, limit_minutes, used_minutes, until, fix: "hearth.set_app_limit"}`.
 
