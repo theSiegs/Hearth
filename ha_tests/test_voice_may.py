@@ -201,7 +201,9 @@ async def test_the_stricter_risk_class_wins(hass: HomeAssistant) -> None:
     assert await risk(MEDIUM, action_class="low") == "medium"
     # Unknown domains and services are medium
     assert await risk("frobnicator.spin") == "medium"
-    assert await risk("homeassistant.turn_on", entity_ids=["light.kitchen"]) == "medium"
+    # A generic action takes its risk from what it targets
+    assert await risk("homeassistant.turn_on", entity_ids=["light.kitchen"]) == "low"
+    assert await risk("homeassistant.turn_on") == "medium"
     # An entity's own domain counts too
     assert await risk("homeassistant.turn_on", entity_ids=["lock.front_door"]) == "high"
     assert await risk("input_boolean.turn_on") == "medium"

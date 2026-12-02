@@ -135,6 +135,9 @@ def voice_is_permission(policy: dict[str, Any], person: str | None) -> bool:
 # Risk
 
 
+GENERIC_DOMAINS = frozenset({"homeassistant"})
+
+
 def _stricter_risk(a: str, b: str) -> str:
     return a if RISKS.index(a) >= RISKS.index(b) else b
 
@@ -157,6 +160,10 @@ def classify(hass: HomeAssistant, action: str, entity_ids: list[str]) -> tuple[s
     entity's (its domain and the integration it belongs to)."""
     domain, service = action.split(".", 1)
     risk, screen_time = _domain_risk(domain, service)
+    if domain in GENERIC_DOMAINS and entity_ids and risk == MEDIUM:
+        # homeassistant.turn_on and the like (what Assist's intents call) act on whatever they target: the
+        # entities decide, not the generic domain.
+        risk = LOW
     registry = er.async_get(hass)
     for entity_id in entity_ids:
         entity_domain = entity_id.split(".", 1)[0]

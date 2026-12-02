@@ -3849,6 +3849,8 @@ refused.
 the strictest wins; the caller's `action_class` wins only when it's stricter still.
 - Low: `light`, `media_player`, `timer`, `weather`, `todo`, `shopping_list`, `conversation`.
 - Medium: `cover`, `climate`, `fan`, `scene`, `script`, `switch`, `vacuum`, `input_*`, and any domain not listed.
+  A generic action such as `homeassistant.turn_on` (what Assist's intents call) takes its risk from the entities it
+  targets; with no entities it is medium.
 - High: `lock`, `alarm_control_panel`, `camera`; a garage (a cover whose device class is `garage`, or any entity id
   with "garage" in it); a purchase (a service whose name has "purchase" or "buy"); and **screen time**: anything in
   `hearth`, `familylink`, `microsoft_family_safety` or `nintendo_parental_controls`, or an entity of one of them.
