@@ -87,7 +87,7 @@ def _removed_event(hass: HomeAssistant) -> asyncio.Event:
 @callback
 def mark_removed(hass: HomeAssistant) -> None:
     """The household was deleted (async_remove_entry only): the device views say so, 410 "removed", and a paired TV
-    unpairs at once. Never on an unload or a reload."""
+    asks an adult whether to unpair. Never on an unload or a reload."""
     _removed_event(hass).set()
 
 
@@ -109,7 +109,7 @@ def removed(hass: HomeAssistant) -> bool:
 def _no_hub(hass: HomeAssistant) -> web.Response:
     """What a device view answers with no household loaded. 503 "not_set_up" while it loads (a restart, a reload
     after an options change, an update): not a refusal, or the device would unpair. 410 "removed" only once the
-    household was deleted: the device unpairs at once. Answered before the secret is checked (there is none to
+    household was deleted: a TV then asks an adult whether to unpair. Answered before the secret is checked (there is none to
     check it against), so it says nothing a device is owed alone."""
     if removed(hass):
         return _error(HTTPStatus.GONE, "removed")

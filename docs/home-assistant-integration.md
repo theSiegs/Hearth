@@ -3524,7 +3524,7 @@ Assistant's IP ban. The 200 answer carries the device's state document, `{"ok": 
 [What a device gets](#what-a-device-gets)). Every device endpoint answers 503 `not_set_up` while the integration is
 loading: try again, don't unpair. Once the Hearth integration is deleted from Home Assistant (not unloaded, reloaded
 or switched off) they answer 410 `removed` instead, until Home Assistant restarts or a household is set up again:
-the pairing is over, and a Hearth TV unpairs at once. A TV with screen-time rules of its own (set before it was paired, household-sync.md "Screen time without Home
+the pairing is over, and a Hearth TV asks an adult (Parent PIN) whether to unpair, again every 24 hours; it never unpairs itself. A TV with screen-time rules of its own (set before it was paired, household-sync.md "Screen time without Home
 Assistant") sends them as `local_rules`, `{"<profile_id>": {"all": {"weekday", "weekend"}, "groups": [{"id",
 "weekday", "weekend"}]}}`: once a profile is mapped to a kid who has no budgets yet, they become that kid's budgets
 (only the groups Home Assistant has; bedtime isn't taken), with a notification. Each TV profile is taken or passed

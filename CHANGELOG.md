@@ -3,6 +3,12 @@
 > **Draft.** Hearth is in early development and this document is a draft: features, settings and
 > setup steps may change or be incomplete.
 
+## Unreleased
+
+### Home Assistant integration
+
+- **A Hearth TV asks before it unpairs.** A TV told that Hearth was removed (410 `removed`), or that has had no working Hearth for a week, no longer unpairs itself: it asks an adult in its notification Bell, with the Parent PIN, and asks again every 24 hours until answered or Hearth answers normally again (Hearth TV's next release; the contract says so).
+
 ## 2026.12.01
 
 ### Home Assistant integration

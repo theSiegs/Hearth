@@ -89,9 +89,12 @@ answers 401 for a moment while it restarts (TV: HaIntegration.java:42-49, 344-35
 `ha_integration_left` and forgets the YouTube blocks Home Assistant set (HaIntegration.java:268-288, 558-566). 429
 and network failures never unpair.
 
-**A removed household.** A removed household answers 410 `removed` until Home Assistant restarts; the TV unpairs at
-once. It also unpairs after 7 days and 200 status answers of only 404 or 503 `not_set_up`. Neither sets
-`ha_integration_left`, so a household set up again pairs the TV with the others.
+**A removed household.** A removed household answers 410 `removed` until Home Assistant restarts. The TV never
+unpairs itself: on a 410, or after 7 days and 200 status answers of only 404 or 503 `not_set_up`, it asks an adult in
+its notification Bell whether to stop using Home Assistant. Unpair (with the Parent PIN) unpairs it, not as leaving
+on purpose (no `ha_integration_left`), so a household set up again pairs the TV with the others. Keep asks again after
+24 hours, and any 2xx status drops the question. Until then the TV stays paired under its offline rules. Kids
+profiles never see or answer it (TV: HaUnpairAsk.java).
 
 - Home Assistant: deleting the Hearth integration (`async_remove_entry`, never an unload or a reload) marks it, and
   every route under `/api/hearth/device/<id>/` then answers 410 `{"error": "removed"}` in place of 503 `not_set_up`,
@@ -100,8 +103,8 @@ once. It also unpairs after 7 days and 200 status answers of only 404 or 503 `no
   its own 404. It goes when a household is set up again, and it never shows while any household entry is still
   there (loading, reloading, failed, switched off): those answer 503 `not_set_up` as before (HA: api.py `removed`,
   `_no_hub`; `ha_tests/test_removed.py`). Pairing routes are unchanged (`POST /api/hearth/pair` 404 `not_set_up`).
-- TV: one 410 `removed` to a status post unpairs it (TV: HaIntegration.java `saysRemoved`, `integrationRemoved`,
-  `postStatus`); a 410 to the long poll counts as changed, so the status is posted at once and hears it. 404 (Home
+- TV: a 410 `removed` to a status post puts the question to an adult (TV: HaIntegration.java `saysRemoved`,
+  HaUnpairAsk.java); a 410 to the long poll waits as on an error, and the next status post hears it. 404 (Home
   Assistant's own: the integration isn't loaded) and 503 `not_set_up` count toward the 7 days and 200 answers, by
   Hearth's time, and any other answer starts the count again (`saysNoIntegration`, `goneLongEnough`,
   `UNPAIR_AFTER_GONE_MS`, `UNPAIR_AFTER_GONE_ANSWERS`).
@@ -204,8 +207,9 @@ host, port, MAC, name and `noise_psk` for ESPHome's own setup.
   (HA: api.py:740-780; wait.py:1-31). Pairings, people, watch, notices and commands wake it. The TV holds one while
   paired and its screen is on (timeout 50), posts its status on `changed: true`, asks again at once on `false`,
   retries in 30 s on an error and in 10 min on 404 (TV: HaStatusReporter.java:81-89, 211-263; HaIntegration.java:371-393).
-  A reload ends a held wait with `false`; a removed household ends it with 410 `removed`, which the TV takes as
-  changed ([Pairing and tickets](#pairing-and-tickets), A removed household).
+  A reload ends a held wait with `false`; a removed household ends it with 410 `removed`, after which the TV waits
+  as on an error and its status raises the question ([Pairing and tickets](#pairing-and-tickets), A removed
+  household).
 - **ntfy push** (`push` cap) is for phones only; the TV doesn't declare it (HA: push.py).
 
 ## Home Assistant -> TV
@@ -271,8 +275,8 @@ Where the code differs from the decision, or the behaviour is undefined (TV path
 3. **`tomorrow.daily_minutes` isn't read**; daily time comes only from a `tomorrow.groups` entry `all`
    (HaAllowance.java:688-706 vs HA household.py, `_tomorrow_document`).
 4. **Closed: no staleness limit.** A lock with no `until` holds 24 h and a pause with none doesn't reach a new day
-   (the table above). The last word itself is kept until the TV unpairs, which a removed household now makes it do
-   ([Pairing and tickets](#pairing-and-tickets)).
+   (the table above). The last word itself is kept until the TV unpairs, which an adult can now do when a removed
+   household makes the TV ask ([Pairing and tickets](#pairing-and-tickets)).
 5. **Closed: minutes weren't shared across TVs while paired and offline.** The other TVs' `usage` entries since the
    word count too (the table above).
 6. **The offline tail across midnight is lost**: only today's `usage_today` is ever sent, so yesterday's time counted
@@ -282,8 +286,9 @@ Where the code differs from the decision, or the behaviour is undefined (TV path
    household.py:3363-3366; limits.py:720-742). The import is per TV and profile, not once per household.
 8. **A paired TV's profile missing from the document** (a kid mapped to nobody, or not yet posted) has no limits at all,
    with no local fallback; an ask gets `no_person` (HaAllowance.java:415-438, 808-809; HaIntegration.java:547).
-9. **Closed: a removed integration never unpaired.** 410 `removed` unpairs at once, and so do 7 days and 200
-   answers of only 404 or 503 `not_set_up` ([Pairing and tickets](#pairing-and-tickets)).
+9. **Closed: a removed integration never unpaired.** 410 `removed`, or 7 days and 200 answers of only 404 or 503
+   `not_set_up`, makes the TV ask an adult whether to unpair; it never unpairs itself
+   ([Pairing and tickets](#pairing-and-tickets)).
 10. **Hearth's day.** The TV sends its own `day` and ignores the answer's `day` and `clock_off`; it doesn't send
     `utc_offset_minutes` ([device-api.md](device-api.md#hearths-day-additive-within-contract-3) says a client should
     count from Hearth's day) (TvClock.java:10-22; HaStatusReporter.java:625-649).
