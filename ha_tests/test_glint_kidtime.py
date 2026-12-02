@@ -203,6 +203,7 @@ async def test_every_push_carries_the_person_and_kind(
     assert (data["hearth_kind"], data["hearth_person"], data["hearth_people"]) == ("notify", "", [])
     # One person's notice: the event's about is as before
     household.hub.attention.notify(Item("hearth_place_x", "Sam is home", audience=ADULTS, about={"person": SAM}))
+    await hass.async_block_till_done()
     assert events[-1]["about"] == {"person": SAM}
 
 
