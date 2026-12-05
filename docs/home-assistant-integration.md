@@ -3108,7 +3108,7 @@ redrawn part, and focus stays on the same button across a redraw.
   changed their limits in the Family Link app.", "Hearth is blocking 46 apps on Sam's Family Link devices because
   Games ran out."), **This week** and their to-do list.
 - **More time** (one sheet for every kind of extra time: a second bottom sheet on a phone, a dialog on a wide page):
-  **For** the category that's stopping them or **Anything** (other limited categories as "Or for: YouTube ·
+  **For** the category that's stopping them (one that has run out; otherwise it opens on Anything) or **Anything** (other limited categories as "Or for: YouTube ·
   Streaming"; no row when the kid has no category limits), **+15 min / +30 min / +1 h**, a **rest of today** button,
   a line saying what the choice will do (and "25 min over: +30 leaves 5"), then **Take 15 min away** and **Free play
   until a time (not counted) ›** (until a time or turned off, with or without bedtime). One tap gives, with Undo; the

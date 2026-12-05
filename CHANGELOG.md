@@ -7,6 +7,7 @@
 
 ### Home Assistant integration
 
+- More time opens on Anything unless a category has run out. Before, it opened on whichever category would end first (often YouTube), so +1 h raised that category's limit instead of adding time for any app.
 - Voice may: kids may now do medium-risk actions by voice (locks, garage doors, covers, the thermostat, scenes),
   and calendars are low risk. Network, admin and system changes are high risk now. Screen time still needs an adult's
   approval, and an unknown voice still gets the strictest rules of whoever is home.

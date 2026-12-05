@@ -786,8 +786,10 @@ class HearthPanel extends HTMLElement {
     const dailyOut = dailyLimited && (all.minutes_left <= 0 || all.state === "out");
     const cats = (t.categories || []).filter((c) => c.limit_today !== null && c.limit_today !== undefined);
     const b = this._binding(s);
-    // The category that's stopping them, else the one closest to its limit
-    const stopping = cats.find((c) => b && c.id === b.id) || cats.find((c) => c.left === 0) || null;
+    // The category that's stopping them: one that has run out. A category that merely ends before daily time (the
+    // binding one, still with time left) isn't stopping anyone, so More time then opens on Anything.
+    const stopping =
+      cats.find((c) => b && c.id === b.id && (c.left === 0 || b.state === "out")) || cats.find((c) => c.left === 0) || null;
     const closest = [...cats].sort((x, y) => (x.left ?? 1e9) - (y.left ?? 1e9))[0] || null;
     return { t, all, dailyLimited, dailyOut, cats, stopping, closest };
   }

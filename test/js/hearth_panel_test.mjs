@@ -704,6 +704,24 @@ test("More time opens on what's stopping them: For Games or Anything, +15 / +30 
   assert.equal(p._sheetOpen, true);
 });
 
+test("More time opens on Anything when no category has run out, even if one ends before daily time", async () => {
+  // YouTube ends first (binding) but still has time left: an adult tapping More time means more time in general
+  const { p } = moreTime({
+    binding: { group: "youtube", minutes_left: 20 },
+    time: {
+      today_left: 31, today_minutes: 180, bonus: 0, origins: [],
+      categories: [
+        { id: "games", name: "Games", limit: 120, limit_today: 120, raised: false, until: null, left: 40, used: 80 },
+        { id: "youtube", name: "YouTube", limit: 60, limit_today: 60, raised: false, until: null, left: 20, used: 40 },
+      ],
+    },
+  });
+  await p._act("mt-open", { dataset: { person: "person.sam" } });
+  const mt = mtOf(p._page());
+  assert.match(mt, /data-group="all" aria-checked="true"/);
+  assert.equal(p._mtPlan("person.sam", p._mtFor(p._summaryPerson("person.sam")), "60").service, "add_time");
+});
+
 test("More time maps each choice to the service that helps now, each with Undo", async () => {
   // Games with daily time left: a raised limit; its Undo ends just that raise
   let { p, ws, calls } = moreTime();
