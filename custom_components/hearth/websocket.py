@@ -149,6 +149,8 @@ def summary(hub) -> dict[str, Any]:
         if person in household.todos.kids():
             people[-1]["todo"] = household.todos.counts(person)
             people[-1]["balance_cents"] = household.todos.balance_cents(person)
+            # Any change to the lists or the ledger (an edit elsewhere): read hearth/todo/list again
+            people[-1]["todo_version"] = household.todos.version
         # Today's minutes per counted device and per app or title (each device's time once, as counted)
         if day is not None:
             people[-1]["devices_today"], people[-1]["apps_today"] = _today_by_device_and_app(household, person, day)

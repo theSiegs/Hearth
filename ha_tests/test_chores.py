@@ -569,3 +569,21 @@ def test_a_bad_start_is_said_not_raised(hass: HomeAssistant) -> None:
 
     with pytest.raises(ChoreError):
         _clean_repeat({"kind": "every_n", "n": 3, "start": "x"})
+
+
+async def test_the_summary_s_todo_version_moves_with_an_edit_that_keeps_the_counts(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, hass_ws_client: WebSocketGenerator
+) -> None:
+    await _kids(hass, hass_client_no_auth)
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": "hearth/todo/task/save", "person": "person.sam", "title": "Feed the cat"})
+    saved = (await ws.receive_json())["result"]
+    before = _summary_person(hass, "person.sam")
+    # A new title: the same counts and balance, so only the version says the list changed
+    await ws.send_json(
+        {"id": 2, "type": "hearth/todo/task/save", "task_id": saved["id"], "person": "person.sam", "title": "Feed the dog"}
+    )
+    assert (await ws.receive_json())["success"]
+    after = _summary_person(hass, "person.sam")
+    assert after["todo"] == before["todo"] and after["balance_cents"] == before["balance_cents"]
+    assert after["todo_version"] > before["todo_version"]

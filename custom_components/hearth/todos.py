@@ -191,6 +191,9 @@ class ChoreBook:
         self.hass = hass
         self.household = household
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"hearth.todo.{entry_id}")
+        # Goes up with every change to a list or the ledger (not kept): the household summary's todo_version, so a
+        # phone sees an edit made elsewhere that leaves the counts as they were
+        self.version = 0
         self.tasks: dict[str, dict[str, Any]] = {}
         # Occurrence id -> {person, task, day, at, user, via, actor, granted (ledger key or None)}
         self.done: dict[str, dict[str, Any]] = {}
@@ -813,6 +816,7 @@ class ChoreBook:
     # After a change
 
     def _changed(self, recompute: bool = False) -> None:
+        self.version += 1
         self._save()
         if recompute:
             self.household.recompute()

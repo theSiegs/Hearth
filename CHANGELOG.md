@@ -3,6 +3,15 @@
 > **Draft.** Hearth is in early development and this document is a draft: features, settings and
 > setup steps may change or be incomplete.
 
+## Unreleased
+
+### Home Assistant integration
+
+- Every adult on Hearth's page can now run a kid's chores from their phone (tick, give, undo, edit), not only Home
+  Assistant administrators. Kids still can't.
+- The household summary has a `todo_version` per kid that goes up with any change to their list or ledger, so a phone
+  sees an edit made elsewhere even when the counts stay the same.
+
 ## 2026.12.04
 
 ### Home Assistant integration

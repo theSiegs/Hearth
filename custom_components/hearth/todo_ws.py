@@ -1,10 +1,12 @@
 """The to-do lists' commands (todos.py): hearth.chore_undo for the adults' Undo button, and the panel's WebSocket
 commands (its Chores card): a kid's list and ledger, a task saved or removed, an item ticked, a reward given or undone,
-money paid out or adjusted, and the daily caps. Administrators only, as the rest of the panel; the service checks the
-adult as every Hearth service does (auth.py)."""
+money paid out or adjusted, and the daily caps. Adults only: an administrator or a user whose person is an adult on
+Hearth's page (auth.py), as hearth/household reads it, so a parent's phone (Glint) can run the chores; the service checks
+the adult as every Hearth service does."""
 
 from __future__ import annotations
 
+from functools import wraps
 from typing import Any
 
 import voluptuous as vol
@@ -14,7 +16,8 @@ from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
-from .auth import register_service
+from .adult_offer import note_refused
+from .auth import is_adult_user, register_service
 from .const import DOMAIN
 from .todos import ADJUST, ADULT, CONF_CHORE_CAPS, MAX_REWARD_MINUTES, PAID, REPEATS, SERVICE_CHORE_UNDO, Actor, ChoreError
 
@@ -40,6 +43,23 @@ def _hub(hass: HomeAssistant):
     return entries[0].runtime_data if entries else None
 
 
+def _adults_only(func):
+    """As websocket_api.require_admin, for every adult: an administrator, or a user whose person is an adult on
+    Hearth's page. Anyone else is refused (and may be an adult nobody marked yet: the administrators are asked once)."""
+
+    @wraps(func)
+    def check(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Any:
+        hub = _hub(hass)
+        if not is_adult_user(hass, hub, connection.user):
+            if hub is not None:
+                note_refused(hass, hub, connection.user, connection)
+            connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
+            return None
+        return func(hass, connection, msg)
+
+    return check
+
+
 def _adult(connection) -> Actor:
     return Actor(ADULT, user_id=connection.user.id, via="panel")
 
@@ -61,7 +81,7 @@ def _book(hass: HomeAssistant, connection, msg):
     return hub.household.todos
 
 
-@websocket_api.require_admin
+@_adults_only
 @websocket_api.websocket_command({vol.Required("type"): "hearth/todo/list", vol.Required("person"): _PERSON})
 @callback
 def ws_list(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -70,7 +90,7 @@ def ws_list(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
         connection.send_result(msg["id"], {**book.view(msg["person"]), "caps": book.caps()})
 
 
-@websocket_api.require_admin
+@_adults_only
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "hearth/todo/task/save",
@@ -93,7 +113,7 @@ def ws_task_save(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     _run(connection, msg, lambda: book.save_task(data, _adult(connection)))
 
 
-@websocket_api.require_admin
+@_adults_only
 @websocket_api.websocket_command({vol.Required("type"): "hearth/todo/task/delete", vol.Required("task_id"): cv.string})
 @callback
 def ws_task_delete(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -101,7 +121,7 @@ def ws_task_delete(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
         _run(connection, msg, lambda: book.delete_task(msg["task_id"], _adult(connection)))
 
 
-@websocket_api.require_admin
+@_adults_only
 @websocket_api.websocket_command(
     {vol.Required("type"): "hearth/todo/check", vol.Required("item"): cv.string, vol.Required("done"): bool}
 )
@@ -112,7 +132,7 @@ def ws_check(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
         _run(connection, msg, lambda: {"granted": book.check(msg["item"], msg["done"], _adult(connection))})
 
 
-@websocket_api.require_admin
+@_adults_only
 @websocket_api.websocket_command({vol.Required("type"): "hearth/todo/give", vol.Required("item"): cv.string})
 @callback
 def ws_give(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -121,7 +141,7 @@ def ws_give(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
         _run(connection, msg, lambda: book.give(msg["item"], _adult(connection)))
 
 
-@websocket_api.require_admin
+@_adults_only
 @websocket_api.websocket_command({vol.Required("type"): "hearth/todo/undo", vol.Required("key"): cv.string})
 @callback
 def ws_undo(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -129,7 +149,7 @@ def ws_undo(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
         _run(connection, msg, lambda: book.undo(msg["key"], connection.user.id))
 
 
-@websocket_api.require_admin
+@_adults_only
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "hearth/todo/money",
@@ -149,7 +169,7 @@ def ws_money(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
         )
 
 
-@websocket_api.require_admin
+@_adults_only
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "hearth/todo/caps",

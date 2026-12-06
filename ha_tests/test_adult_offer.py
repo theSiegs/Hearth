@@ -391,3 +391,28 @@ async def test_the_answer_refuses_someone_who_no_longer_qualifies(hass: HomeAssi
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(DOMAIN, "adult_offer_answer", data, blocking=True, context=Context(user_id=alex.id))
     assert JORDAN not in hass.config_entries.async_entries(DOMAIN)[0].options["roles"]
+
+
+async def test_an_adult_who_isn_t_an_administrator_runs_the_chores(hass: HomeAssistant, hass_ws_client) -> None:
+    """hearth/todo/* as hearth/household: every adult on Hearth's page (a parent's phone runs the chores), never anyone
+    else."""
+    alex, jordan, sent = await _household(hass)
+    ws = await _ws_as(hass, hass_ws_client, jordan)
+    await ws.send_json({"id": 1, "type": "hearth/todo/list", "person": SAM})
+    refused = await ws.receive_json()
+    assert not refused["success"] and refused["error"]["code"] == "unauthorized"
+    # Refused here asks the administrators once, as a refused household read does
+    assert len(_offers(sent)) == 1
+    await _options(hass, roles={SAM: "kid", "person.alex": "adult", JORDAN: "adult"})
+    await ws.send_json({"id": 2, "type": "hearth/todo/list", "person": SAM})
+    listed = await ws.receive_json()
+    assert listed["success"], listed
+    await ws.send_json({"id": 3, "type": "hearth/todo/task/save", "person": SAM, "title": "Feed the cat"})
+    saved = await ws.receive_json()
+    assert saved["success"], saved
+    # A kid's own login is never an adult
+    kid = await hass.auth.async_create_user("Sam", group_ids=["system-users"])
+    hass.states.async_set(SAM, "home", {"friendly_name": "Sam", "user_id": kid.id})
+    kid_ws = await _ws_as(hass, hass_ws_client, kid)
+    await kid_ws.send_json({"id": 1, "type": "hearth/todo/list", "person": SAM})
+    assert (await kid_ws.receive_json())["error"]["code"] == "unauthorized"
