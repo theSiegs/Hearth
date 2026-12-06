@@ -58,7 +58,7 @@ A TV gets its state document as `state` in every status answer (`POST .../status
 [device-api.md](device-api.md) and [time-model.md](time-model.md)): `person`, `groups[]` (`id`, `name`,
 `minutes_left`, `apps`, `except`, `closed`, and paused or closed groups), `time`, `locked`, `lock`, `pause`,
 `bedtime_lifted`, `next_lock`, `never_held`, `never_paused`, `playing`, `schedule`, `share_app_data` (always false),
-`todo`, `request` (the latest ask, asks.py:122-133), `youtube_blocks`, `allow_ends`, and for a stretch without Home
+`todo`, `request` (the latest ask, asks.py:122-133), `youtube_blocks`, `allow_ends` (with `name`), `school_time_off` ([{day, from, text}]), and for a stretch without Home
 Assistant `lifts` and `tomorrow`. What a TV makes of each moment is pinned by the shared fixture's `moments`
 (`ha_tests/test_client_contract.py` here, `TvStateDocumentFixtureTest` there).
 

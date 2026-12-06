@@ -2211,6 +2211,8 @@ class Household:
             "youtube_blocks": self.watch.blocks_document(person),
             # Their own allows that end on a place: "ends when you get home". Never where they are
             **({"allow_ends": ends} if (ends := self._allow_ends(person)) else {}),
+            # School time an adult took off, today and later (the TV's "No School time today")
+            **({"school_time_off": offs} if (offs := self._school_time_off_document(person)) else {}),
         }
 
     def _lifts_document(self, person: str, day: PersonDay | None, membership, lifted: Lifted) -> list[dict[str, Any]]:
@@ -2298,12 +2300,34 @@ class Household:
                 "id": a.id,
                 "app": a.app,
                 "group": a.group,
+                # What's allowed, as the kid's device says it ("YouTube allowed · ends when you get home"); none for
+                # daily time, which says its own
+                **({"name": name} if (name := self._allowed_name(person, a.app, a.group)) else {}),
                 "until": dt_util.as_local(a.until[person]).isoformat(),
                 "text": self.places.ends_on_view(person, a.ends_on, you=True)["text"],
             }
             for a in self.allows.of(person)
             if a.ends_on
         ]
+
+    def _allowed_name(self, person: str, app: str | None, group: str | None) -> str | None:
+        if app:
+            return self.app_limits.name_of(app, person) or None
+        found = self.group(group) if group and group != ALL else None
+        return found.name if found else None
+
+    def _school_time_off_document(self, person: str) -> list[dict[str, Any]]:
+        """School time an adult took off for the person, today and later, as their devices show it ("No School time
+        today"): [{day, from (HH:MM or none: the whole day), text (an end on a place, the kid's own words)}]. Never the
+        adult's reason or the place itself."""
+        today = dt_util.now().date().isoformat()
+        out = []
+        for view in self.scheduler.offs_of(person):
+            if view["date"] < today:
+                continue
+            ends = self.places.ends_on_view(person, view.get("ends_on"), you=True) if view.get("ends_on") else None
+            out.append({"day": view["date"], "from": view.get("from"), **({"text": ends["text"]} if ends else {})})
+        return out
 
     def document_for(self, device_id: str) -> dict[str, Any]:
         """The device's state document: per TV profile (or, for a phone, its person) what's left today."""

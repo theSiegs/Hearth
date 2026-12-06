@@ -12,7 +12,7 @@ ignores fields it doesn't know.
 
 - Pairing (`POST /api/hearth/pair`, the poll, the device secret, `urls`, `person`, `role`), tickets and redeeming.
 - The status post and the state document: groups, `minutes_left`, `except`, `locked`, `lock`, `next_lock`, `pause`,
-  `request`, `kind`/`kind_set`, to-do counts, `allow_ends`, `playing`.
+  `request`, `kind`/`kind_set`, to-do counts, `allow_ends` (with `name`), `school_time_off`, `playing`.
 - Asks (`/ask`, `/wait`, `hearth.answer_request`), `verify_pin`, the household summary and `hearth/me`,
   `hearth.add_bonus`, `hearth.pause`, push "changed" pings (`caps: ["push"]`).
 

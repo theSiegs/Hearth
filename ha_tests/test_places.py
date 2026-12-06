@@ -248,6 +248,8 @@ async def test_arriving_home_ends_an_allow_and_takes_back_family_link_s_bonus(
     assert why["exceptions"][0]["ends_on"]["text"] == "ends when Sam gets home, or 21:00"
     document = _household(hass)._person_document("person.sam")
     assert [a["text"] for a in document["allow_ends"]] == ["ends when you get home"]
+    # Daily time says its own name on the device: none sent
+    assert "name" not in document["allow_ends"][0]
     assert "place" not in document and "school" not in str(document["allow_ends"])
 
     # One reading at home isn't enough; the second ends it, and Hearth's bonus goes back
@@ -382,6 +384,11 @@ async def test_arriving_at_school_puts_school_time_back(
     hass.states.async_set(SWITCH, "off")
     [view] = household.exceptions_of("person.sam")["school_time_off"]
     assert view["ends_on"]["text"] == "ends when Sam gets to school"
+    # The kid's devices hear it as theirs ("No School time today"): the day and the end in their words, never the
+    # adult's reason or the place itself
+    document = household._person_document("person.sam")
+    assert document["school_time_off"] == [{"day": "2026-11-09", "from": None, "text": "ends when you get to school"}]
+    assert "Late start" not in str(document["school_time_off"])
 
     freezer.move_to(_clock(monday, 9, 30))
     await _reading(hass, freezer, SCHOOL)

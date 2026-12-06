@@ -10,6 +10,9 @@
 - Setting a category's "limit raised today" number lower now ends the raises that no longer fit, instead of leaving a
   negative offset beside them. Before, setting it back to 0 and then ending the raise took its minutes off a second
   time (the limit went 60 minutes below normal).
+- Kids' TVs and phones now hear about School time an adult took off ("No School time today"), without the adult's
+  reason or the place, and an allow that ends at a place now says what's allowed ("YouTube allowed · ends when you get
+  home").
 
 ## 2026.12.03
 
