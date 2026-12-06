@@ -3,6 +3,14 @@
 > **Draft.** Hearth is in early development and this document is a draft: features, settings and
 > setup steps may change or be incomplete.
 
+## Unreleased
+
+### Home Assistant integration
+
+- Setting a category's "limit raised today" number lower now ends the raises that no longer fit, instead of leaving a
+  negative offset beside them. Before, setting it back to 0 and then ending the raise took its minutes off a second
+  time (the limit went 60 minutes below normal).
+
 ## 2026.12.03
 
 ### Home Assistant integration

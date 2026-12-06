@@ -867,6 +867,41 @@ def test_an_older_raise_to_migrates_to_the_same_limit() -> None:
     assert limits.raise_of("person.sam", "games").cap(60) == 150
 
 
+async def test_setting_the_number_to_0_ends_the_raise_so_ending_it_later_takes_nothing_more(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
+) -> None:
+    await _household_with_sam(hass, hass_client_no_auth)
+    await _set(hass, "video", 10)
+    household = _household(hass)
+    await _call(hass, "raise_cap", {"person": "person.sam", "category": "video", "minutes": 60})
+    raised = _origin(household, "raise")
+    # The adult sets "limit raised today" back to 0: the grant itself ends, no -60 offset is left against it
+    household.set_bonus("person.sam", "video", 0)
+    assert household.limits.bonus("person.sam", "video") == 0
+    assert household.limits.raise_of("person.sam", "video") is None
+    assert not any(o["id"] == raised and not o.get("ended_at") for o in household.limits.data.origins["person.sam"])
+    # So ending it afterwards is refused and the number stays 0, never -60
+    with pytest.raises(Exception):
+        await _end(hass, raised)
+    assert household.limits.bonus("person.sam", "video") == 0
+    # A raise of 20 lowered to 5 doesn't fit: it ends and the number's own 5 stays (no offset against a grant)
+    await _call(hass, "raise_cap", {"person": "person.sam", "category": "video", "minutes": 20})
+    household.set_bonus("person.sam", "video", 5)
+    assert household.limits.bonus("person.sam", "video") == 5
+    assert household.limits.grants("person.sam", "raise", "video", dt_util.now()) == []
+    # Of two raises, lowering to the older one's minutes ends just the newer
+    household.set_bonus("person.sam", "video", 0)
+    await _call(hass, "raise_cap", {"person": "person.sam", "category": "video", "minutes": 30})
+    await _call(hass, "raise_cap", {"person": "person.sam", "category": "video", "minutes": 15})
+    household.set_bonus("person.sam", "video", 30)
+    assert household.limits.raise_of("person.sam", "video").cap(10) == 40
+    left = household.limits.grants("person.sam", "raise", "video", dt_util.now())
+    assert [g["minutes"] for g in left] == [30]
+    # Ending that one takes its 30 off once: the number reads 0
+    await _end(hass, left[0]["id"])
+    assert household.limits.bonus("person.sam", "video") == 0
+
+
 async def test_the_numbers_ignore_expired_raises_and_to_raises(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:

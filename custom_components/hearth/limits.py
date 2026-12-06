@@ -868,9 +868,20 @@ class Limits:
         minutes = max(-MAX_BONUS, min(MAX_BONUS, minutes))
         if group != ALL:
             held = Raise.of(self.data.raises.get(person, {}).get(group)) or Raise()
-            grants = sum(
-                int(g.get("minutes") or 0) for g in self.grants(person, "raise", group, dt_util.now()) if g.get("to") is None
-            )
+            active = [g for g in self.grants(person, "raise", group, dt_util.now()) if g.get("to") is None]
+            # The number sets the total: the oldest "by" grants that fit in it stay, the others end (with their
+            # origins) and the adjustment makes up the rest. Never a negative offset beside a grant: ending that grant
+            # later would take its minutes off a second time
+            kept, room = [], max(0, minutes)
+            for g in active:
+                given = int(g.get("minutes") or 0)
+                if 0 < given <= room:
+                    kept.append(g)
+                    room -= given
+                else:
+                    self.end_grant(person, g["id"])
+                    self.end_origin(person, g["id"], None)
+            grants = sum(int(g.get("minutes") or 0) for g in kept)
             self.set_raise(person, group, Raise(minutes - grants, held.to, held.no_cap, held.until))
             return
         current = self.bonus(person, ALL)
