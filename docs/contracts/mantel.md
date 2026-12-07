@@ -29,7 +29,7 @@ answer = await asyncio.wait_for(future, 5)  # a timeout: the check is unavailabl
 - **`pin`:** a string of at most 32 characters.
 - **Answer:** Hearth sets the future's result on the event loop, never an exception, and skips a future that's already
   done or cancelled. The answer is one of:
-  - `{"person": "person.<id>"}`;
+  - `{"person": "person.<id>", "step_up_token": "<token>"}`: the token is for `hearth.may_act_as` (below);
   - `{"error": "no_pin"}`;
   - `{"error": "wrong_pin", "retry_in": <s>}` (`0` before any lockout);
   - `{"error": "locked_out", "retry_in": <s>}`;
@@ -38,6 +38,49 @@ answer = await asyncio.wait_for(future, 5)  # a timeout: the check is unavailabl
 - **Hearth not loaded:** nothing answers.
 - **Logging:** Hearth never logs the PIN. A websocket that carries a PIN into Mantel is logged whole by HA's own
   websocket debug logging when that is on, so that is Mantel's to keep off.
+
+## Acting as someone: `hearth.may_act_as`
+
+Whether someone may act as a person, such as playing that person's audiobooks from their account. The service
+answers and changes nothing; the caller enforces the answer. It is response only, and only calls with no user
+(Mantel's) and administrators may make it. Each answer fires `hearth_act_as_decision` {request, response} and logs one
+line. Neither ever carries a step-up token, only `step_up_checked_by`.
+
+Fields:
+
+- `action` (required): `domain.service`, such as `mantel.play_audiobook`. It is recorded; the rules are the same for
+  every action.
+- `target` (required): the `person.*` to act as.
+- `via` (required): `voice`, `phone` or `panel`.
+- `actor`: who is asking, when known.
+- `actor_source`: `login`, `voice_id`, `whereabouts` or `none` (the default).
+- `confidence`: 0 to 1, for `voice_id` and `whereabouts`.
+- `panel_person`: the panel's own person, if it has one.
+- `step_up_token`: from a passed Parent PIN check (above).
+
+Answer: `{allowed, act_as, step_up, step_up_accepts, reason, actor, actor_role, target_role, decision_id}`.
+
+- `act_as` is the target when allowed, else `null`.
+- `step_up` is `"adult_check"` or `null`. `step_up_accepts` is `["pin"]`, plus `"whereabouts"` on a panel.
+- `reason` is one of `self`, `adult_for_kid`, `adult_checked`, `kid_not_self`, `adult_not_other_adult`,
+  `adult_check_needed`, `unknown_actor`, `unknown_target`.
+- `actor` is the actor Hearth accepted, or `null`.
+
+Rules:
+
+- **Who the actor is.** A login names them outright on a phone or by voice; a panel's login is the panel's, never the
+  person in front of it. `voice_id` (by voice) and `whereabouts` (on a panel) name them at or above their medium
+  confidence floor, the floors `hearth.voice_may` uses. Anything else is an unknown actor.
+- **Phone or voice.** Acting as yourself is allowed. An adult may act as a kid, never as another adult. A kid acts only
+  as themselves. An unknown actor is refused with no step-up: a voice can't type a PIN.
+- **Panel** (a shared device):
+  - Acting as a kid or as `panel_person` needs an adult check: an adult named by Whereabouts, or a step-up token from
+    any adult's Parent PIN.
+  - Acting as another adult needs that adult: named by Whereabouts, or a token from their own PIN.
+- **The target** must be an adult or a kid on Hearth's page; anyone else is `unknown_target`.
+- **Step-up tokens.** They are one use and last 2 minutes. Only their hash is kept, and they are bound to the adult
+  whose PIN passed. A used, expired or unknown token counts as none. Only Mantel's signal answers one; Hearth's own
+  panel path doesn't.
 
 ## Kids' time
 

@@ -1412,6 +1412,51 @@ set_play_area:
 kids_time: {}
 
 # For Mantel (voice_may.py): whether a voice action may run, log only; administrators and userless calls only
+may_act_as:
+  fields:
+    action:
+      required: true
+      example: mantel.play_audiobook
+      selector:
+        text:
+    target:
+      required: true
+      selector:
+        entity:
+          domain: person
+    via:
+      required: true
+      selector:
+        select:
+          options:
+            - voice
+            - phone
+            - panel
+    actor:
+      selector:
+        entity:
+          domain: person
+    actor_source:
+      selector:
+        select:
+          options:
+            - login
+            - voice_id
+            - whereabouts
+            - none
+    confidence:
+      selector:
+        number:
+          min: 0
+          max: 1
+          step: 0.01
+    panel_person:
+      selector:
+        entity:
+          domain: person
+    step_up_token:
+      selector:
+        text:
 voice_may:
   fields:
     action:

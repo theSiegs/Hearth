@@ -64,7 +64,8 @@ async def test_the_pin_check_names_the_adult_or_says_wrong_and_is_no_service(
     await _household(hass, hass_client_no_auth)
     assert await _check(hass, KEY, PIN) == {"error": "no_pin"}
     await _with_pin(hass)
-    assert await _check(hass, KEY, PIN) == {"person": "person.alex"}
+    right = await _check(hass, KEY, PIN)
+    assert right["person"] == "person.alex" and set(right) == {"person", "step_up_token"}
     assert await _check(hass, KEY, WRONG) == {"error": "wrong_pin", "retry_in": 0}
     # No service takes a PIN: its data would be a call_service event the recorder keeps
     assert not hass.services.has_service(DOMAIN, "check_parent_pin")

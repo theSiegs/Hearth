@@ -560,6 +560,20 @@
       "name": "Kids' time",
       "description": "Each kid's time today as a Glint Panel's kid card shows it (for Mantel). Only for calls with no user (an integration's or an automation's); a call from a signed-in user is refused."
     },
+    "may_act_as": {
+      "name": "May act as",
+      "description": "Whether someone may act as a person (play that person's audiobooks, say), for Mantel. A kid only as themselves, an adult as themselves or a kid; on a shared panel acting as a kid or the panel's person needs an adult check. Enforced by the caller; nothing changes. Administrators and calls with no user only.",
+      "fields": {
+        "action": {"name": "Action", "description": "The action, as domain.service."},
+        "target": {"name": "As", "description": "The person to act as."},
+        "via": {"name": "Via", "description": "voice, phone or panel."},
+        "actor": {"name": "Actor", "description": "Who is asking, if known."},
+        "actor_source": {"name": "Actor source", "description": "How the actor was found: login, voice_id, whereabouts or none."},
+        "confidence": {"name": "Confidence", "description": "How sure a voice id or Whereabouts is, 0 to 1."},
+        "panel_person": {"name": "Panel's person", "description": "The panel's own person, if any."},
+        "step_up_token": {"name": "Step-up token", "description": "The token a passed Parent PIN check answered."}
+      }
+    },
     "voice_may": {
       "name": "Voice may",
       "description": "Whether a voice action may run, for a voice assistant (Mantel) to log before a medium or high risk action. Log only: nothing is enforced and nothing changes. Answers allowed, a step up (confirm or approval), the role and risk, and what the answer would be with the person's voice as permission. Administrators and calls with no user only.",

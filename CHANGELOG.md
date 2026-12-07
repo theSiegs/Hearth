@@ -3,6 +3,14 @@
 > **Draft.** Hearth is in early development and this document is a draft: features, settings and
 > setup steps may change or be incomplete.
 
+## Unreleased
+
+### Home Assistant integration
+
+- New `hearth.may_act_as` for Mantel: whether someone may act as a person, such as playing that person's audiobooks,
+  by voice, from a phone or on a panel. A kid acts only as themselves; an adult as themselves or a kid. On a shared
+  panel, acting as a kid or as the panel's person needs an adult nearby or a Parent PIN.
+
 ## 2026.12.05
 
 ### Home Assistant integration

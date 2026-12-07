@@ -29,6 +29,7 @@ from homeassistant.loader import IntegrationNotFound, async_get_integration
 from homeassistant.util import dt as dt_util
 
 from . import parent_pin
+from .act_as import mint_token
 from .const import DOMAIN, SIGNAL_PEOPLE
 
 _LOGGER = logging.getLogger(__name__)
@@ -137,6 +138,10 @@ def start_pin_check(hass: HomeAssistant, hub) -> Callable[[], None]:
         async def run() -> None:
             try:
                 answer = await async_verify_parent_pin(hass, hub, key, pin)
+                if person := answer.get("person"):
+                    # Mantel's answer only: a one-use token for hearth.may_act_as (act_as.py), so the PIN itself
+                    # never goes in a service call
+                    answer = {**answer, "step_up_token": mint_token(hass, person)}
             except Exception:  # noqa: BLE001 - an error is an answer, never the caller's exception
                 # Never exc_info: a traceback's text could carry what the check was given
                 _LOGGER.warning("Hearth: a panel's Parent PIN check failed")
