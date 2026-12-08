@@ -14,7 +14,8 @@ One writer each, so no etag races: neither the phone (device API) nor an adult (
 inbox; over the WebSocket the outbox and the state are written only by the user whose person the phone is paired to,
 and the three are read only by that user or, for a kid's phone, by an adult (client_settings_ws.py).
 
-A request (§2): {id, agent, user, user_name, origin, action, args, created, expires}. At most MAX_REQUESTS waiting and
+A request (§2): {id, agent, user, user_name, origin, action, args, created, expires}, and `mode: "read"` for an
+administrator's read (glint_ask.py, contract 1.1). At most MAX_REQUESTS waiting and
 MAX_INBOX_BYTES; a request goes once the outbox holds a final result for it (applied, refused, expired), or once it's
 past its expiry (at most MAX_AGE after it was made). Pruned when a request is added and when the outbox changes: no
 timer. When a result turns final Hearth fires `glint_agent_done` {device_id, request, agent, status, said, undo} (and
@@ -326,6 +327,7 @@ class GlintAgent:
         user: str | None,
         user_name: str | None,
         expires: datetime | None = None,
+        mode: str | None = None,
     ) -> dict[str, Any]:
         """Adds a request to the phone's inbox (pruned first); the request. InboxFull at MAX_REQUESTS or when it
         doesn't fit; SettingsError when the documents are over a limit; ValueError for args over MAX_ARGS_BYTES."""
@@ -347,6 +349,9 @@ class GlintAgent:
             "created": iso(now),
             "expires": iso(until),
         }
+        if mode is not None:
+            # "read": the phone runs it only when the action is a read (contract 1.1; glint_ask.py)
+            request["mode"] = mode
         requests = [*kept, request]
         if data_size(inbox_data(requests)) > MAX_INBOX_BYTES:
             raise InboxFull(len(kept))
@@ -362,11 +367,15 @@ class GlintAgent:
         self._waiting[(device_id, request_id)] = future
         return future
 
-    async def wait(self, device_id: str, futures: dict[str, asyncio.Future[dict[str, Any]]]) -> dict[str, dict[str, Any] | None]:
-        """Waits up to WAIT_FOR for every future; {request id: its result, or None when it didn't come in time}."""
+    async def wait(
+        self, device_id: str, futures: dict[str, asyncio.Future[dict[str, Any]]], timeout: float | None = None
+    ) -> dict[str, dict[str, Any] | None]:
+        """Waits up to [timeout] (at most WAIT_FOR) for every future; {request id: its result, or None when it didn't
+        come in time}."""
+        limit = WAIT_FOR if timeout is None else min(timeout, WAIT_FOR)
         try:
-            if futures and WAIT_FOR > 0:
-                await asyncio.wait(list(futures.values()), timeout=WAIT_FOR)
+            if futures and limit > 0:
+                await asyncio.wait(list(futures.values()), timeout=limit)
         finally:
             for request_id in futures:
                 self._waiting.pop((device_id, request_id), None)

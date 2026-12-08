@@ -38,7 +38,7 @@ from .places import ARRIVE, LEAVE
 from .bt_proxy import SIGNAL_BT_CAPABLE
 from . import app_limits
 from . import adult_offer, bt_proxy, client_settings_ws, glint_api, llm_api, notify_service, panel, suggest_push, todo_ws, weekly_ws
-from . import act_as, glint_panel, mantel, voice_may
+from . import act_as, glint_ask, glint_panel, mantel, voice_may
 from .glint_panel_seam import HearthPanelHost
 from .todos import migrated_options
 from .categories import async_migrate_catalog
@@ -484,6 +484,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     voice_may.async_register_service(hass)
     # hearth.may_act_as: whether someone may act as a person (play their audiobooks), for Mantel (act_as.py)
     act_as.async_register_service(hass)
+    # hearth.glint_ask: an administrator reads a Glint phone through its agent mailbox (glint_ask.py)
+    glint_ask.async_register_service(hass)
     # A game on a kid's Switch's allow list, through Hearth (the page's allow list makes the same call)
     panel.async_register_switch_allow_service(hass)
     # An administrator's Make adult or Not now on the offer for a person who signed in from a phone (adult_offer.py)

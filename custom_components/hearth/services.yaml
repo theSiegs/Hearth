@@ -1457,6 +1457,31 @@ may_act_as:
     step_up_token:
       selector:
         text:
+glint_ask:
+  fields:
+    phone:
+      example: Sam's phone
+      selector:
+        text:
+    action:
+      example: groups.diagnose
+      selector:
+        text:
+    args:
+      selector:
+        object:
+    fresh:
+      selector:
+        boolean:
+    wait_s:
+      selector:
+        number:
+          min: 0
+          max: 20
+          unit_of_measurement: s
+    request:
+      selector:
+        text:
 voice_may:
   fields:
     action:

@@ -574,6 +574,18 @@
         "step_up_token": {"name": "Step-up token", "description": "The token a passed Parent PIN check answered."}
       }
     },
+    "glint_ask": {
+      "name": "Read a Glint phone",
+      "description": "Reads a Glint phone through Hearth, never changes it: lists the phones, asks one a read (from its last published state, or on the phone), or fetches a queued answer. The phone's \"agents in home assistant\" switch must be on. Administrators only.",
+      "fields": {
+        "phone": {"name": "Phone", "description": "The phone's id, its name, or its person's name. Leave out to list the phones."},
+        "action": {"name": "Action", "description": "The read: glint.hello, start.get, settings.get, groups.get, groups.diagnose, hearth.diagnose, notify.get, activity.get or phone.get."},
+        "args": {"name": "Arguments", "description": "The read's arguments, if it takes any."},
+        "fresh": {"name": "Fresh", "description": "Ask the phone even when its published state has the answer."},
+        "wait_s": {"name": "Wait", "description": "How long to wait for the phone, 0 to 20 seconds; after that the answer is queued with a request id."},
+        "request": {"name": "Request", "description": "An earlier queued request's id, to fetch its answer."}
+      }
+    },
     "voice_may": {
       "name": "Voice may",
       "description": "Whether a voice action may run, for a voice assistant (Mantel) to log before a medium or high risk action. Log only: nothing is enforced and nothing changes. Answers allowed, a step up (confirm or approval), the role and risk, and what the answer would be with the person's voice as permission. Administrators and calls with no user only.",

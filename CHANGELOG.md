@@ -3,6 +3,15 @@
 > **Draft.** Hearth is in early development and this document is a draft: features, settings and
 > setup steps may change or be incomplete.
 
+## Unreleased
+
+### Home Assistant integration
+
+- `hearth.glint_ask` (administrators only, response only): read a Glint phone through Hearth when it has no USB
+  cable: list the phones, answer a read from the phone's last published state, or ask the phone (marked read only)
+  and fetch a queued answer later. Only for phones whose "agents in home assistant" switch is on; an administrator
+  may read another adult's phone but never change it.
+
 ## 2026.12.07
 
 ### Home Assistant integration
