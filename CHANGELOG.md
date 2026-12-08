@@ -3,6 +3,13 @@
 > **Draft.** Hearth is in early development and this document is a draft: features, settings and
 > setup steps may change or be incomplete.
 
+## Unreleased
+
+### Home Assistant integration
+
+- Playing audiobooks is low stakes in `hearth.may_act_as`: always allowed on a best guess, never a Parent PIN. The one
+  refusal is someone Hearth is sure is a kid playing an adult's audiobooks.
+
 ## 2026.12.06
 
 ### Home Assistant integration

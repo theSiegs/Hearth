@@ -22,6 +22,8 @@ from test_init import _set_up
 ALEX, RIVER, SAM, KIT, JO = "person.alex", "person.river", "person.sam", "person.kit", "person.jo"
 PIN = "4711"
 PLAY = "mantel.play_audiobook"
+# A normal-stakes action, for the full rules
+ACT = "mantel.read_calendar"
 
 
 async def _hearth(hass: HomeAssistant) -> None:
@@ -39,7 +41,7 @@ async def _hearth(hass: HomeAssistant) -> None:
 
 async def _ask(hass: HomeAssistant, context: Context | None = None, **data) -> dict:
     return await hass.services.async_call(
-        DOMAIN, act_as.SERVICE_MAY_ACT_AS, {"action": PLAY, **data}, blocking=True, return_response=True,
+        DOMAIN, act_as.SERVICE_MAY_ACT_AS, {"action": ACT, **data}, blocking=True, return_response=True,
         context=context,
     )
 
@@ -136,3 +138,30 @@ async def test_only_admins_and_userless_calls(hass: HomeAssistant, hass_admin_us
     with pytest.raises(Unauthorized):
         await _ask(hass, Context(user_id=hass_read_only_user.id), target=SAM, via="phone", actor=ALEX,
                    actor_source="login")
+
+
+@pytest.mark.parametrize(
+    ("data", "allowed", "reason"),
+    [
+        ({"via": "panel", "target": SAM}, True, "low_stakes"),
+        ({"via": "voice", "target": ALEX}, True, "low_stakes"),
+        ({"via": "voice", "target": ALEX, "actor": SAM, "actor_source": "voice_id", "confidence": 0.5}, True,
+         "low_stakes"),
+        ({"via": "phone", "target": RIVER, "actor": ALEX, "actor_source": "login"}, True, "low_stakes"),
+        ({"via": "phone", "target": KIT, "actor": SAM, "actor_source": "login"}, True, "low_stakes"),
+        ({"via": "phone", "target": SAM, "actor": ALEX, "actor_source": "login"}, True, "adult_for_kid"),
+        ({"via": "voice", "target": SAM, "actor": SAM, "actor_source": "voice_id", "confidence": 0.95}, True, "self"),
+        # The one refusal: someone Hearth is sure is a kid, acting as an adult
+        ({"via": "phone", "target": ALEX, "actor": SAM, "actor_source": "login"}, False, "kid_not_self"),
+        ({"via": "panel", "target": ALEX, "actor": SAM, "actor_source": "whereabouts", "confidence": 0.95}, False,
+         "kid_not_self"),
+        ({"via": "panel", "target": JO}, False, "unknown_target"),
+    ],
+)
+async def test_audiobooks_are_low_stakes_and_never_step_up(hass: HomeAssistant, data, allowed, reason) -> None:
+    await _hearth(hass)
+    answer = await hass.services.async_call(
+        DOMAIN, act_as.SERVICE_MAY_ACT_AS, {"action": PLAY, **data}, blocking=True, return_response=True
+    )
+    assert (answer["allowed"], answer["reason"]) == (allowed, reason)
+    assert answer["step_up"] is None and answer["step_up_accepts"] == []

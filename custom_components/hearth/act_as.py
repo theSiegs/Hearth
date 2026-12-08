@@ -11,6 +11,8 @@ Enforced, never changes anything: the caller acts on the answer. It reads the op
 - Panel (a shared device): acting as a kid or as the panel's own person needs an adult check: an adult identified at
   the panel, or a step-up token from an adult's Parent PIN. Acting as any other adult needs that adult: identified at
   the panel, or a token from their own PIN.
+- Low-stakes actions (ACTION_STAKES, such as playing audiobooks): always allowed, a best guess included, never a
+  step-up; the one refusal is an actor Hearth is sure is a kid acting as an adult.
 - Step-up tokens: a passed Parent PIN check on Mantel's signal (mantel.py) answers one; one use, STEP_UP_SECONDS,
   bound to the adult whose PIN it was. A PIN never travels in a service call (its data would be recorded); a token is
   short-lived and single use, so recording it gives nothing away.
@@ -48,6 +50,13 @@ LOGIN, VOICE_ID, WHEREABOUTS, NONE = "login", "voice_id", "whereabouts", "none"
 SOURCES = (LOGIN, VOICE_ID, WHEREABOUTS, NONE)
 ADULT_CHECK = "adult_check"
 PIN = "pin"
+
+# How much acting as someone matters, per action. Unlisted actions are normal: the rules below.
+LOW_STAKES = "low"
+ACTION_STAKES: dict[str, str] = {
+    # Resuming an audiobook must never be cumbersome: play a best guess, correct it by voice
+    "mantel.play_audiobook": LOW_STAKES,
+}
 
 STEP_UP_SECONDS = 120
 MAX_TOKENS = 32
@@ -151,6 +160,17 @@ def decide(hass: HomeAssistant, options: Any, data: dict[str, Any], checked_by: 
 
     if target_role not in (ADULT, KID):
         return answer(False, "unknown_target")
+
+    if ACTION_STAKES.get(data["action"]) == LOW_STAKES:
+        # Low stakes: a best guess is fine and easy to correct. Never a step-up; the one refusal is someone Hearth is
+        # sure is a kid acting as an adult.
+        if actor_role == KID and target_role == ADULT:
+            return answer(False, "kid_not_self")
+        if actor == target:
+            return answer(True, "self")
+        if actor_role == ADULT and target_role == KID:
+            return answer(True, "adult_for_kid")
+        return answer(True, "low_stakes")
 
     if via != PANEL:
         if actor is None:

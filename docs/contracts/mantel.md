@@ -48,8 +48,7 @@ line. Neither ever carries a step-up token, only `step_up_checked_by`.
 
 Fields:
 
-- `action` (required): `domain.service`, such as `mantel.play_audiobook`. It is recorded; the rules are the same for
-  every action.
+- `action` (required): `domain.service`, such as `mantel.play_audiobook`. Low-stakes actions have their own rule (below).
 - `target` (required): the `person.*` to act as.
 - `via` (required): `voice`, `phone` or `panel`.
 - `actor`: who is asking, when known.
@@ -63,7 +62,7 @@ Answer: `{allowed, act_as, step_up, step_up_accepts, reason, actor, actor_role, 
 - `act_as` is the target when allowed, else `null`.
 - `step_up` is `"adult_check"` or `null`. `step_up_accepts` is `["pin"]`, plus `"whereabouts"` on a panel.
 - `reason` is one of `self`, `adult_for_kid`, `adult_checked`, `kid_not_self`, `adult_not_other_adult`,
-  `adult_check_needed`, `unknown_actor`, `unknown_target`.
+  `adult_check_needed`, `unknown_actor`, `unknown_target`, `low_stakes`.
 - `actor` is the actor Hearth accepted, or `null`.
 
 Rules:
@@ -78,6 +77,10 @@ Rules:
     any adult's Parent PIN.
   - Acting as another adult needs that adult: named by Whereabouts, or a token from their own PIN.
 - **The target** must be an adult or a kid on Hearth's page; anyone else is `unknown_target`.
+- **Low-stakes actions** (`mantel.play_audiobook` for now): always allowed, a best guess included, and never a
+  step-up. The one refusal is an actor Hearth is sure is a kid (by login, or voice id or Whereabouts at their floor)
+  acting as an adult: `kid_not_self`. Otherwise the reason is `self`, `adult_for_kid` or `low_stakes`. Other actions
+  follow the rules above.
 - **Step-up tokens.** They are one use and last 2 minutes. Only their hash is kept, and they are bound to the adult
   whose PIN passed. A used, expired or unknown token counts as none. Only Mantel's signal answers one; Hearth's own
   panel path doesn't.
