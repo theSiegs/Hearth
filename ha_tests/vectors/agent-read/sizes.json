@@ -1,0 +1,71 @@
+{
+  "contract": "glint.agent-ha/1.1",
+  "about": "Caps of glint-agent-ha.md 1.1 (§2, §3, §4, §11.2, §11.3), in bytes of the compact UTF-8 JSON. A result over its cap is replaced by {\"result_cut\": true} and the outbox entry carries \"result_cut\": true. A read on the read list (read-mode.json) may return read_result_bytes, every other result result_bytes, read mode or not. Glint's Kotlin and Hearth's Python both run the cases; the PC tool reads wait_s_max and http_timeout_s.",
+  "caps": {
+    "args_bytes": 8192,
+    "result_bytes": 4096,
+    "read_result_bytes": 24576,
+    "outbox_bytes": 61440,
+    "state_bytes": 49152,
+    "inbox_bytes": 32768,
+    "inbox_requests": 20,
+    "wait_s_max": 20,
+    "http_timeout_s": 30
+  },
+  "cases": [
+    {
+      "name": "a small start.get",
+      "action": "start.get",
+      "result_bytes": 3000,
+      "want": "kept"
+    },
+    {
+      "name": "start.get over the old 4 KiB",
+      "action": "start.get",
+      "result_bytes": 9000,
+      "want": "kept"
+    },
+    {
+      "name": "groups.diagnose at exactly 24 KiB",
+      "action": "groups.diagnose",
+      "result_bytes": 24576,
+      "want": "kept"
+    },
+    {
+      "name": "hearth.diagnose one byte over 24 KiB",
+      "action": "hearth.diagnose",
+      "result_bytes": 24577,
+      "want": "cut"
+    },
+    {
+      "name": "glint.hello is on the list",
+      "action": "glint.hello",
+      "result_bytes": 12000,
+      "want": "kept"
+    },
+    {
+      "name": "an off-list read keeps 4 KiB",
+      "action": "chats.find",
+      "result_bytes": 5000,
+      "want": "cut"
+    },
+    {
+      "name": "an off-list read at exactly 4 KiB",
+      "action": "albums.get",
+      "result_bytes": 4096,
+      "want": "kept"
+    },
+    {
+      "name": "a write's result keeps 4 KiB",
+      "action": "start.change",
+      "result_bytes": 4097,
+      "want": "cut"
+    },
+    {
+      "name": "a write's small result",
+      "action": "start.change",
+      "result_bytes": 40,
+      "want": "kept"
+    }
+  ]
+}

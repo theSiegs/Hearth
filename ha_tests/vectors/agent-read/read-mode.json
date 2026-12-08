@@ -1,0 +1,218 @@
+{
+  "contract": "glint.agent-ha/1.1",
+  "about": "Which actions a request runs in read mode (glint-agent-ha.md §11.1). Glint's AgentReadModeVectorsTest and Hearth's Python (hearth.glint_ask) run every case. Input: 'action' (a registry id), 'class' (the class the phone's own registry gives it: meta, read, write; null when the phone has no such action), 'mode' (the request's mode: absent/null is an ordinary request; any string is a read-only request, 'read' or not). Want: 'run' (the read-mode check lets it through; an ordinary request is never stopped by it) or 'read_only' (refused with code read_only: nothing runs, nothing is asked on the phone). The read list is 'read_list'; an action runs in read mode only when it is on the list and its class is meta or read.",
+  "read_list": [
+    "glint.hello",
+    "start.get",
+    "settings.get",
+    "groups.get",
+    "groups.diagnose",
+    "hearth.diagnose",
+    "notify.get",
+    "activity.get",
+    "phone.get"
+  ],
+  "classes_that_run": [
+    "meta",
+    "read"
+  ],
+  "refused_code": "read_only",
+  "cases": [
+    {
+      "name": "glint.hello, read mode: runs",
+      "action": "glint.hello",
+      "class": "meta",
+      "mode": "read",
+      "want": "run"
+    },
+    {
+      "name": "start.get, read mode: runs",
+      "action": "start.get",
+      "class": "read",
+      "mode": "read",
+      "want": "run"
+    },
+    {
+      "name": "settings.get, read mode: runs",
+      "action": "settings.get",
+      "class": "read",
+      "mode": "read",
+      "want": "run"
+    },
+    {
+      "name": "groups.get, read mode: runs",
+      "action": "groups.get",
+      "class": "read",
+      "mode": "read",
+      "want": "run"
+    },
+    {
+      "name": "groups.diagnose, read mode: runs",
+      "action": "groups.diagnose",
+      "class": "read",
+      "mode": "read",
+      "want": "run"
+    },
+    {
+      "name": "hearth.diagnose, read mode: runs",
+      "action": "hearth.diagnose",
+      "class": "read",
+      "mode": "read",
+      "want": "run"
+    },
+    {
+      "name": "notify.get, read mode: runs",
+      "action": "notify.get",
+      "class": "read",
+      "mode": "read",
+      "want": "run"
+    },
+    {
+      "name": "activity.get, read mode: runs",
+      "action": "activity.get",
+      "class": "read",
+      "mode": "read",
+      "want": "run"
+    },
+    {
+      "name": "phone.get, read mode: runs",
+      "action": "phone.get",
+      "class": "read",
+      "mode": "read",
+      "want": "run"
+    },
+    {
+      "name": "chats.find is a read off the list: read_only",
+      "action": "chats.find",
+      "class": "read",
+      "mode": "read",
+      "want": "read_only"
+    },
+    {
+      "name": "calendars.get is a read off the list: read_only",
+      "action": "calendars.get",
+      "class": "read",
+      "mode": "read",
+      "want": "read_only"
+    },
+    {
+      "name": "albums.get is a read off the list: read_only",
+      "action": "albums.get",
+      "class": "read",
+      "mode": "read",
+      "want": "read_only"
+    },
+    {
+      "name": "start.change is a write: read_only",
+      "action": "start.change",
+      "class": "write",
+      "mode": "read",
+      "want": "read_only"
+    },
+    {
+      "name": "look.set is a write: read_only",
+      "action": "look.set",
+      "class": "write",
+      "mode": "read",
+      "want": "read_only"
+    },
+    {
+      "name": "groups.change is a write: read_only",
+      "action": "groups.change",
+      "class": "write",
+      "mode": "read",
+      "want": "read_only"
+    },
+    {
+      "name": "albums.change is a write: read_only",
+      "action": "albums.change",
+      "class": "write",
+      "mode": "read",
+      "want": "read_only"
+    },
+    {
+      "name": "notify.change is a write: read_only",
+      "action": "notify.change",
+      "class": "write",
+      "mode": "read",
+      "want": "read_only"
+    },
+    {
+      "name": "phone.dnd is a write: read_only",
+      "action": "phone.dnd",
+      "class": "write",
+      "mode": "read",
+      "want": "read_only"
+    },
+    {
+      "name": "phone.settings is a write: read_only",
+      "action": "phone.settings",
+      "class": "write",
+      "mode": "read",
+      "want": "read_only"
+    },
+    {
+      "name": "phone.sound is a write: read_only",
+      "action": "phone.sound",
+      "class": "write",
+      "mode": "read",
+      "want": "read_only"
+    },
+    {
+      "name": "undo is a write: read_only",
+      "action": "undo",
+      "class": "write",
+      "mode": "read",
+      "want": "read_only"
+    },
+    {
+      "name": "a list action a newer glint made a write: read_only",
+      "action": "start.get",
+      "class": "write",
+      "mode": "read",
+      "want": "read_only"
+    },
+    {
+      "name": "an action the phone doesn't have: read_only",
+      "action": "phone.call",
+      "class": null,
+      "mode": "read",
+      "want": "read_only"
+    },
+    {
+      "name": "an unknown mode counts as read",
+      "action": "start.change",
+      "class": "write",
+      "mode": "write",
+      "want": "read_only"
+    },
+    {
+      "name": "an empty mode counts as read",
+      "action": "look.set",
+      "class": "write",
+      "mode": "",
+      "want": "read_only"
+    },
+    {
+      "name": "an unknown mode still runs a list read",
+      "action": "start.get",
+      "class": "read",
+      "mode": "everything",
+      "want": "run"
+    },
+    {
+      "name": "no mode: an ordinary request, not decided here",
+      "action": "start.change",
+      "class": "write",
+      "mode": null,
+      "want": "run"
+    },
+    {
+      "name": "no mode: an off-list read is ordinary too",
+      "action": "chats.find",
+      "class": "read",
+      "mode": null,
+      "want": "run"
+    }
+  ]
+}

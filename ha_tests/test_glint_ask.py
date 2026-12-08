@@ -4,6 +4,8 @@ list and the phone's own glint.hello classes), answers from the state document, 
 is answered in time or queued and fetched later, and another adult's phone."""
 
 import asyncio
+import json
+from pathlib import Path
 
 import pytest
 
@@ -11,7 +13,7 @@ from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
-from custom_components.hearth import glint_agent
+from custom_components.hearth import client_settings, glint_agent, glint_ask
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.glint_agent import INBOX
 
@@ -131,12 +133,12 @@ async def test_a_read_answered_in_time(
                                     args={"group": "video"}))
     [request] = await _until_requested(hub, JORDAN_PHONE)
     assert {k: request[k] for k in ("agent", "user", "origin", "action", "args", "mode")} == {
-        "agent": "claude_code", "user": hass_admin_user.id, "origin": "text", "action": "groups.diagnose",
+        "agent": "claude code", "user": hass_admin_user.id, "origin": "text", "action": "groups.diagnose",
         "args": {"group": "video"}, "mode": "read",
     }
     result = {"groups": [{"id": "video", "ok": True}]}
     _outbox(hub, JORDAN_PHONE, {"id": request["id"], "status": "applied", "action": "groups.diagnose",
-                                "agent": "claude_code", "result": result, "at": "2026-12-08T18:00:00Z"})
+                                "agent": "claude code", "result": result, "at": "2026-12-08T18:00:00Z"})
     answer = await call
     assert answer == {"phone": "Jordan's phone", "status": "applied", "request": request["id"], "result": result,
                       "as_of": "2026-12-08T18:00:00Z"}
@@ -173,3 +175,46 @@ async def test_naming_the_phone(
         await _ask(hass, hass_admin_user, phone="Pat", action="start.get")
     with pytest.raises(ServiceValidationError, match="Name the phone"):
         await _ask(hass, hass_admin_user, action="start.get")
+
+
+VECTORS = Path(__file__).parent / "vectors" / "agent-read"
+READ_MODE = json.loads((VECTORS / "read-mode.json").read_text(encoding="utf-8"))
+SIZES = json.loads((VECTORS / "sizes.json").read_text(encoding="utf-8"))
+
+
+def test_the_read_list_is_glint_s() -> None:
+    assert set(glint_ask.READ_ACTIONS) == set(READ_MODE["read_list"])
+    assert set(glint_ask.READ_CLASSES) == set(READ_MODE["classes_that_run"])
+
+
+# Hearth only ever queues read-mode requests: the cases of an ordinary request (mode null) are Glint's alone
+@pytest.mark.parametrize(
+    "case", [c for c in READ_MODE["cases"] if c["mode"] is not None], ids=lambda c: c["name"]
+)
+def test_glint_s_read_mode_vectors(case) -> None:
+    actions = [{"id": case["action"], "class": case["class"]}] if case["class"] is not None else []
+    state = {"channel": "on", "hello": {"actions": actions}}
+    if case["want"] == "run":
+        glint_ask._check_read(state, case["action"])
+    else:
+        with pytest.raises(ServiceValidationError, match="not_a_read"):
+            glint_ask._check_read(state, case["action"])
+
+
+def test_glint_s_caps() -> None:
+    caps = SIZES["caps"]
+    assert caps["args_bytes"] == glint_agent.MAX_ARGS_BYTES
+    assert caps["inbox_bytes"] == glint_agent.MAX_INBOX_BYTES
+    assert caps["inbox_requests"] == glint_agent.MAX_REQUESTS
+    assert caps["wait_s_max"] == glint_agent.WAIT_FOR
+    # The phone's documents fit Hearth's cap per document
+    assert max(caps["outbox_bytes"], caps["state_bytes"]) <= client_settings.MAX_DATA_BYTES
+
+
+async def test_settings_get_answers_from_look(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, hass_admin_user
+) -> None:
+    await _household(hass, hass_client_no_auth)
+    _publish(hass, SAM_PHONE, STATE_DOC)
+    answer = await _ask(hass, hass_admin_user, phone="sam", action="settings.get")
+    assert (answer["status"], answer["result"]) == ("state", STATE_DOC["look"])

@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
 SERVICE_GLINT_ASK = "glint_ask"
 
-AGENT = "claude_code"
+AGENT = "claude code"
 VIA = "service"
 MODE_READ = "read"
 
@@ -45,7 +45,7 @@ MODE_READ = "read"
 READ_ACTIONS: dict[str, str | None] = {
     "glint.hello": "hello",
     "start.get": "start",
-    "settings.get": "settings",
+    "settings.get": "look",
     "groups.get": "groups",
     "notify.get": "notify",
     "activity.get": "activity",
