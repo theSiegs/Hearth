@@ -3861,7 +3861,7 @@ the strictest wins; the caller's `action_class` wins only when it's stricter sti
   (`hassio`, `backup`, `update`, `recorder`, `logger`, `system_log`, `person`, `zone`, and `homeassistant.restart`,
   `stop`, `reload_*`, `set_location`, `update_entity`); a purchase (a service whose name has "purchase" or "buy"); and **screen time**: anything in
   `hearth`, `familylink`, `microsoft_family_safety` or `nintendo_parental_controls`, or an entity of one of them.
-- `docket` (the house's lists) by service: one item (add, change, remove) and its read (`may`) are low, as `todo`;
+- `docket` (the house's lists) by service: one item (add, change, remove) and its reads (`lists`, `may`, `journal`) are low, as `todo`; `sync_now` is medium; releasing held changes (`apply_held`) is high;
   making, renaming or moving a list (its kind, location, owners, places; restore; undo) and any other Docket service
   are medium; deleting a list, or emptying or clearing one, is high. A Hearth to-do list stays screen time.
 

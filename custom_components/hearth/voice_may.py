@@ -86,7 +86,9 @@ PURCHASE_WORDS = ("purchase", "buy")
 DOCKET = "docket"
 DOCKET_BULK_WORDS = ("empty", "clear", "purge")
 DOCKET_HIGH_WORDS = ("delete", *DOCKET_BULK_WORDS)
-DOCKET_LOW_SERVICES = frozenset({"may"})
+# Its reads; and releasing the changes its safety limit held back (deletes among them) is high
+DOCKET_LOW_SERVICES = frozenset({"lists", "may", "journal"})
+DOCKET_HIGH_SERVICES = frozenset({"apply_held"})
 
 # Each answer: (allowed, step_up), from least to most restrictive
 ALLOW = (True, None)
@@ -194,7 +196,7 @@ def _docket_risk(service: str) -> str:
     # One item, even removed, is low; many at once (clearing or emptying) is the list's
     if "item" in service and not any(word in service for word in DOCKET_BULK_WORDS):
         return LOW
-    if any(word in service for word in DOCKET_HIGH_WORDS):
+    if service in DOCKET_HIGH_SERVICES or any(word in service for word in DOCKET_HIGH_WORDS):
         return HIGH
     if service in DOCKET_LOW_SERVICES:
         return LOW

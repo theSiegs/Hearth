@@ -249,6 +249,12 @@ async def test_docket_s_lists(hass: HomeAssistant) -> None:
     async def risk(action, **data) -> str:
         return (await _ask(hass, person=ALEX, source="login", action=action, **data))["risk"]
 
+    # Docket's phase 1 services, pinned
+    assert await risk("docket.lists") == "low"
+    assert await risk("docket.may") == "low"
+    assert await risk("docket.journal") == "low"
+    assert await risk("docket.sync_now") == "medium"
+    assert await risk("docket.apply_held") == "high"
     for low in ("docket.add_item", "docket.update_item", "docket.remove_item", "docket.delete_item", "docket.may"):
         assert await risk(low, entity_ids=["todo.groceries"]) == "low", low
     for medium in (
