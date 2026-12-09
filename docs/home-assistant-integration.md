@@ -755,6 +755,11 @@ every N days, N days after it was last done), a time it's due, and optionally a 
 groups ("+15 min Games") or money ("+$2.00"). The list shows today's items of each task, one-off tasks until they're
 done, and what was done today until the day ends.
 
+The list carries the house's list labels (Docket's list layout): `list_chores`, its kind, and
+`list_owner_<the kid's person object id>` (`person.sam` → `list_owner_sam`), so panels, voice and Docket know it as that
+kid's chores. Hearth is the one writer of `list_*` labels on its lists and puts a hand edit back; other labels (a
+location, a place) stay.
+
 - **No approval step.** A reward is granted when the item is checked off by the kid themselves (their own Home
   Assistant user) or by an adult. The adults' phones are told ("Sam finished a chore: Feed the cat: +15 min of Games
   today"), with **Undo**, which takes the whole reward back (the group can drop to none left, and holds then).
@@ -3856,6 +3861,9 @@ the strictest wins; the caller's `action_class` wins only when it's stricter sti
   (`hassio`, `backup`, `update`, `recorder`, `logger`, `system_log`, `person`, `zone`, and `homeassistant.restart`,
   `stop`, `reload_*`, `set_location`, `update_entity`); a purchase (a service whose name has "purchase" or "buy"); and **screen time**: anything in
   `hearth`, `familylink`, `microsoft_family_safety` or `nintendo_parental_controls`, or an entity of one of them.
+- `docket` (the house's lists) by service: one item (add, change, remove) and its read (`may`) are low, as `todo`;
+  making, renaming or moving a list (its kind, location, owners, places; restore; undo) and any other Docket service
+  are medium; deleting a list, or emptying or clearing one, is high. A Hearth to-do list stays screen time.
 
 **Identity.** A `login` with a person names that person (no confidence floor). A `voice_id` with a person names them
 when `confidence` is at least their floor for the risk. Anything else (no person, `room_owner`, `none`, below the
@@ -3917,6 +3925,14 @@ Nothing else is stored.
   refused as well. The same goes for changing a person's budget and bonus number entities (`number.set_value`).
   Two are narrower: `hearth.kids_time` takes calls with no user only, and `hearth.voice_may` those and an
   administrator's (Mantel and Voice may).
+- **Hearth's page** is in every user's sidebar; its commands decide. An administrator, or an adult on Hearth's page,
+  uses everything a parent does there: the schedule, budgets and bonuses, app pools and categories, the Switch, their
+  own Parent PIN, and every setting except the ones that wire Hearth to the house. Those stay an administrator's: who
+  is who (`roles`, `profiles`), what counts and what Hearth enforces (`sources`, `locks`, `enforce`, `app_watch`),
+  devices and where notices go (`media_players`, `play_areas`, `ask_notify`, `push_server`), places, the store and AI
+  lookups (`category_lookup`, `category_ai_task`), `voice_assistants`, someone else's Parent PIN, clearing a device's
+  settings, and placing a wall panel or pairing a device for someone else. The page greys them for an adult who
+  isn't an administrator. A kid's login is refused every command, and the page says "Hearth is for adults."
 - **Assistants** (MCP Server, Assist) get Hearth's tools only for an adult, or for a voice satellite while Let voice
   assistants use Hearth is on, and then every action waits for an adult's tap on their phone (MCP and voice).
 - **A kid's own user** may use `hearth/me`, `hearth/me/subscribe` and `hearth/ask`, which take no person: each is

@@ -3,6 +3,18 @@
 > **Draft.** Hearth is in early development and this document is a draft: features, settings and
 > setup steps may change or be incomplete.
 
+## Unreleased
+
+### Home Assistant integration
+
+- Hearth's page works for every adult on it, not only administrators: the schedule, budgets, bonuses, app pools,
+  the Switch, their own Parent PIN and the parent's settings. The settings that wire Hearth to the house (people and
+  roles, sources and enforcement, devices, notice targets, places, lookups, voice assistants) stay an administrator's
+  and are greyed for other adults. The page is in every sidebar now; a kid's login sees "Hearth is for adults."
+- `hearth.voice_may` classes Docket's list services: one item is low, making, renaming or moving a list medium,
+  deleting or emptying one high. Still log only.
+- Each kid's to-do list carries `list_chores` and `list_owner_<person>` labels, for panels, voice and Docket.
+
 ## 2026.12.08
 
 ### Home Assistant integration
