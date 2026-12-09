@@ -586,6 +586,24 @@
         "request": {"name": "Request", "description": "An earlier queued request's id, to fetch its answer."}
       }
     },
+    "tv_duck": {
+      "name": "Duck a TV",
+      "description": "Mutes the TVs in an area (or one TV) for a few seconds while a voice assistant listens, then unmutes them. Only TVs that are on and not muted; Hearth unmutes only what it muted, and only if it's still muted. Administrators and calls with no user only.",
+      "fields": {
+        "area": {"name": "Area", "description": "The area whose TVs to mute."},
+        "tv": {"name": "TV", "description": "One TV: its Hearth device id, its media player or its name."},
+        "seconds": {"name": "Seconds", "description": "How long, 1 to 30 seconds."},
+        "how": {"name": "How", "description": "mute (the only way for now)."}
+      }
+    },
+    "tv_duck_end": {
+      "name": "End a TV duck",
+      "description": "Unmutes the TVs Hearth muted with Duck a TV, in an area, one TV, or all.",
+      "fields": {
+        "area": {"name": "Area", "description": "The area whose TVs to unmute."},
+        "tv": {"name": "TV", "description": "One TV: its Hearth device id, its media player or its name."}
+      }
+    },
     "voice_may": {
       "name": "Voice may",
       "description": "Whether a voice action may run, for a voice assistant (Mantel) to log before a medium or high risk action. Log only: nothing is enforced and nothing changes. Answers allowed, a step up (confirm or approval), the role and risk, and what the answer would be with the person's voice as permission. Administrators and calls with no user only.",

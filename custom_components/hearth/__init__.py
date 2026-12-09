@@ -38,7 +38,7 @@ from .places import ARRIVE, LEAVE
 from .bt_proxy import SIGNAL_BT_CAPABLE
 from . import app_limits
 from . import adult_offer, bt_proxy, client_settings_ws, glint_api, llm_api, notify_service, panel, suggest_push, todo_ws, weekly_ws
-from . import act_as, glint_ask, glint_panel, mantel, voice_may
+from . import act_as, glint_ask, glint_panel, mantel, tv_duck, voice_may
 from .glint_panel_seam import HearthPanelHost
 from .todos import migrated_options
 from .categories import async_migrate_catalog
@@ -486,6 +486,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     act_as.async_register_service(hass)
     # hearth.glint_ask: an administrator reads a Glint phone through its agent mailbox (glint_ask.py)
     glint_ask.async_register_service(hass)
+    # hearth.tv_duck / tv_duck_end: mute a TV for a few seconds while a voice assistant listens, for Mantel
+    tv_duck.async_register_services(hass)
     # A game on a kid's Switch's allow list, through Hearth (the page's allow list makes the same call)
     panel.async_register_switch_allow_service(hass)
     # An administrator's Make adult or Not now on the offer for a person who signed in from a phone (adult_offer.py)
@@ -2027,6 +2029,8 @@ async def _async_entry_updated(hass: HomeAssistant, entry: HearthConfigEntry) ->
 async def async_unload_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> bool:
     # Work under way (a Family Link write, a store write) finishes first, so the flush saves what it did
     await async_wait_for_entry_tasks(hass, entry.entry_id)
+    # TVs Hearth muted for a voice assistant get their sound back (tv_duck.py)
+    tv_duck.end_all(hass)
     await entry.runtime_data.async_flush()
     platforms = [*PLATFORMS, *PANEL_PLATFORMS] if hass.data.pop(_PANEL_PLATFORMS_LOADED, False) else PLATFORMS
     unloaded = await hass.config_entries.async_unload_platforms(entry, platforms)
