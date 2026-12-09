@@ -1,0 +1,38 @@
+"""The list layout's labels on Hearth's own to-do lists (list_labels.py, todo.py): `list_chores` and
+`list_owner_<the kid's person object id>`, put back after a hand edit; other labels stay."""
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import label_registry as lr
+
+from test_chores import ROBIN_LIST, SAM_LIST, _kids
+
+
+def _labels(hass: HomeAssistant, entity_id: str) -> set[str]:
+    return set(er.async_get(hass).async_get(entity_id).labels)
+
+
+async def test_each_kid_s_list_carries_its_kind_and_owner(hass: HomeAssistant, hass_client_no_auth) -> None:
+    await _kids(hass, hass_client_no_auth)
+    assert _labels(hass, SAM_LIST) == {"list_chores", "list_owner_sam"}
+    assert _labels(hass, ROBIN_LIST) == {"list_chores", "list_owner_robin"}
+    labels = lr.async_get(hass)
+    # Ids are the layout's; names are for people
+    assert labels.async_get_label("list_owner_sam").name == "List owner: Sam"
+    assert labels.async_get_label("list_chores").name == "Chores list"
+
+
+async def test_a_hand_edit_is_put_back_and_other_labels_stay(hass: HomeAssistant, hass_client_no_auth) -> None:
+    await _kids(hass, hass_client_no_auth)
+    labels = lr.async_get(hass)
+    other = labels.async_create("location_lake")
+    registry = er.async_get(hass)
+    registry.async_update_entity(SAM_LIST, labels={"list_owner_robin", "list_private", other.label_id})
+    await hass.async_block_till_done()
+    assert _labels(hass, SAM_LIST) == {"list_chores", "list_owner_sam", other.label_id}
+
+    # A list label deleted is made again
+    labels.async_delete("list_owner_sam")
+    await hass.async_block_till_done()
+    assert "list_owner_sam" in _labels(hass, SAM_LIST)
+    assert labels.async_get_label("list_owner_sam") is not None

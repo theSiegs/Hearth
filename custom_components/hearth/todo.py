@@ -8,12 +8,15 @@ voice, an automation) ticks without a reward. See the design's table "What each 
 from __future__ import annotations
 
 from homeassistant.components.todo import TodoItem, TodoItemStatus, TodoListEntity, TodoListEntityFeature
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.event import async_track_entity_registry_updated_event
 
 from . import HearthConfigEntry
 from .entity import HearthPersonEntity
 from .hub import HearthHub
+from . import list_labels
 from .todos import Actor, async_actor, todo_entity_id
 
 
@@ -44,6 +47,29 @@ class KidTodo(HearthPersonEntity, TodoListEntity):
         # Not on the person's device: the To-do panel lists it by this name alone
         self._attr_device_info = None
         self.entity_id = todo_entity_id(person)
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self._label()
+        # A hand edit of its list labels (or one deleted) is put back
+        self.async_on_remove(
+            async_track_entity_registry_updated_event(self.hass, self.entity_id, self._registry_changed)
+        )
+        self.async_on_remove(self.hass.bus.async_listen(lr.EVENT_LABEL_REGISTRY_UPDATED, self._label_changed))
+
+    @callback
+    def _label(self) -> None:
+        list_labels.apply(self.hass, self.entity_id, self.person, self.hub.household.person_name(self.person))
+
+    @callback
+    def _registry_changed(self, event: Event) -> None:
+        if event.data.get("action") == "update" and "labels" in event.data.get("changes", {}):
+            self._label()
+
+    @callback
+    def _label_changed(self, event: Event) -> None:
+        if event.data.get("action") == "remove" and str(event.data.get("label_id", "")).startswith(list_labels.PREFIX):
+            self._label()
 
     @property
     def book(self):
