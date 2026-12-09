@@ -32,6 +32,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.util import dt as dt_util
 
+from .activity import call_service
 from .const import CONF_KIND, CONF_MEDIA_PLAYERS, DOMAIN, KIND_TV
 
 _LOGGER = logging.getLogger(__name__)
@@ -157,8 +158,9 @@ def _why_not(hass: HomeAssistant, entity_id: str) -> str | None:
 def _mute(hass: HomeAssistant, entity_id: str, muted: bool) -> None:
     async def run() -> None:
         try:
-            await hass.services.async_call(
-                "media_player", "volume_mute", {"entity_id": entity_id, "is_volume_muted": muted}, blocking=True
+            await call_service(
+                hass, "media_player", "volume_mute", {"entity_id": entity_id, "is_volume_muted": muted}, blocking=True,
+                why="tv_duck",
             )
         except Exception as err:  # noqa: BLE001 - a TV that doesn't answer only stays as it was
             _LOGGER.warning("Couldn't %s %s: %s", "mute" if muted else "unmute", entity_id, err)
