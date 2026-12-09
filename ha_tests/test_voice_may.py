@@ -242,6 +242,26 @@ async def test_who_may_call_it(hass: HomeAssistant, hass_admin_user, hass_read_o
     assert (await _ask(hass, Context(user_id=hass_admin_user.id), action=LOW))["allowed"]
     assert (await _ask(hass, Context(), action=LOW))["allowed"]
 
+async def test_docket_s_lists(hass: HomeAssistant) -> None:
+    """An item is as light as todo's; making, renaming or moving a list is medium; deleting or emptying one is high."""
+    await _hearth(hass, home=(), voice=_everyone_on())
+
+    async def risk(action, **data) -> str:
+        return (await _ask(hass, person=ALEX, source="login", action=action, **data))["risk"]
+
+    for low in ("docket.add_item", "docket.update_item", "docket.remove_item", "docket.delete_item", "docket.may"):
+        assert await risk(low, entity_ids=["todo.groceries"]) == "low", low
+    for medium in (
+        "docket.create_list", "docket.rename_list", "docket.set_kind", "docket.set_location", "docket.place_set",
+        "docket.place_remove", "docket.restore_list", "docket.undo", "docket.something_new",
+    ):
+        assert await risk(medium) == "medium", medium
+    for high in ("docket.delete_list", "docket.empty_list", "docket.clear_completed_items", "docket.purge"):
+        assert await risk(high) == "high", high
+    # A Hearth list is screen time, whoever's service touches it
+    er.async_get(hass).async_get_or_create("todo", DOMAIN, "sam_todo", suggested_object_id="sam_s_to_do")
+    assert await risk("docket.add_item", entity_ids=["todo.sam_s_to_do"]) == "high"
+
 
 async def test_bad_requests_are_refused(hass: HomeAssistant) -> None:
     await _hearth(hass)

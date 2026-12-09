@@ -79,6 +79,14 @@ SYSTEM_SERVICES = frozenset(
 # Screen time: Hearth itself and the kid-control integrations
 SCREEN_TIME_DOMAINS = frozenset({DOMAIN, "familylink", "microsoft_family_safety", "nintendo_parental_controls"})
 PURCHASE_WORDS = ("purchase", "buy")
+# Docket (the house's lists): its item services are as light as todo's; a whole list's are not. Deleting or emptying a
+# list is high (an adult confirms); making, renaming or moving one (kind, location, owners, places, restore, undo) is
+# medium. Its read (may) is low. Docket's service names aren't final, so its services are classed by their words, and
+# any other is medium.
+DOCKET = "docket"
+DOCKET_BULK_WORDS = ("empty", "clear", "purge")
+DOCKET_HIGH_WORDS = ("delete", *DOCKET_BULK_WORDS)
+DOCKET_LOW_SERVICES = frozenset({"may"})
 
 # Each answer: (allowed, step_up), from least to most restrictive
 ALLOW = (True, None)
@@ -175,9 +183,22 @@ def _domain_risk(domain: str, service: str) -> tuple[str, bool]:
         return HIGH, False
     if domain in HIGH_DOMAINS or (domain == "homeassistant" and service in SYSTEM_SERVICES):
         return HIGH, False
+    if domain == DOCKET:
+        return _docket_risk(service), False
     if domain in LOW_DOMAINS:
         return LOW, False
     return MEDIUM, False
+
+
+def _docket_risk(service: str) -> str:
+    # One item, even removed, is low; many at once (clearing or emptying) is the list's
+    if "item" in service and not any(word in service for word in DOCKET_BULK_WORDS):
+        return LOW
+    if any(word in service for word in DOCKET_HIGH_WORDS):
+        return HIGH
+    if service in DOCKET_LOW_SERVICES:
+        return LOW
+    return MEDIUM
 
 
 def classify(hass: HomeAssistant, action: str, entity_ids: list[str]) -> tuple[str, bool]:
