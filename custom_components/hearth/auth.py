@@ -8,6 +8,7 @@ Anyone else (a kid with a Home Assistant user of their own, say) is refused.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from functools import wraps
 import inspect
 from typing import Any
 
@@ -75,6 +76,26 @@ def adults_only(hass: HomeAssistant, handler: Callable[[ServiceCall], Any]) -> C
     # Not functools.wraps: it would copy @callback's mark onto a coroutine function
     checked.__name__ = getattr(handler, "__name__", "service")
     return checked
+
+def ws_adults_only(func):
+    """As websocket_api.require_admin, for every adult: an administrator, or a user whose person is an adult on
+    Hearth's page. Anyone else is refused (and may be an adult nobody marked yet: the administrators are asked once)."""
+    from homeassistant.components import websocket_api
+
+    @wraps(func)
+    def check(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Any:
+        hub = _hub(hass)
+        if not is_adult_user(hass, hub, connection.user):
+            if hub is not None:
+                # Late import: adult_offer imports most of Hearth
+                from .adult_offer import note_refused
+
+                note_refused(hass, hub, connection.user, connection)
+            connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
+            return None
+        return func(hass, connection, msg)
+
+    return check
 
 
 def register_service(hass: HomeAssistant, domain: str, name: str, handler, **kwargs: Any) -> None:

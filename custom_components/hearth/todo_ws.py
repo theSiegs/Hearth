@@ -6,7 +6,6 @@ the adult as every Hearth service does."""
 
 from __future__ import annotations
 
-from functools import wraps
 from typing import Any
 
 import voluptuous as vol
@@ -16,8 +15,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
-from .adult_offer import note_refused
-from .auth import is_adult_user, register_service
+from .auth import register_service, ws_adults_only
 from .const import DOMAIN
 from .todos import ADJUST, ADULT, CONF_CHORE_CAPS, MAX_REWARD_MINUTES, PAID, REPEATS, SERVICE_CHORE_UNDO, Actor, ChoreError
 
@@ -43,21 +41,7 @@ def _hub(hass: HomeAssistant):
     return entries[0].runtime_data if entries else None
 
 
-def _adults_only(func):
-    """As websocket_api.require_admin, for every adult: an administrator, or a user whose person is an adult on
-    Hearth's page. Anyone else is refused (and may be an adult nobody marked yet: the administrators are asked once)."""
-
-    @wraps(func)
-    def check(hass: HomeAssistant, connection, msg: dict[str, Any]) -> Any:
-        hub = _hub(hass)
-        if not is_adult_user(hass, hub, connection.user):
-            if hub is not None:
-                note_refused(hass, hub, connection.user, connection)
-            connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Unauthorized")
-            return None
-        return func(hass, connection, msg)
-
-    return check
+_adults_only = ws_adults_only
 
 
 def _adult(connection) -> Actor:

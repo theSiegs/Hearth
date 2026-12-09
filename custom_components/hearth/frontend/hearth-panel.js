@@ -167,6 +167,13 @@ const icon = (name, cls = "") => `<svg class="svg ${cls}" viewBox="0 0 24 24" ar
 
 // How long an Undo stays on offer: long enough for a phone in one hand while talking to a kid
 const UNDO_MS = 9000;
+// The controls that change an administrator's settings (panel.py ADMIN_KEYS, client settings, panels waiting): shown
+// to every adult, greyed for one who isn't an administrator
+const ADMIN_ACTIONS = new Set([
+  "role", "profile", "profile-add", "source-add", "source-remove", "place-save", "place-fav-add", "place-fav-remove",
+  "lock-add", "lock-remove", "enforce-save", "voice-assistants", "category-lookup", "category-ai", "push-save",
+  "media-player", "new-apps-save", "client-settings-clear", "panel-hello",
+]);
 
 // People's colors (their initials, where they have no picture): white text reads on each, and each reads on a light and
 // on a dark card
@@ -477,7 +484,7 @@ class HearthPanel extends HTMLElement {
       if (!this._kid || !kids.some((k) => k.id === this._kid)) this._kid = kids.length ? kids[0].id : null;
     } catch (err) {
       // The entry reloads after a setting changes: it answers again in a moment
-      if (retries < 8) {
+      if (retries < 8 && err?.code !== "unauthorized") {
         await new Promise((r) => setTimeout(r, 700));
         return this._loadConfig(retries + 1);
       }
@@ -488,6 +495,7 @@ class HearthPanel extends HTMLElement {
 
   _message(err) {
     if (!err) return "Something went wrong";
+    if (err.code === "unauthorized") return "Hearth is for adults.";
     if (err.code === "not_set_up" || err.code === "unknown_command")
       return "Hearth isn't set up yet. Add it in Settings → Devices & services → Add integration → Hearth.";
     return err.message || String(err);
@@ -572,6 +580,8 @@ class HearthPanel extends HTMLElement {
   }
 
   async _setOption(key, value, done) {
+    if (this._config && this._config.admin === false && (this._config.admin_keys || []).includes(key))
+      return this._notify("An administrator changes this");
     await this._ws({ type: "hearth/config/set", key, value }, done);
     // The entry reloads with the new options
     await new Promise((r) => setTimeout(r, 900));
@@ -1962,9 +1972,19 @@ class HearthPanel extends HTMLElement {
 
   // [drawn]: the page was replaced (the schedule's handles need their listeners again)
   _afterRender(drawn) {
+    if (this._config && this._config.admin === false) this._greyAdminOnly();
     if (drawn && this._tab === "schedule" && this._sched && this._setupStep === null) this._schBindDrag();
     this._placeGiveMenu();
     this._showAsk();
+  }
+
+  // An adult who isn't an administrator sees the house's wiring but can't change it
+  _greyAdminOnly() {
+    for (const el of this.shadowRoot.querySelectorAll?.("[data-action]") || []) {
+      if (!ADMIN_ACTIONS.has(el.dataset.action)) continue;
+      el.disabled = true;
+      el.title = "An administrator changes this";
+    }
   }
 
   // The "+" box's menu opens below its box, left-aligned; it turns to end at the box's right edge when it would run off

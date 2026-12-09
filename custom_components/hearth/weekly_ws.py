@@ -20,7 +20,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 
-from .auth import register_service
+from .auth import register_service, ws_adults_only
 from .const import CONF_ROLES, DOMAIN
 from .counting import ALL
 from .enforce import enforcers_from_options
@@ -467,14 +467,14 @@ def _run(hass: HomeAssistant, connection, msg, work, people: list[str] | None = 
     connection.send_result(msg["id"], {**(result or {}), "schedule": panel_view(household)})
 
 
-@websocket_api.require_admin
+@ws_adults_only
 @websocket_api.websocket_command({vol.Required("type"): "hearth/schedule/get"})
 @callback
 def ws_get(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     _run(hass, connection, msg, lambda household: {})
 
 
-@websocket_api.require_admin
+@ws_adults_only
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "hearth/schedule/set",
@@ -503,7 +503,7 @@ def ws_set(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg:
     _run(hass, connection, msg, work, [msg["person"]], msg["days"])
 
 
-@websocket_api.require_admin
+@ws_adults_only
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "hearth/schedule/copy",
@@ -528,7 +528,7 @@ def ws_copy(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
     _run(hass, connection, msg, work, msg.get("to_people") or [msg["from"]], msg.get("to_days") or [])
 
 
-@websocket_api.require_admin
+@ws_adults_only
 @websocket_api.websocket_command({vol.Required("type"): "hearth/schedule/undo", vol.Required("token"): cv.string})
 @callback
 def ws_undo(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -542,7 +542,7 @@ def ws_undo(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
     _run(hass, connection, msg, work)
 
 
-@websocket_api.require_admin
+@ws_adults_only
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "hearth/schedule/today",
@@ -567,14 +567,14 @@ def ws_today(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
     _run(hass, connection, msg, work, [msg["person"]], [weekday_key(dt_util.now().date())], True)
 
 
-@websocket_api.require_admin
+@ws_adults_only
 @websocket_api.websocket_command({vol.Required("type"): "hearth/schedule/resume", vol.Required("person"): _PERSON})
 @callback
 def ws_resume(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     _run(hass, connection, msg, lambda household: {"resumed": household.week.resume([msg["person"]])}, [msg["person"]], [], True)
 
 
-@websocket_api.require_admin
+@ws_adults_only
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "hearth/schedule/mode",
@@ -598,7 +598,7 @@ def ws_mode(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
     _run(hass, connection, msg, work)
 
 
-@websocket_api.require_admin
+@ws_adults_only
 @websocket_api.websocket_command({vol.Required("type"): "hearth/schedule/mode/remove", vol.Required("mode_id"): cv.string})
 @callback
 def ws_mode_remove(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -610,7 +610,7 @@ def ws_mode_remove(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
     _run(hass, connection, msg, work)
 
 
-@websocket_api.require_admin
+@ws_adults_only
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "hearth/schedule/bedtime",
@@ -643,7 +643,7 @@ def ws_bedtime(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
     _run(hass, connection, msg, work, [msg["person"]], [weekday_key(today)] if tonight else msg.get("days") or [], tonight)
 
 
-@websocket_api.require_admin
+@ws_adults_only
 @websocket_api.websocket_command(
     {vol.Required("type"): "hearth/schedule/sync", vol.Optional("start_from", default=AUTO): vol.In(START_FROM)}
 )
@@ -663,7 +663,7 @@ def ws_sync(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
     _run(hass, connection, msg, work)
 
 
-@websocket_api.require_admin
+@ws_adults_only
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "hearth/schedule/sync/start",
@@ -703,7 +703,7 @@ async def ws_sync_start(hass: HomeAssistant, connection: websocket_api.ActiveCon
     connection.send_result(msg["id"], {"schedule": panel_view(hub.household)})
 
 
-@websocket_api.require_admin
+@ws_adults_only
 @websocket_api.websocket_command(
     {vol.Required("type"): "hearth/schedule/sync/offer", vol.Required("offer"): cv.string, vol.Required("accept"): bool}
 )

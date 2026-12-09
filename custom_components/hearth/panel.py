@@ -85,6 +85,7 @@ from .switch_play import WINDOW_MAX, WINDOW_MIN, players
 from .bedtime_sync import fl_capabilities
 from .push import clean_server
 from .activity import call_service
+from .auth import ws_adults_only
 
 URL_PATH = "hearth"
 STATIC_URL = "/hearth_static"
@@ -125,7 +126,8 @@ async def async_register_panel(hass: HomeAssistant) -> None:
         module_url=f"{STATIC_URL}/hearth-panel.js?v={version}",
         sidebar_title="Hearth",
         sidebar_icon="mdi:fireplace",
-        require_admin=True,
+        # Every adult (each command checks), and a kid's login sees "Hearth is for adults"
+        require_admin=False,
         config={},
     )
     hass.data[f"{DOMAIN}_panel"] = True
@@ -575,8 +577,29 @@ OPTION_SCHEMAS: dict[str, Any] = {
     ),
 }
 
+# The settings that wire Hearth to the house (who is who, which devices and integrations count, where phones and
+# notices go): an administrator's. Every other key is a parent's, so any adult on Hearth's page may set it.
+ADMIN_KEYS = frozenset(
+    {
+        CONF_ROLES,
+        CONF_PROFILES,
+        CONF_SOURCES,
+        CONF_LOCKS,
+        CONF_ENFORCE,
+        CONF_APP_WATCH,
+        CONF_MEDIA_PLAYERS,
+        CONF_PLAY_AREAS,
+        CONF_ASK_NOTIFY,
+        CONF_PUSH_SERVER,
+        CONF_PLACES,
+        CONF_CATEGORY_LOOKUP,
+        CONF_CATEGORY_AI,
+        CONF_VOICE_ASSISTANTS,
+    }
+)
 
-@websocket_api.require_admin
+
+@ws_adults_only
 @websocket_api.websocket_command({vol.Required("type"): "hearth/config"})
 @callback
 def ws_config(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
@@ -584,10 +607,13 @@ def ws_config(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
     if hub is None:
         connection.send_error(msg["id"], "not_set_up", "Hearth isn't set up")
         return
-    connection.send_result(msg["id"], config_document(hass, hub))
+    admin = bool(connection.user and connection.user.is_admin)
+    connection.send_result(
+        msg["id"], {**config_document(hass, hub), "admin": admin, "admin_keys": sorted(ADMIN_KEYS)}
+    )
 
 
-@websocket_api.require_admin
+@ws_adults_only
 @websocket_api.websocket_command(
     {vol.Required("type"): "hearth/config/set", vol.Required("key"): vol.In(tuple(OPTION_SCHEMAS)), "value": object}
 )
@@ -599,6 +625,9 @@ def ws_config_set(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
         connection.send_error(msg["id"], "not_set_up", "Hearth isn't set up")
         return
     key = msg["key"]
+    if key in ADMIN_KEYS and not connection.user.is_admin:
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "An administrator changes this")
+        return
     try:
         # vol.Schema: a list ([_PERSON]) is a schema too, but not a callable
         value = vol.Schema(OPTION_SCHEMAS[key])(msg.get("value"))
@@ -623,7 +652,7 @@ def ws_config_set(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     connection.send_result(msg["id"])
 
 
-@websocket_api.require_admin
+@ws_adults_only
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "hearth/apps/category",
@@ -649,7 +678,7 @@ def ws_app_category(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     connection.send_result(msg["id"])
 
 
-@websocket_api.require_admin
+@ws_adults_only
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "hearth/budget",
@@ -898,7 +927,7 @@ def async_register_play_area_service(hass: HomeAssistant) -> None:
     )
 
 
-@websocket_api.require_admin
+@ws_adults_only
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "hearth/parent_pin",
@@ -908,10 +937,14 @@ def async_register_play_area_service(hass: HomeAssistant) -> None:
 )
 @websocket_api.async_response
 async def ws_parent_pin(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
-    """Sets an adult's parent PIN (4 digits), or removes it (no pin). Kept as a hash only."""
+    """Sets an adult's parent PIN (4 digits), or removes it (no pin). Kept as a hash only. An administrator sets
+    anyone's; another adult only their own."""
     hub = _hub(hass)
     if hub is None:
         connection.send_error(msg["id"], "not_set_up", "Hearth isn't set up")
+        return
+    if not connection.user.is_admin and _own_person(hass, connection.user.id) != msg["person"]:
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "An administrator sets someone else's PIN")
         return
     pins = parent_pin.stored_pins(hub.entry.options)
     pin = msg.get("pin")
@@ -956,7 +989,7 @@ async def _call_nintendo(
     )
 
 
-@websocket_api.require_admin
+@ws_adults_only
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "hearth/nintendo/bonus",
@@ -997,7 +1030,7 @@ async def ws_nintendo_bonus(hass: HomeAssistant, connection: websocket_api.Activ
     connection.send_result(msg["id"], response or {})
 
 
-@websocket_api.require_admin
+@ws_adults_only
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "hearth/nintendo/bonus_cancel",
@@ -1020,7 +1053,7 @@ async def ws_nintendo_bonus_cancel(
     connection.send_result(msg["id"], response or {})
 
 
-@websocket_api.require_admin
+@ws_adults_only
 @websocket_api.websocket_command(
     {vol.Required("type"): "hearth/nintendo/apps", vol.Required("person"): _PERSON, vol.Required("device_id"): cv.string}
 )
@@ -1043,7 +1076,7 @@ async def ws_nintendo_apps(hass: HomeAssistant, connection: websocket_api.Active
     connection.send_result(msg["id"], {"applications": apps})
 
 
-@websocket_api.require_admin
+@ws_adults_only
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "hearth/nintendo/app_allowed",
@@ -1162,7 +1195,7 @@ async def _switch_game(hass: HomeAssistant, device_id: str, game: str) -> tuple[
     return str(found[0]["application_id"]), found[0].get("name")
 
 
-@websocket_api.require_admin
+@ws_adults_only
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "hearth/nintendo/let_play",

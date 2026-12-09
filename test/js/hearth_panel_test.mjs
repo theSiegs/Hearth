@@ -1653,3 +1653,26 @@ test("Bonus time today says what's been given, and a kid's apps go by the names 
   p._activityOpen = true;
   assert.match(p._activityCard(), /Messages when away: open · Audio &lt;Books&gt;/);
 });
+
+test("an adult who isn't an administrator sees the wiring greyed and can't save it", async () => {
+  const p = panel();
+  const ws = [];
+  p._hass.callWS = async (m) => (ws.push(m), null);
+  p._config = { ...p._config, admin: false, admin_keys: ["roles", "sources"] };
+  let told = null;
+  p._notify = (text) => (told = text);
+  await p._setOption("roles", { "person.sam": "kid" }, "Saved");
+  assert.equal(told, "An administrator changes this");
+  assert.deepEqual(ws, []);
+  const role = { dataset: { action: "role" }, disabled: false, title: "" };
+  const budget = { dataset: { action: "budget" }, disabled: false, title: "" };
+  p.shadowRoot.querySelectorAll = () => [role, budget];
+  p._greyAdminOnly();
+  assert.equal(role.disabled, true);
+  assert.equal(budget.disabled, false);
+});
+
+test("a kid's login is told Hearth is for adults", () => {
+  const p = panel();
+  assert.equal(p._message({ code: "unauthorized", message: "Unauthorized" }), "Hearth is for adults.");
+});
