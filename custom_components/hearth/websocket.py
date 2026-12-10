@@ -273,6 +273,8 @@ def summary(hub) -> dict[str, Any]:
         ),
         # Contract 2: the household's headline and actions (glance.py)
         "household": household_glance(people, approvals),
+        # Changes a parent made outside Hearth, told and not answered yet (outside_apps.py): Today's For you
+        "outside_changes": household.outside_apps.open_list(),
     }
     body["version"] = hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()[:16]
     return body

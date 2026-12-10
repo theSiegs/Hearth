@@ -35,17 +35,17 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlencode
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import family_link as fl
 from .activity import call_service
 from .attention import ADULTS, NOTICE, Action, Item
-from .const import DOMAIN
+from .const import DOMAIN, SIGNAL_PEOPLE
 from .entry_tasks import entry_task
 
 if TYPE_CHECKING:
@@ -61,6 +61,11 @@ OUTSIDE = "outside_app_change"
 OWN_WINDOW = timedelta(minutes=30)
 # Nintendo's allow list is read through a service: at most this often
 NINTENDO_EVERY = timedelta(minutes=10)
+# A change told and not answered stays on Today's For you (and its notice on the phones) this long
+OPEN_FOR = timedelta(days=3)
+# The answers on Today: put it back under a block (the notice's button), or leave it as the parent made it
+UNDO = "undo"
+LEAVE = "leave"
 
 FS_DOMAIN = "microsoft_family_safety"
 NINTENDO_DOMAIN = "nintendo_parental_controls"
@@ -93,9 +98,27 @@ def _empty() -> dict[str, Any]:
     return {"installed": set(), "blocked": set(), "limits": {}, "paused": set(), "always": set(), "names": {}}
 
 
-def app_link(app: str, person: str | None) -> str:
-    """What a tap on an outside change's notice opens: the Apps tab at that kid's app, where Block again is."""
-    return "/hearth?" + urlencode({"app": app, **({"person": person} if person else {})})
+def outside_link(key: str) -> str:
+    """What a tap on an outside change's notice opens: Today, at the change's row in For you (keys are only letters,
+    digits, dots and underscores)."""
+    return f"/hearth?outside={key}"
+
+
+def undone(entry: dict[str, Any], lists: dict[str, Any]) -> bool:
+    """The loosening told in [entry] is gone from the provider's [lists]: blocked again, the limit back (or lower),
+    off the Always allowed or allow list."""
+    app, change = entry["app"], entry["change"]
+    if app in lists["blocked"]:
+        return True
+    limit = lists["limits"].get(app)
+    if change == LIMIT_RAISED:
+        was = entry.get("was")
+        return limit is not None and isinstance(was, int) and limit <= was
+    if change == LIMIT_REMOVED:
+        return limit is not None
+    if change == ALWAYS_ALLOWED:
+        return app not in lists["always"]
+    return False
 
 
 def read_family_link(hass: HomeAssistant, child: str) -> dict[str, Any] | None:
@@ -240,6 +263,10 @@ class OutsideAppChanges:
         self._looked: dict[str, datetime] = {}
         self._nintendo_at: datetime | None = None
         self._nintendo_task = None
+        # The changes told and not answered yet, by their notice's key: on Today's For you, and kept over a restart so
+        # the notice's button on the phones still works
+        self.open: dict[str, dict[str, Any]] = {}
+        self._adopted = False
 
     async def async_load(self) -> None:
         stored = await self._store.async_load() or {}
@@ -247,12 +274,20 @@ class OutsideAppChanges:
         self.last = {
             k: v for k, v in (stored.get("last") or {}).items() if isinstance(v, dict) and ("|" in k or ":" in k)
         }
+        self.open = {
+            k: v
+            for k, v in (stored.get("open") or {}).items()
+            if isinstance(v, dict) and all(isinstance(v.get(f), str) for f in ("source", "app", "change", "at", "expires"))
+        }
+
+    def _data(self) -> dict[str, Any]:
+        return {"last": self.last, "open": self.open}
 
     def _save(self) -> None:
-        self._store.async_delay_save(lambda: {"last": self.last}, 5)
+        self._store.async_delay_save(self._data, 5)
 
     async def async_flush(self) -> None:
-        await self._store.async_save({"last": self.last})
+        await self._store.async_save(self._data())
 
     # Reading
 
@@ -460,6 +495,10 @@ class OutsideAppChanges:
             self._looked[look.key] = at
             if before == snapshot:
                 continue
+            # A change told that's gone again (blocked again here or in the provider, the limit back): off For you
+            # and the phones
+            for key in [k for k, e in self.open.items() if e["source"] == look.key and undone(e, look.lists)]:
+                self._close(key)
             if before is not None:
                 for change, app, was, now in changes(before, look.lists):
                     if self._hearths(look, app, since) or self._kept_always(look, change, app):
@@ -476,6 +515,8 @@ class OutsideAppChanges:
     @callback
     def check(self) -> None:
         """Family Link and Family Safety now (their entities); Nintendo when it's due (a service call)."""
+        self._adopt()
+        self._expire()
         self._compare(self._looks())
         now = dt_util.utcnow()
         due = self._nintendo_at is None or now - self._nintendo_at >= NINTENDO_EVERY
@@ -512,9 +553,6 @@ class OutsideAppChanges:
         attention = getattr(self.household.hub, "attention", None)
         if attention is None:
             return
-        # One button for every provider: hearth.block_outside_app puts the app back under a block
-        label = {UNBLOCKED: "Block again", ALWAYS_ALLOWED: look.undo_always}.get(change, "Block")
-        actions = (Action("block", label, f"{DOMAIN}.block_outside_app", {"source": look.key, "app": app}),)
         who = look.where[3:] if look.where else self.household.person_name(person)
         headline = {
             UNBLOCKED: "unblocked",
@@ -522,17 +560,109 @@ class OutsideAppChanges:
             LIMIT_REMOVED: "limit taken off",
             ALWAYS_ALLOWED: "allowed" if look.where else "always allowed",
         }[change]
-        attention.notify(
-            Item(
-                # Only letters, digits, dots and underscores: a phone button sends the key between "|"s
-                re.sub(r"[^A-Za-z0-9._]", "_", f"outside_app_{look.key}_{app}"),
-                text,
-                title=f"{who}: {name} {headline}",
-                urgency=NOTICE,
-                audience=ADULTS,
-                actions=actions,
-                about={"person": person},
-                once=True,
-                link=app_link(app, person),
-            )
+        sent = dt_util.utcnow()
+        # Only letters, digits, dots and underscores: a phone button sends the key between "|"s
+        key = re.sub(r"[^A-Za-z0-9._]", "_", f"outside_app_{look.key}_{app}")
+        entry = {
+            "source": look.key,
+            "person": person,
+            "app": app,
+            "name": name,
+            "change": change,
+            "provider": look.provider,
+            "was": was if isinstance(was, int) else None,
+            "title": f"{who}: {name} {headline}",
+            "text": text,
+            # One button for every provider: hearth.block_outside_app puts the app back under a block
+            "label": {UNBLOCKED: "Block again", ALWAYS_ALLOWED: look.undo_always}.get(change, "Block"),
+            "at": sent.isoformat(),
+            "expires": (sent + OPEN_FOR).isoformat(),
+        }
+        # One told before for the same app is replaced (its on_clear closes it first)
+        attention.notify(self._item(key, entry))
+        self.open[key] = entry
+        self._save()
+        async_dispatcher_send(self.hass, SIGNAL_PEOPLE, False)
+
+    # What's open
+
+    def _item(self, key: str, entry: dict[str, Any]) -> Item:
+        """The notice of an open change, as sent, or as kept again after a restart."""
+        actions = (
+            Action("block", entry["label"], f"{DOMAIN}.block_outside_app", {"source": entry["source"], "app": entry["app"]}),
         )
+        return Item(
+            key,
+            entry["text"],
+            title=entry["title"],
+            urgency=NOTICE,
+            audience=ADULTS,
+            actions=actions,
+            about={"person": entry["person"]},
+            once=True,
+            link=outside_link(key),
+            sent=dt_util.parse_datetime(entry["at"]) or dt_util.utcnow(),
+            expires=dt_util.parse_datetime(entry["expires"]),
+            # Its button pressed on a phone, or cleared here: no longer open
+            on_clear=lambda: self._closed(key),
+        )
+
+    def _closed(self, key: str) -> None:
+        if self.open.pop(key, None) is not None:
+            self._save()
+            async_dispatcher_send(self.hass, SIGNAL_PEOPLE, False)
+
+    def _close(self, key: str) -> None:
+        """Off For you and off the phones (kept or not: after a restart it may not be kept yet)."""
+        attention = getattr(self.household.hub, "attention", None)
+        if attention is not None:
+            attention.clear(key, phone=True)
+        self._closed(key)
+
+    def _adopt(self) -> None:
+        """Once after a restart: the open changes' notices are still on the phones, so their buttons work again."""
+        if self._adopted:
+            return
+        attention = getattr(self.household.hub, "attention", None)
+        if attention is None:
+            return
+        self._adopted = True
+        self._expire()
+        for key, entry in self.open.items():
+            attention.adopt(self._item(key, entry))
+
+    def _expire(self) -> None:
+        now = dt_util.utcnow()
+        for key in [k for k, e in self.open.items() if (dt_util.parse_datetime(e["expires"]) or now) <= now]:
+            self._close(key)
+
+    def open_list(self) -> list[dict[str, Any]]:
+        """The open changes, oldest first, for Today's For you (the household summary's outside_changes)."""
+        now = dt_util.utcnow()
+        return sorted(
+            (
+                {k: e.get(k) for k in ("person", "app", "name", "change", "provider", "title", "text", "label", "at")}
+                | {"key": key}
+                for key, e in self.open.items()
+                if (dt_util.parse_datetime(e["expires"]) or now) > now
+            ),
+            key=lambda e: e["at"],
+        )
+
+    async def async_answer(self, key: str, answer: str, context: Any = None) -> dict[str, Any]:
+        """An adult's answer on Today: undo (the notice's button) or leave it as the parent made it. Either way it's
+        no longer open."""
+        entry = self.open.get(key)
+        if entry is None:
+            raise ValueError("Already handled")
+        if answer not in (UNDO, LEAVE):
+            raise ValueError("Answer undo or leave")
+        result: dict[str, Any] = {}
+        if answer == UNDO:
+            result = await self.async_block(entry["source"], entry["app"], context=context)
+        else:
+            activity = getattr(self.household, "activity", None)
+            if activity is not None:
+                activity.add(OUTSIDE, person=entry["person"], target=[entry["app"]], reason="left", by=entry["provider"])
+        self._close(key)
+        return {"key": key, "answer": answer, **result}

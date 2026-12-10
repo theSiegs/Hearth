@@ -72,6 +72,7 @@ from .limits import (
     slug,
 )
 from .notifications import clear_pairing
+from . import outside_apps
 from .client import locked
 from .play_area import CONF_PLAY_AREAS, KEYS as PLAY_AREA_KEYS, PLAY_AREAS_SCHEMA, is_puck, play_areas
 from .places import CONF_PLACES, FAVORITES, MAX_FAVORITES, MAX_NAME, RESERVED, SCHOOLS, TRACKERS
@@ -1237,9 +1238,36 @@ def new_group_id(name: str, taken: set[str]) -> str:
 
 
 @callback
+@ws_adults_only
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hearth/outside/answer",
+        vol.Required("key"): cv.string,
+        vol.Required("answer"): vol.In((outside_apps.UNDO, outside_apps.LEAVE)),
+    }
+)
+@websocket_api.async_response
+async def ws_outside_answer(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """An adult's answer to a change a parent made outside Hearth (Today's For you): undo it (the notice's button) or
+    leave it. Answered once, from here or a phone."""
+    hub = _hub(hass)
+    if hub is None:
+        connection.send_error(msg["id"], "not_set_up", "Hearth isn't set up")
+        return
+    try:
+        result = await hub.household.outside_apps.async_answer(
+            msg["key"], msg["answer"], context=connection.context(msg)
+        )
+    except (ValueError, HomeAssistantError) as err:
+        connection.send_error(msg["id"], "failed", str(err))
+        return
+    connection.send_result(msg["id"], result)
+
+
 def async_register_commands(hass: HomeAssistant) -> None:
     for command in (
         ws_config,
+        ws_outside_answer,
         ws_config_set,
         ws_app_category,
         ws_budget,

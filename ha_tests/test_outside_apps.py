@@ -52,8 +52,8 @@ async def test_unblock_in_family_link_is_told_with_block_again(hass: HomeAssista
     assert [a.label for a in item.actions] == ["Block again"]
     assert item.actions[0].service == "hearth.block_outside_app"
     assert item.actions[0].data == {"source": "person.sam|family_link", "app": APP}
-    # A tap opens the Apps tab at Sam's row for the app, where Block again is
-    assert item.link == f"/hearth?app={APP}&person=person.sam"
+    # A tap opens Today at the change's row in For you
+    assert item.link == f"/hearth?outside=outside_app_person.sam_family_link_{APP}"
     assert [(e.data["change"], e.data["provider"]) for e in events] == [("unblocked", "Family Link")]
     assert not calls["block"]
     # The button: Hearth's own block in Family Link
@@ -356,3 +356,102 @@ async def test_the_nintendo_list_reads_stay_out_of_the_action_log(hass: HomeAssi
         await _recompute(hass)
     assert len(reads) >= 3
     assert not [r for r in _household(hass).activity.records if "list_applications" in str(r.get("service"))]
+
+
+KEY = f"outside_app_person.sam_family_link_{APP}"
+
+
+def _open(hass: HomeAssistant) -> list[dict]:
+    from custom_components.hearth.websocket import summary
+
+    return summary(_household(hass).hub)["outside_changes"]
+
+
+async def test_an_open_change_is_on_for_you_until_it_is_blocked_again(hass: HomeAssistant, hass_client_no_auth) -> None:
+    await _sam(hass, hass_client_no_auth, installed=[APP, OTHER], blocked=[APP])
+    await _look(hass, installed=[APP, OTHER], blocked=[APP])
+    await _look(hass, installed=[APP, OTHER])
+    [row] = _open(hass)
+    assert row["key"] == KEY
+    assert row["person"] == "person.sam" and row["app"] == APP and row["change"] == "unblocked"
+    assert row["title"] == "Sam: Pins unblocked" and row["label"] == "Block again"
+    assert "was unblocked in Family Link, not by Hearth" in row["text"]
+    # Blocked again somewhere else (the Family Link app, or hearth.block_app): off For you and off the phones
+    assert await _look(hass, installed=[APP, OTHER], blocked=[APP]) == {}
+    assert _open(hass) == []
+
+
+async def test_a_raised_limit_closes_when_it_comes_back_down(hass: HomeAssistant, hass_client_no_auth) -> None:
+    await _sam(hass, hass_client_no_auth, installed=[APP])
+    await _look(hass, installed=[APP], limits={APP: 30})
+    await _look(hass, installed=[APP], limits={APP: 90})
+    assert [r["change"] for r in _open(hass)] == ["limit_raised"]
+    # Still above what it was: still open
+    await _look(hass, installed=[APP], limits={APP: 45})
+    assert [r["change"] for r in _open(hass)] == ["limit_raised"]
+    await _look(hass, installed=[APP], limits={APP: 30})
+    assert _open(hass) == []
+
+
+async def test_undo_on_today_blocks_it_again_once(hass: HomeAssistant, hass_client_no_auth, hass_ws_client) -> None:
+    calls = await _sam(hass, hass_client_no_auth, installed=[APP, OTHER], blocked=[APP])
+    await _look(hass, installed=[APP, OTHER], blocked=[APP])
+    await _look(hass, installed=[APP, OTHER])
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": "hearth/outside/answer", "key": KEY, "answer": "undo"})
+    answer = await ws.receive_json()
+    assert answer["success"], answer
+    assert answer["result"] == {"key": KEY, "answer": "undo", "blocked": APP, "provider": "Family Link"}
+    await hass.async_block_till_done()
+    assert [c.data["package_name"] for c in calls["block"]] == [APP]
+    assert _open(hass) == [] and _notices(hass) == {}
+    # Answered once: a second answer (another adult, the phone) is told it's done
+    await ws.send_json({"id": 2, "type": "hearth/outside/answer", "key": KEY, "answer": "undo"})
+    answer = await ws.receive_json()
+    assert not answer["success"] and answer["error"]["message"] == "Already handled"
+    assert len(calls["block"]) == 1
+
+
+async def test_leave_it_closes_it_and_blocks_nothing(hass: HomeAssistant, hass_client_no_auth) -> None:
+    calls = await _sam(hass, hass_client_no_auth, installed=[APP, OTHER], blocked=[APP])
+    await _look(hass, installed=[APP, OTHER], blocked=[APP])
+    await _look(hass, installed=[APP, OTHER])
+    changes = _household(hass).outside_apps
+    assert await changes.async_answer(KEY, outside_apps.LEAVE) == {"key": KEY, "answer": "leave"}
+    await hass.async_block_till_done()
+    assert _open(hass) == [] and _notices(hass) == {}
+    assert not calls["block"]
+    left = _household(hass).activity.query("person.sam", outside_apps.OUTSIDE)
+    assert "left" in [r.get("reason") for r in left]
+
+
+async def test_the_phone_button_closes_it_too(hass: HomeAssistant, hass_client_no_auth) -> None:
+    await _sam(hass, hass_client_no_auth, installed=[APP, OTHER], blocked=[APP])
+    await _look(hass, installed=[APP, OTHER], blocked=[APP])
+    await _look(hass, installed=[APP, OTHER])
+    # The notice is cleared once its button ran (Item.once): its on_clear closes the change
+    attention.attention(hass).clear(KEY)
+    assert _open(hass) == []
+
+
+async def test_an_open_change_outlives_a_restart_and_then_expires(hass: HomeAssistant, hass_client_no_auth) -> None:
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+
+    await _sam(hass, hass_client_no_auth, installed=[APP, OTHER], blocked=[APP])
+    await _look(hass, installed=[APP, OTHER], blocked=[APP])
+    await _look(hass, installed=[APP, OTHER])
+    changes = _household(hass).outside_apps
+    assert KEY in changes._data()["open"]
+    # As after a restart: the notices Hearth kept are gone, the stored open change isn't
+    attention._items(hass).clear()
+    changes._adopted = False
+    await _recompute(hass)
+    kept = _notices(hass)[KEY]
+    assert [a.label for a in kept.actions] == ["Block again"]
+    assert kept.link == f"/hearth?outside={KEY}"
+    # Three days on, unanswered: gone
+    changes.open[KEY]["expires"] = (dt_util.utcnow() - timedelta(seconds=1)).isoformat()
+    await _recompute(hass)
+    assert _open(hass) == [] and KEY not in changes.open

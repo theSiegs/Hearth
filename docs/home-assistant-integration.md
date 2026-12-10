@@ -1362,6 +1362,18 @@ Switch game. It runs `hearth.block_outside_app` (`source`: the list, as `<person
 `<person>|fs:<sensor>` or `nintendo:<device id>`; `app`), adults only, which takes only a list Hearth looks at.
 Hearth never blocks again by itself: an adult decides.
 
+**On Today, until it's answered.** Each change told stays open on Today's **For you** (a row for the kid, after their
+requests, with the button and **Leave it**) and on the phones, until one of:
+- an adult answers it: the notice's button on a phone, or a button on the row (`{"type": "hearth/outside/answer",
+  "key", "answer": "undo" | "leave"}`, adults only; `undo` runs the button, `leave` records `reason: left` in the
+  action log; a second answer is refused with "Already handled");
+- the next look shows it gone: blocked again (from Hearth or the provider's app), the limit back at or below what it
+  was, or off the Always allowed or allow list;
+- 3 days pass.
+The open changes are kept over a restart, and their notices are taken up again so their buttons on the phones keep
+working. A tap on the notice opens `/hearth?outside=<key>`: Today, scrolled to the row, or "Already handled".
+The household summary carries them as `outside_changes`.
+
 **Stray app pauses.** An app can be left at Hearth's 1-minute Family Link pause after Hearth let go of it, with no
 record in Family Link of the setting to put back (a Family Link before the fork's fix saved the pause itself when it
 paused an app right after resuming it). `hearth.release_stray_pauses` (`person`; `limits`: minutes per package;
@@ -2630,6 +2642,9 @@ then sends the same object as an event whenever it changes, at most every 2 seco
   `profile` (a TV's), `kids_profile`, `media_player` and `person`.
 - `approvals`: requests for more time (`type: "more_time"`, as the event above) and devices waiting to pair
   (`type: "pairing"`, `device_name`, `device_kind`, `code`, `expires`).
+- `outside_changes` (added): the changes a parent made outside Hearth that no adult has answered yet (Outside app
+  changes, above), oldest first: `key`, `person`, `app`, `name`, `change`, `provider`, `title`, `text`, `label` (the
+  button's) and `at`.
 - each person also has `pause`, `lock` and `next_lock` as in their state document, and `held` / `held_by` (the
   other parental controls holding something of theirs now: `family_link`, `family_safety`, `nintendo`); each group
   also has `budget` (today's, null for none) and `bonus` (extra time given today).

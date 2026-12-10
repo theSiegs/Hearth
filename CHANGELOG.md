@@ -7,7 +7,7 @@
 
 ### Home Assistant integration
 
-- Tapping the notice about a change a parent made outside Hearth (an app unblocked in Family Link, say) now opens Hearth's Apps tab at that kid's app, where Block again is, instead of Home Assistant's start page.
+- A change a parent made outside Hearth (an app unblocked or its limit raised in Family Link, Family Safety or a Switch's allow list) now stays on Today's For you, with its button and Leave it, until an adult answers it, it's undone, or 3 days pass. Tapping its notice opens that row instead of Home Assistant's start page, and the notice's button keeps working after a restart.
 
 ## 2026.12.09
 

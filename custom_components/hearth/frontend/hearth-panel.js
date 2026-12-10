@@ -431,12 +431,11 @@ class HearthPanel extends HTMLElement {
         this._askShown = false;
         this._tab = "today";
       }
-      // A parent's change outside Hearth (outside_apps.app_link) opens /hearth?app=<package>&person=<person>: Apps,
-      // scrolled to that kid's app, where Block again is
-      const app = query.get("app");
-      if (app && !ask) {
-        this._appFocus = { app, person: query.get("person") || "" };
-        this._tab = "apps";
+      // A parent's change outside Hearth (outside_apps.outside_link) opens /hearth?outside=<key>: Today, at its row
+      const outside = query.get("outside");
+      if (outside && !ask) {
+        this._outsideFocus = outside;
+        this._tab = "today";
       }
     } catch (_err) {
       // No query string to read
@@ -1142,6 +1141,25 @@ class HearthPanel extends HTMLElement {
         // A Family Safety request's time is Microsoft's: nothing of Hearth's to take back
         const undo = d.fs ? null : () => this._call("remove_time", { person: d.person, minutes });
         this._offerUndo(`Gave ${this._personName(d.person)} ${minutes} min${d.fs ? "" : ` ${WORDS.bonusShort}`}`, undo);
+        return;
+      }
+      case "outside-answer": {
+        const key = `outside|${d.key}`;
+        const send = () => this._hass.callWS({ type: "hearth/outside/answer", key: d.key, answer: d.answer });
+        if (d.answer === "leave") {
+          this._defer(key, `Left ${d.name} as it is`, send);
+          return;
+        }
+        this._hidden.add(key);
+        this._render();
+        try {
+          await send();
+          this._notify(`${d.name}: done`);
+        } catch (err) {
+          this._hidden.delete(key);
+          this._render();
+          this._notify(this._message(err));
+        }
         return;
       }
       case "ask-no":
@@ -1984,7 +2002,7 @@ class HearthPanel extends HTMLElement {
     if (drawn && this._tab === "schedule" && this._sched && this._setupStep === null) this._schBindDrag();
     this._placeGiveMenu();
     this._showAsk();
-    this._showApp();
+    this._showOutside();
   }
 
   // An adult who isn't an administrator sees the house's wiring but can't change it
@@ -2007,18 +2025,14 @@ class HearthPanel extends HTMLElement {
     if (r.bottom > window.innerHeight - 8 && box.top - r.height - 6 > 8) m.classList.add("up");
   }
 
-  // Once, after opening /hearth?app=<package>&person=<person>: scroll to that kid's Block again for the app, or say
-  // there's nothing to do on this page (the notice's own button still works)
-  _showApp() {
-    const focus = this._appFocus;
-    if (!focus || !this._config || this._setupStep !== null || this._tab !== "apps") return;
-    this._appFocus = null;
-    // Only the kid's own Block again: another row of the app (its group, Block for every kid) would be the wrong button
-    const person = focus.person ? `[data-person="${CSS.escape(focus.person)}"]` : "";
-    const button = this.shadowRoot.querySelector(`[data-app="${CSS.escape(focus.app)}"]${person}[data-action="app-block-kid"]`);
-    const row = button && (button.closest("li") || button);
+  // Once, after opening /hearth?outside=<key>: scroll to that change's row in For you, or say it's been answered
+  _showOutside() {
+    const key = this._outsideFocus;
+    if (!key || !this._summary || !this._config || this._setupStep !== null || this._tab !== "today") return;
+    this._outsideFocus = null;
+    const row = this.shadowRoot.getElementById(`outside-${key}`);
     if (!row) {
-      setTimeout(() => this._notify("Nothing to do here for that app: use the button on the notice"), 0);
+      setTimeout(() => this._notify("Already handled"), 0);
       return;
     }
     row.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -3325,14 +3339,19 @@ class HearthPanel extends HTMLElement {
       <button class="lnk" data-action="pause-end-all">End now</button></div>`;
   }
 
-  // The waiting requests and the suggestions showing, one row per kid (a request first), each with its own buttons
+  // The waiting requests, a parent's changes outside Hearth and the suggestions showing, one row per kid (a request
+  // first, then a change), each with its own buttons
   _needs(kids) {
     const asks = (this._summary?.approvals || []).filter((a) => a.type === "more_time" && !this._hidden.has(`ask|${a.id}`));
-    const order = [...new Set([...kids.map((k) => k.id), ...asks.map((a) => a.person)])];
+    const changes = (this._summary?.outside_changes || []).filter((o) => !this._hidden.has(`outside|${o.key}`));
+    const order = [...new Set([...kids.map((k) => k.id), ...asks.map((a) => a.person), ...changes.map((o) => o.person)])];
     const rows = [];
     for (const id of order) {
       const s = this._summaryPerson(id);
-      const mine = asks.filter((a) => a.person === id).map((a) => ({ type: "ask", person: id, ask: a, key: `ask|${a.id}` }));
+      const mine = [
+        ...asks.filter((a) => a.person === id).map((a) => ({ type: "ask", person: id, ask: a, key: `ask|${a.id}` })),
+        ...changes.filter((o) => o.person === id).map((o) => ({ type: "outside", person: id, o, key: `outside|${o.key}` })),
+      ];
       const sugg = (s?.suggestions || [])
         .filter((x) => !this._hidden.has(`${id}|${x.key}`))
         .map((x) => ({ type: "suggestion", person: id, s: x, key: `${id}|${x.key}` }));
@@ -3343,7 +3362,7 @@ class HearthPanel extends HTMLElement {
       if (!mine.length && !sugg.length) continue;
       rows.push({ person: id, top: all[0], more: all.slice(1) });
     }
-    const rank = (r) => (r.top.type === "ask" ? 0 : r.top.s.reason === "group_out" ? 1 : 2);
+    const rank = (r) => (r.top.type === "ask" ? 0 : r.top.type === "outside" ? 1 : r.top.s.reason === "group_out" ? 2 : 3);
     rows.sort((a, b) => rank(a) - rank(b));
     const held = (this._summary?.household?.suggestions_held || []).filter((x) => x.held && x.held !== "more");
     return { rows, held };
@@ -3390,6 +3409,13 @@ class HearthPanel extends HTMLElement {
         ? `${btn(15, "primary", "15 min")}${btn(30, "", "30 min")}${btn(60, "", "1 h")}`
         : `${btn(a.minutes, "primary", `Give ${esc(amount(a.minutes))} min`)}${a.minutes !== 15 ? btn(15, "", "15 min") : btn(30, "", "30 min")}`;
       acts += `<button class="b ghost" data-action="ask-no" data-request="${esc(a.id)}" data-person="${esc(item.person)}">No</button>`;
+    } else if (item.type === "outside") {
+      // A parent's change outside Hearth (outside_apps.py): put it back, or leave it as they made it
+      const o = item.o;
+      title = o.title || `${name}: ${o.name || o.app}`;
+      detail = o.text || "";
+      const btn = (answer, cls, label) => `<button class="b ${cls}" data-action="outside-answer" data-key="${esc(o.key)}" data-answer="${answer}" data-name="${esc(o.name || o.app)}">${esc(label)}</button>`;
+      acts = `${btn("undo", "primary", o.label || "Block")}${btn("leave", "ghost", "Leave it")}`;
     } else {
       const x = item.s;
       title = x.sentence || `${name}: ${cap(x.text)}`;
@@ -3412,7 +3438,8 @@ class HearthPanel extends HTMLElement {
       if (dismiss) acts += `<button class="b ghost" data-action="sugg-dismiss" data-person="${esc(item.person)}" data-key="${esc(x.key)}" data-id="${esc(dismiss.id)}" title="Hides it until tomorrow">Not today</button>`;
     }
     const moreLine = more ? `<div class="more">+${more} more for ${esc(name)} · <button class="lnk" data-action="kid-sheet" data-kid="${esc(item.person)}">See</button></div>` : "";
-    return `<div class="need ${item.type === "ask" ? "ask" : ""} ${inSheet ? "insheet" : ""}" ${item.type === "ask" && !inSheet ? `id="ask-${esc(item.ask.id)}"` : ""}>
+    const rowId = inSheet ? "" : item.type === "ask" ? `id="ask-${esc(item.ask.id)}"` : item.type === "outside" ? `id="outside-${esc(item.o.key)}"` : "";
+    return `<div class="need ${item.type === "ask" ? "ask" : ""} ${inSheet ? "insheet" : ""}" ${rowId}>
       ${inSheet ? "" : `<span class="av">${this._ring(s, 40)}</span>`}
       <div class="t">${esc(title)}</div>${detail ? `<div class="d">${esc(detail)}</div>` : ""}
       <div class="acts">${acts}</div>${moreLine}</div>`;
@@ -3420,7 +3447,8 @@ class HearthPanel extends HTMLElement {
 
   _kidList(kids, sel) {
     const { rows } = this._needs(kids);
-    const covered = new Set(rows.map((r) => r.person));
+    // A request or a suggestion in For you offers the kid time already; a parent's change outside Hearth doesn't
+    const covered = new Set(rows.filter((r) => [r.top, ...r.more].some((x) => x.type !== "outside")).map((r) => r.person));
     const sorted = [...kids].sort((a, b) => (this._lockOf(this._summaryPerson(a.id))?.kind === "bedtime") - (this._lockOf(this._summaryPerson(b.id))?.kind === "bedtime"));
     return `<div class="sec"><span>Kids</span></div><div class="kids">${sorted
       .map((k) => {
@@ -5170,7 +5198,7 @@ p { margin: 6px 0 12px; line-height: 1.45; }
 .card { background: var(--ha-card-background, var(--card-background-color, #fff)); border-radius: var(--radius); padding: 16px;
   box-shadow: var(--ha-card-box-shadow, 0 1px 3px rgba(0,0,0,.12)); border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, transparent));
   margin-bottom: var(--gap); }
-li.focus { outline: 2px solid var(--primary-color, #03a9f4); outline-offset: 2px; border-radius: 4px; }
+.need.focus { outline: 2px solid var(--primary-color, #03a9f4); outline-offset: 2px; border-radius: 4px; }
 .card.attention { border-color: var(--warning-color, #ffa600); border-width: 2px; }
 .row.wrap { flex-wrap: wrap; }
 .card.empty { text-align: center; padding: 32px 16px; }

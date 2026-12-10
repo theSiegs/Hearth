@@ -39,6 +39,7 @@ EVERYDAY = (
     "hearth/schedule/sync",
     "hearth/schedule/sync/start",
     "hearth/schedule/sync/offer",
+    "hearth/outside/answer",
 )
 # A parent's settings: any adult sets them. Each key of the page's settings is in this list or in ADMIN_KEYS.
 PARENT_KEYS = {

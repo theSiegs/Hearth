@@ -1677,32 +1677,84 @@ test("a kid's login is told Hearth is for adults", () => {
   assert.equal(p._message({ code: "unauthorized", message: "Unauthorized" }), "Hearth is for adults.");
 });
 
-test("a tap on an outside change's notice opens Apps at that kid's Block again", () => {
-  const p = panel();
-  p._setupStep = null;
-  p._tab = "apps";
-  const classes = new Set();
-  const row = { scrollIntoView() { this.scrolled = true; }, classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) } };
-  const button = { closest: () => row };
-  const asked = [];
-  p.shadowRoot.querySelector = (s) => (asked.push(s), s.includes('[data-action="app-block-kid"]') ? button : null);
-  p._appFocus = { app: "com.example.pins", person: "person.sam" };
-  p._showApp();
-  assert.equal(asked[0], '[data-app="com.example.pins"][data-person="person.sam"][data-action="app-block-kid"]');
-  assert.ok(row.scrolled);
-  assert.ok(classes.has("focus"));
-  // Once only
-  assert.equal(p._appFocus, null);
+const PINS_CHANGE = {
+  key: "outside_app_person.sam_family_link_com.example.pins",
+  person: "person.sam",
+  app: "com.example.pins",
+  name: "Pins",
+  change: "unblocked",
+  provider: "Family Link",
+  title: "Sam: Pins unblocked",
+  text: "Pins was unblocked in Family Link, not by Hearth (4:12 PM).",
+  label: "Block again",
+  at: "2026-11-12T21:12:00+00:00",
+};
+
+test("a parent's change outside Hearth is a row in For you, after a request, with its button and Leave it", () => {
+  const p = today(16, { sam: { suggestions: [GAMES_OUT] } });
+  p._summary.outside_changes = [PINS_CHANGE];
+  let html = p._page();
+  assert.match(html, /1 thing for you/);
+  assert.match(html, /id="outside-outside_app_person.sam_family_link_com.example.pins"/);
+  assert.match(html, /<div class="t">Sam: Pins unblocked<\/div><div class="d">Pins was unblocked in Family Link, not by Hearth \(4:12 PM\).<\/div>/);
+  assert.match(html, /data-action="outside-answer" data-key="outside_app_person.sam_family_link_com.example.pins" data-answer="undo" data-name="Pins">Block again<\/button>/);
+  assert.match(html, /data-answer="leave"[^>]*>Leave it<\/button>/);
+  // The suggestion folds behind it
+  assert.match(html, /\+1 more for Sam/);
+  // A request still comes first
+  const ask = { type: "more_time", id: "q1", person: "person.sam", person_name: "Sam", minutes: 30, group: "games", asked: iso(15, 59) };
+  p._summary.approvals = [ask];
+  html = p._page();
+  assert.ok(html.indexOf("Sam asks for 30 more min") < html.indexOf("+2 more for Sam"));
+  // Only a change for Sam: his kid row keeps its own way to give time
+  p._summary.approvals = [];
+  p._summary.people[0].suggestions = [];
+  assert.equal(p._kidList(p._kids(), null).includes('data-action="give"'), today(16)._kidList(today(16)._kids(), null).includes('data-action="give"'));
+  // Answered (hidden while its answer goes out): gone
+  p._summary.approvals = [];
+  p._hidden.add(`outside|${PINS_CHANGE.key}`);
+  assert.doesNotMatch(p._page(), /Pins unblocked/);
 });
 
-test("an outside change with nothing left on the page says so", async () => {
-  const p = panel();
-  p._setupStep = null;
-  p._tab = "apps";
+test("Block again on Today answers undo; a failure brings the row back", async () => {
+  const p = today(16);
+  p._summary.outside_changes = [PINS_CHANGE];
+  const sent = [];
+  let fail = false;
+  p._hass.callWS = async (m) => {
+    sent.push(m);
+    if (fail) throw { code: "failed", message: "Hearth couldn't block that app" };
+    return { key: m.key, answer: m.answer };
+  };
   let told = null;
   p._notify = (text) => (told = text);
-  p._appFocus = { app: "com.example.pins", person: "" };
-  p._showApp();
+  p._render = () => {};
+  const button = { dataset: { action: "outside-answer", key: PINS_CHANGE.key, answer: "undo", name: "Pins" } };
+  await p._act("outside-answer", button);
+  assert.deepEqual(sent, [{ type: "hearth/outside/answer", key: PINS_CHANGE.key, answer: "undo" }]);
+  assert.ok(p._hidden.has(`outside|${PINS_CHANGE.key}`));
+  fail = true;
+  p._hidden.clear();
+  await p._act("outside-answer", button);
+  assert.ok(!p._hidden.has(`outside|${PINS_CHANGE.key}`));
+  assert.equal(told, "Hearth couldn't block that app");
+});
+
+test("a tap on an outside change's notice opens Today at its row, or says it's been answered", async () => {
+  const p = today(16);
+  p._setupStep = null;
+  p._tab = "today";
+  const classes = new Set();
+  const row = { scrollIntoView() { this.scrolled = true; }, classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) } };
+  p.shadowRoot.getElementById = (id) => (id === `outside-${PINS_CHANGE.key}` ? row : null);
+  p._outsideFocus = PINS_CHANGE.key;
+  p._showOutside();
+  assert.ok(row.scrolled && classes.has("focus"));
+  assert.equal(p._outsideFocus, null);
+  let told = null;
+  p._notify = (text) => (told = text);
+  p._outsideFocus = "outside_app_gone";
+  p._showOutside();
   await new Promise((r) => setTimeout(r, 0));
-  assert.equal(told, "Nothing to do here for that app: use the button on the notice");
+  assert.equal(told, "Already handled");
 });
