@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 
 import pytest
+from aiohttp.web import Application
 
 # The repository root, so custom_components.hearth imports
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -12,6 +13,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations):
     yield
+
+
+@pytest.fixture
+def aiohttp_client(aiohttp_client):
+    """Home Assistant's router stays open after its test server starts, so an integration set up after a client
+    connects (hass_ws_client opened first) can still add its views. pytest-homeassistant-custom-component's own
+    aiohttp_client does this, but pytest-aiohttp registers a fixture of the same name, and which plugin wins depends
+    on the order pip's entry points are listed in: on some CI runners pytest-aiohttp's won, Home Assistant's router
+    froze when the WebSocket client started, and Hearth's views failed with "Cannot register a resource into frozen
+    router" (every /api/hearth address then answered 404). Wrapping whichever one is in place makes it hold either
+    way, as Home Assistant's own server.start() does."""
+
+    async def go(param, *args, **kwargs):
+        if isinstance(param, Application):
+            param._router.freeze = lambda: None
+        return await aiohttp_client(param, *args, **kwargs)
+
+    return go
 
 
 @pytest.fixture

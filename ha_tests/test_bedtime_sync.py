@@ -979,10 +979,6 @@ async def test_stop_writes_nothing_more_and_puts_nothing_back(
     assert _sync(hass).view(SAM)["state"] == "off"
 
 
-# On CI only, now and then: Hearth's views fail to register ("Cannot register a resource into frozen router")
-# while this test's websocket client is open, and its addresses answer 404. Not reproduced locally; retried for
-# that 404 only, so any other failure still fails.
-@pytest.mark.flaky(reruns=2, only_rerun=["404 == 200"])
 async def test_the_panel_sees_bedtimes_and_sync(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer, hass_ws_client
 ) -> None:

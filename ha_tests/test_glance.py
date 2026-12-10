@@ -161,10 +161,6 @@ async def _summary(ws, message_id: int = 1) -> dict:
     return answer["result"]
 
 
-# On CI only, now and then: Hearth's views fail to register ("Cannot register a resource into frozen router")
-# while this test's websocket client is open, and its addresses answer 404. Not reproduced locally; retried for
-# that 404 only, so any other failure still fails.
-@pytest.mark.flaky(reruns=2, only_rerun=["404 == 200"])
 async def test_a_summary_with_alex_waiting_paused_and_low_and_sam_calm(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, hass_ws_client, freezer
 ) -> None:
