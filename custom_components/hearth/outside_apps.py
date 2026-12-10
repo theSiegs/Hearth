@@ -35,6 +35,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlencode
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
@@ -90,6 +91,11 @@ class Look:
 
 def _empty() -> dict[str, Any]:
     return {"installed": set(), "blocked": set(), "limits": {}, "paused": set(), "always": set(), "names": {}}
+
+
+def app_link(app: str, person: str | None) -> str:
+    """What a tap on an outside change's notice opens: the Apps tab at that kid's app, where Block again is."""
+    return "/hearth?" + urlencode({"app": app, **({"person": person} if person else {})})
 
 
 def read_family_link(hass: HomeAssistant, child: str) -> dict[str, Any] | None:
@@ -527,5 +533,6 @@ class OutsideAppChanges:
                 actions=actions,
                 about={"person": person},
                 once=True,
+                link=app_link(app, person),
             )
         )

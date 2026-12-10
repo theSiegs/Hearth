@@ -52,6 +52,8 @@ async def test_unblock_in_family_link_is_told_with_block_again(hass: HomeAssista
     assert [a.label for a in item.actions] == ["Block again"]
     assert item.actions[0].service == "hearth.block_outside_app"
     assert item.actions[0].data == {"source": "person.sam|family_link", "app": APP}
+    # A tap opens the Apps tab at Sam's row for the app, where Block again is
+    assert item.link == f"/hearth?app={APP}&person=person.sam"
     assert [(e.data["change"], e.data["provider"]) for e in events] == [("unblocked", "Family Link")]
     assert not calls["block"]
     # The button: Hearth's own block in Family Link

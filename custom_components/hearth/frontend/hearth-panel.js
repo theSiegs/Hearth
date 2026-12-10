@@ -424,11 +424,19 @@ class HearthPanel extends HTMLElement {
     else if (TABS.some((t) => t.id === hash)) this._tab = hash;
     // A request's notification opens /hearth?ask=<id>: Today, scrolled to that request
     try {
-      const ask = new URLSearchParams(window.location.search).get("ask");
+      const query = new URLSearchParams(window.location.search);
+      const ask = query.get("ask");
       if (ask) {
         this._askFocus = ask;
         this._askShown = false;
         this._tab = "today";
+      }
+      // A parent's change outside Hearth (outside_apps.app_link) opens /hearth?app=<package>&person=<person>: Apps,
+      // scrolled to that kid's app, where Block again is
+      const app = query.get("app");
+      if (app && !ask) {
+        this._appFocus = { app, person: query.get("person") || "" };
+        this._tab = "apps";
       }
     } catch (_err) {
       // No query string to read
@@ -1976,6 +1984,7 @@ class HearthPanel extends HTMLElement {
     if (drawn && this._tab === "schedule" && this._sched && this._setupStep === null) this._schBindDrag();
     this._placeGiveMenu();
     this._showAsk();
+    this._showApp();
   }
 
   // An adult who isn't an administrator sees the house's wiring but can't change it
@@ -1996,6 +2005,27 @@ class HearthPanel extends HTMLElement {
     if (r.right > window.innerWidth - 8) m.classList.add("end");
     const box = m.parentElement.getBoundingClientRect();
     if (r.bottom > window.innerHeight - 8 && box.top - r.height - 6 > 8) m.classList.add("up");
+  }
+
+  // Once, after opening /hearth?app=<package>&person=<person>: scroll to that kid's row for the app (Block again
+  // first), or say there's nothing left to do there
+  _showApp() {
+    const focus = this._appFocus;
+    if (!focus || !this._config || this._setupStep !== null || this._tab !== "apps") return;
+    this._appFocus = null;
+    const sel = (extra) => `[data-app="${CSS.escape(focus.app)}"]${extra}`;
+    const person = focus.person ? `[data-person="${CSS.escape(focus.person)}"]` : "";
+    const root = this.shadowRoot;
+    const button =
+      root.querySelector(sel(`${person}[data-action="app-block-kid"]`)) || (person && root.querySelector(sel(person))) || root.querySelector(sel(""));
+    const row = button && (button.closest("li") || button);
+    if (!row) {
+      setTimeout(() => this._notify("Nothing to change for that app now"), 0);
+      return;
+    }
+    row.scrollIntoView({ block: "center", behavior: "smooth" });
+    row.classList.add("focus");
+    setTimeout(() => row.classList.remove("focus"), 4000);
   }
 
   // Once, after opening /hearth?ask=<id>: scroll to that request, or say it's already been answered
@@ -5142,6 +5172,7 @@ p { margin: 6px 0 12px; line-height: 1.45; }
 .card { background: var(--ha-card-background, var(--card-background-color, #fff)); border-radius: var(--radius); padding: 16px;
   box-shadow: var(--ha-card-box-shadow, 0 1px 3px rgba(0,0,0,.12)); border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, transparent));
   margin-bottom: var(--gap); }
+li.focus { outline: 2px solid var(--primary-color, #03a9f4); outline-offset: 2px; border-radius: 4px; }
 .card.attention { border-color: var(--warning-color, #ffa600); border-width: 2px; }
 .row.wrap { flex-wrap: wrap; }
 .card.empty { text-align: center; padding: 32px 16px; }

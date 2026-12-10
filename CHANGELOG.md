@@ -3,6 +3,12 @@
 > **Draft.** Hearth is in early development and this document is a draft: features, settings and
 > setup steps may change or be incomplete.
 
+## Unreleased
+
+### Home Assistant integration
+
+- Tapping the notice about a change a parent made outside Hearth (an app unblocked in Family Link, say) now opens Hearth's Apps tab at that kid's app, where Block again is, instead of Home Assistant's start page.
+
 ## 2026.12.09
 
 ### Home Assistant integration

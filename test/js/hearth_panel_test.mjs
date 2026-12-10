@@ -1676,3 +1676,33 @@ test("a kid's login is told Hearth is for adults", () => {
   const p = panel();
   assert.equal(p._message({ code: "unauthorized", message: "Unauthorized" }), "Hearth is for adults.");
 });
+
+test("a tap on an outside change's notice opens Apps at that kid's Block again", () => {
+  const p = panel();
+  p._setupStep = null;
+  p._tab = "apps";
+  const classes = new Set();
+  const row = { scrollIntoView() { this.scrolled = true; }, classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) } };
+  const button = { closest: () => row };
+  const asked = [];
+  p.shadowRoot.querySelector = (s) => (asked.push(s), s.includes('[data-action="app-block-kid"]') ? button : null);
+  p._appFocus = { app: "com.example.pins", person: "person.sam" };
+  p._showApp();
+  assert.equal(asked[0], '[data-app="com.example.pins"][data-person="person.sam"][data-action="app-block-kid"]');
+  assert.ok(row.scrolled);
+  assert.ok(classes.has("focus"));
+  // Once only
+  assert.equal(p._appFocus, null);
+});
+
+test("an outside change with nothing left on the page says so", async () => {
+  const p = panel();
+  p._setupStep = null;
+  p._tab = "apps";
+  let told = null;
+  p._notify = (text) => (told = text);
+  p._appFocus = { app: "com.example.pins", person: "" };
+  p._showApp();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(told, "Nothing to change for that app now");
+});
