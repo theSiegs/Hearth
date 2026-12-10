@@ -2007,20 +2007,18 @@ class HearthPanel extends HTMLElement {
     if (r.bottom > window.innerHeight - 8 && box.top - r.height - 6 > 8) m.classList.add("up");
   }
 
-  // Once, after opening /hearth?app=<package>&person=<person>: scroll to that kid's row for the app (Block again
-  // first), or say there's nothing left to do there
+  // Once, after opening /hearth?app=<package>&person=<person>: scroll to that kid's Block again for the app, or say
+  // there's nothing to do on this page (the notice's own button still works)
   _showApp() {
     const focus = this._appFocus;
     if (!focus || !this._config || this._setupStep !== null || this._tab !== "apps") return;
     this._appFocus = null;
-    const sel = (extra) => `[data-app="${CSS.escape(focus.app)}"]${extra}`;
+    // Only the kid's own Block again: another row of the app (its group, Block for every kid) would be the wrong button
     const person = focus.person ? `[data-person="${CSS.escape(focus.person)}"]` : "";
-    const root = this.shadowRoot;
-    const button =
-      root.querySelector(sel(`${person}[data-action="app-block-kid"]`)) || (person && root.querySelector(sel(person))) || root.querySelector(sel(""));
+    const button = this.shadowRoot.querySelector(`[data-app="${CSS.escape(focus.app)}"]${person}[data-action="app-block-kid"]`);
     const row = button && (button.closest("li") || button);
     if (!row) {
-      setTimeout(() => this._notify("Nothing to change for that app now"), 0);
+      setTimeout(() => this._notify("Nothing to do here for that app: use the button on the notice"), 0);
       return;
     }
     row.scrollIntoView({ block: "center", behavior: "smooth" });

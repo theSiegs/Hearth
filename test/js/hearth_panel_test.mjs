@@ -1704,5 +1704,5 @@ test("an outside change with nothing left on the page says so", async () => {
   p._appFocus = { app: "com.example.pins", person: "" };
   p._showApp();
   await new Promise((r) => setTimeout(r, 0));
-  assert.equal(told, "Nothing to change for that app now");
+  assert.equal(told, "Nothing to do here for that app: use the button on the notice");
 });
