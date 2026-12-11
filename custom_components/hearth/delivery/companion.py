@@ -1,7 +1,8 @@
 """The Home Assistant companion app (phones.py): an item on its audience's phones, tagged, with its buttons.
 
-A button with a service goes out as HEARTH_ACT|<item key>|<n> (attention.py runs it); one without goes out as its own
-id (HEARTH_MORE|..., HEARTH_APP|...), as phones already know it. Every push carries a tag starting with hearth_: a phone
+A button with a service goes out as HEARTH_ACT|<item key>|<n> (attention.py runs it); an answer button (hearth.notify
+v2) as HEARTH_ANSWER|<item key>|<n>; one without either goes out as its own id (HEARTH_MORE|..., HEARTH_APP|...), as
+phones already know it. Every push carries a tag starting with hearth_: a phone
 app that shows Hearth's notices (Glint) goes by that prefix, and routes each by its data's hearth_kind, hearth_person and
 hearth_people (attention.routing), never by parsing the tag.
 """
@@ -20,12 +21,14 @@ if TYPE_CHECKING:
 
 
 def buttons(item: Item) -> list[dict[str, str]]:
-    from ..attention import ACT_PREFIX
+    from ..attention import ACT_PREFIX, ANSWER_PREFIX
 
-    return [
-        {"action": f"{ACT_PREFIX}{item.key}|{n}" if action.service or action.dismiss else action.id, "title": action.label}
-        for n, action in enumerate(item.actions)
-    ]
+    def action_of(n: int, action) -> str:
+        if action.answer:
+            return f"{ANSWER_PREFIX}{item.key}|{n}"
+        return f"{ACT_PREFIX}{item.key}|{n}" if action.service or action.dismiss else action.id
+
+    return [{"action": action_of(n, action), "title": action.label} for n, action in enumerate(item.actions)]
 
 
 def send(hass: HomeAssistant, options: Mapping[str, Any], to: list[phones.Phone], item: Item) -> list[str]:

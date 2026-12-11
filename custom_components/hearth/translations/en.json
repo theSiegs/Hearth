@@ -900,7 +900,7 @@
     },
     "notify": {
       "name": "Send a message",
-      "description": "Shows a message on Hearth TVs and phones: a notification on companion apps, a pop-up in a Hearth TV's adult profiles (a TV that shows notices). No buttons yet. Answers the keys sent, the phones told and the TVs that show it.",
+      "description": "Shows a message on Hearth TVs and phones: a notification on companion apps, a pop-up in a Hearth TV's profiles (adults'; kids' on a TV with notices.v2). Optional answer buttons (their presses fire hearth_notify_answered) and a tag that replaces or clears it. Answers the keys sent, the phones told and the TVs that show it.",
       "fields": {
         "devices": {
           "name": "Devices",
@@ -908,7 +908,7 @@
         },
         "people": {
           "name": "People",
-          "description": "Each person's companion apps, and an adult's profiles on the TVs."
+          "description": "Each person's companion apps, and their profiles on the TVs (a kid's on a TV with notices.v2)."
         },
         "household": {
           "name": "Household",
@@ -925,6 +925,32 @@
         "duration": {
           "name": "Duration",
           "description": "Optional: seconds until it's taken off the phones and TVs. Without it, a phone keeps it until it's swiped away and a TV for a day."
+        },
+        "tag": {
+          "name": "Tag",
+          "description": "Optional: a name for this message (a-z, 0-9, _ and -). A later message with the same tag replaces it; Clear a message takes it off."
+        },
+        "actions": {
+          "name": "Buttons",
+          "description": "Optional: up to 3 answer buttons, [{id, title}]. A press fires hearth_notify_answered with the button's id and who pressed it; nothing runs. The first answer takes the message off."
+        },
+        "pause": {
+          "name": "Pause the kid's TV",
+          "description": "A parent's message to a kid: a TV with notices.v2 pauses what's playing in that kid's profile when it shows it. Needs the sender, an adult on Hearth's page."
+        },
+        "sender": {
+          "name": "Sender",
+          "description": "Who the message is from (a person), for Pause."
+        }
+      }
+    },
+    "notify_clear": {
+      "name": "Clear a message",
+      "description": "Takes a message sent with a tag off the phones and TVs. Answers the keys taken off.",
+      "fields": {
+        "tag": {
+          "name": "Tag",
+          "description": "The message's tag."
         }
       }
     },

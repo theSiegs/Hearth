@@ -2306,23 +2306,45 @@ documents it may read ([contracts/client-settings.md](contracts/client-settings.
 playing now, anywhere Hearth sees it, as in the household summary's `playing` (so a TV profile's part, a phone's and
 `hearth/me` all have it).
 
-**Pop-ups** (v1 built): `hearth.notify` (`devices`, `people`, `household`; `title`, `message`, optional `duration` in
-seconds). It goes through [Attention](#attention) like every Hearth notice (announced as `hearth_notice` of kind
-`notify`), so it's refused, like every `hearth.*` service, for a user who isn't an administrator or an adult on
+**Pop-ups** (v1 built, v2 built): `hearth.notify` (`devices`, `people`, `household`; `title`, `message`, optional
+`duration` in seconds). It goes through [Attention](#attention) like every Hearth notice (announced as `hearth_notice`
+of kind `notify`), so it's refused, like every `hearth.*` service, for a user who isn't an administrator or an adult on
 Hearth's page (an automation's call, with no user, may). Targets:
 
 - `devices`: a Hearth TV (its device or Hearth device id) gets it as a notice in its state document (`notices`), which
   pops up in its adult profiles; a TV whose Hearth doesn't show notices (cap `notices`), a panel or an unknown device is
   refused. A companion-app device gets a notification on that app. A paired Hearth phone has no message channel of its
   own: its person's companion apps get it.
-- `people`: each person's companion apps (as the adults' phones get requests), and an adult's profiles on the TVs.
+- `people`: each person's companion apps (as the adults' phones get requests), and their profiles on the TVs: an
+  adult's on every TV that shows notices, a kid's only on a TV with cap `notices.v2` (an older TV shows Hearth's notices
+  in adult profiles only; the kid's phone still gets it).
 - `household`: everyone on Hearth's page (adults and kids) on their companion apps, and every TV that shows notices.
 
 With `duration` it's taken off the phones and TVs then; without, a phone keeps it until it's swiped away and a TV for a
-day. It answers the item keys, the notify services told and the TVs that show it; nobody to tell is an error. Not in
-v1: **buttons** (`actions`), `position`, `image` and `camera`, and a pop-up in a kid's TV profile: the TV shows
-Hearth's notices in adult profiles only, so that needs a change on the TV. The port 7676 pop-ups (Notifications for
-Android TV) are unchanged and separate.
+day. It answers the item keys, the notify services told and the TVs that show it; nobody to tell is an error.
+
+**v2** (v1 calls are unchanged):
+
+- **`tag`** (`a-z`, `0-9`, `_`, `-`, up to 64): a later message with the same tag replaces the earlier one everywhere,
+  whoever it went to. **`hearth.notify_clear {tag}`** takes it off and answers the keys it took off. Only messages
+  Hearth still keeps (since its last start) are found.
+- **`actions`**: up to 3 answer buttons `[{id, title}]` (ids unique, titles up to 40 characters). A press fires
+  **`hearth_notify_answered`** `{key, tag, action (the button's id), title, person (who pressed: the phone's user's
+  person, or the TV's current profile's), device (the TV's Hearth device id, or null on a phone), via (phone|tv)}`.
+  Nothing runs: the caller listens for the event. Anyone the message reached may answer, a kid too, on a phone it
+  reached or on a TV with `notices.v2` (no PIN: an answer runs nothing). The first answer takes the message off
+  everywhere. An older TV isn't shown answer buttons.
+- **`pause`** with **`sender`** (a person): a parent's message to a kid. A TV with `notices.v2` pauses what's playing
+  when it shows the message in that kid's profile. Hearth's kid rule: the sender must be an adult on Hearth's page;
+  a user's call must be the sender's own user or an administrator's (a call with no user, an automation's, is trusted
+  to name the sender, as for every hearth service); and only the kids among `people` get it (no kid among them is an
+  error).
+
+Kids' rules for messages: only adults (and automations) send them, as for every `hearth.*` service; a kid's message has
+answer buttons only, never a button that runs a service; nothing else about a kid's day changes.
+
+Not built: `position`, `image` and `camera`. The port 7676 pop-ups (Notifications for Android TV) are unchanged and
+separate; Hearth never calls that port.
 
 **Family pause**: `hearth.pause` (minutes, reason, people or everyone) and `hearth.pause_end`: the devices show the pause
 and stop playing; replaces the hand-made pause helpers and scripts.

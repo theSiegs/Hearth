@@ -30,6 +30,7 @@ from homeassistant.util.network import is_ip_address, is_link_local, is_local, i
 
 from .const import (
     CAP_EVENTS,
+    CAP_NOTICES_V2,
     CAP_PUSH,
     CONF_PUSH_SERVER,
     CONF_ROLES,
@@ -668,7 +669,10 @@ class NoticeView(HomeAssistantView):
     With a Parent PIN (checked as verify_pin checks one, in the same lockout), the button's service runs as that adult:
     {"ok": true, "done": true}. With "approval": "phone", the adults' phones are asked, and an adult's tap there runs it:
     {"ok": true, "pending": "phone"}. 404 gone (no such notice for this TV now), 403 wrong_pin (with "retry_after" once
-    locked out), 400 bad_request, 429 too_many. A secret alone never runs a service."""
+    locked out), 400 bad_request, 429 too_many. A secret alone never runs a service.
+
+    An answer button (hearth.notify v2, a TV with notices.v2): {"key", "action", "answer": true} with no PIN; it runs
+    nothing and fires hearth_notify_answered (_answer)."""
 
     url = "/api/hearth/device/{device_id}/notice"
     name = "api:hearth:device:notice"
@@ -689,6 +693,8 @@ class NoticeView(HomeAssistantView):
         if not isinstance(body, dict):
             return _error(HTTPStatus.BAD_REQUEST, "bad_request")
         key, n, pin, approval = body.get("key"), body.get("action"), body.get("pin"), body.get("approval")
+        if body.get("answer") is True and pin is None and approval is None:
+            return await self._answer(hass, hub, device_id, key, n)
         if (
             not isinstance(key, str)
             or not 0 < len(key) <= 256
@@ -736,6 +742,28 @@ class NoticeView(HomeAssistantView):
             person=person,
             user_id=user_id,
         )
+        return web.json_response({"ok": True, "done": True})
+
+    async def _answer(self, hass: HomeAssistant, hub, device_id: str, key: Any, n: Any) -> web.Response:
+        """{"key", "action", "answer": true}: an answer button (hearth.notify v2) on a TV with notices.v2. No PIN: it
+        runs nothing, it only says who in front of the TV chose which answer (the TV's current profile's person)."""
+        if (
+            not isinstance(key, str)
+            or not 0 < len(key) <= 256
+            or not isinstance(n, int)
+            or isinstance(n, bool)
+            or n < 0
+            or not hub.has_cap(device_id, CAP_NOTICES_V2)
+        ):
+            return _error(HTTPStatus.BAD_REQUEST, "bad_request")
+        item = notices.shown(hub, device_id).get(key)
+        if item is None:
+            return _error(HTTPStatus.NOT_FOUND, "gone")
+        if n >= len(item.actions) or not item.actions[n].answer:
+            return _error(HTTPStatus.BAD_REQUEST, "bad_request")
+        profile_id = (hub.state(device_id).status or {}).get("profile_id")
+        person = hub.household.profile_person(device_id, profile_id) if profile_id else None
+        hub.attention.answered(item, n, person=person, device=device_id, via="tv")
         return web.json_response({"ok": True, "done": True})
 
 

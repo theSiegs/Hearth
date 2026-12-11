@@ -492,6 +492,30 @@ notify:
           min: 1
           max: 86400
           unit_of_measurement: s
+    tag:
+      example: dinner
+      selector:
+        text:
+    actions:
+      example: '[{"id": "coming", "title": "Coming!"}]'
+      selector:
+        object:
+    pause:
+      default: false
+      selector:
+        boolean:
+    sender:
+      selector:
+        entity:
+          domain: person
+
+notify_clear:
+  fields:
+    tag:
+      required: true
+      example: dinner
+      selector:
+        text:
 
 allow:
   fields:

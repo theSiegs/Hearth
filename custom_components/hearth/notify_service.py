@@ -4,7 +4,17 @@
 It goes through attention.py like every other notice, so it reaches people the way Hearth's own notices do: on the
 phones, a companion-app notification (phones.py, delivery/companion.py); on the TVs, a notice in the state document of a
 TV that shows notices (cap "notices"), which pops it up in its adult profiles. It's announced as a hearth_notice of kind
-"notify" too. No buttons in v1.
+"notify" too.
+
+v2 (v1 calls work as before):
+- `tag`: a later message with the same tag replaces it everywhere; hearth.notify_clear {tag} takes it off.
+- `actions`: up to 3 answer buttons {id, title}. A press (an adult's or a kid's, on a phone it reached or on a TV with
+  notices.v2) fires hearth_notify_answered {key, tag, action, title, person, device, via}; nothing runs. The first
+  answer takes the message off everywhere.
+- Kids: a kid among `people` gets it on their phones (as in v1) and, on a TV with notices.v2, in their TV profiles.
+- `pause` with `sender`: a parent's message to a kid; a TV with notices.v2 pauses what's playing when it shows it in
+  that kid's profile. Hearth's rule: the sender must be an adult on Hearth's page (and, when a user calls, that adult's
+  own user or an administrator), and it applies to kids' messages only.
 
 Targets: Hearth devices (a TV, or a paired phone: its person's companion apps), companion-app devices (that app), people
 (each one's companion apps, and an adult's TV profiles), or the household (everyone on Hearth's page, and every TV that
@@ -28,15 +38,18 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
 from . import phones
-from .attention import DEVICES, HOUSEHOLD, NOTICE, PERSON, Attention, Item, attention
+from .attention import DEVICES, HOUSEHOLD, NOTICE, PERSON, Action, Item, attention
 from .auth import register_service
-from .const import CAP_NOTICES, CONF_PERSON, DOMAIN, KIND_MOBILE, KIND_TV
+from .const import CAP_NOTICES, CONF_PERSON, CONF_ROLES, DOMAIN, KIND_MOBILE, KIND_TV
 
 if TYPE_CHECKING:
     from .hub import HearthHub
 
 SERVICE = "notify"
+SERVICE_CLEAR = "notify_clear"
 KEY_PREFIX = "hearth_notify_"
+# A v2 tag's items: hearth_notify_t_<tag>_<who> (household, devices, or a person's object id)
+TAG_PREFIX = "hearth_notify_t_"
 KIND = "notify"
 # Without a duration a message stays this long on the TVs (a phone keeps it until it's swiped away)
 KEEP = timedelta(days=1)
@@ -45,6 +58,16 @@ EXPIRY_GRACE = timedelta(minutes=1)
 MAX_DURATION = 24 * 60 * 60
 MAX_TITLE = 200
 MAX_MESSAGE = 1000
+MAX_ACTIONS = 3
+MAX_ACTION_TITLE = 40
+TAG = vol.All(cv.string, vol.Match(r"^[a-z0-9_-]{1,64}$"))
+
+ACTION_SCHEMA = vol.Schema(
+    {
+        vol.Required("id"): vol.All(cv.string, vol.Length(min=1, max=64)),
+        vol.Required("title"): vol.All(cv.string, vol.Length(min=1, max=MAX_ACTION_TITLE)),
+    }
+)
 
 SCHEMA = vol.Schema(
     {
@@ -54,8 +77,13 @@ SCHEMA = vol.Schema(
         vol.Optional("title"): vol.All(cv.string, vol.Length(max=MAX_TITLE)),
         vol.Required("message"): vol.All(cv.string, vol.Length(min=1, max=MAX_MESSAGE)),
         vol.Optional("duration"): vol.All(vol.Coerce(int), vol.Range(min=1, max=MAX_DURATION)),
+        vol.Optional("tag"): TAG,
+        vol.Optional("actions"): vol.All(cv.ensure_list, [ACTION_SCHEMA], vol.Length(max=MAX_ACTIONS)),
+        vol.Optional("pause", default=False): cv.boolean,
+        vol.Optional("sender"): cv.entity_domain("person"),
     }
 )
+CLEAR_SCHEMA = vol.Schema({vol.Required("tag"): TAG})
 
 
 def _hub(hass: HomeAssistant) -> HearthHub:
@@ -118,18 +146,17 @@ def _tvs_showing(hub: HearthHub, item: Item) -> list[str]:
         for device_id in hub.devices
         if hub.kind(device_id) == KIND_TV
         and hub.has_cap(device_id, CAP_NOTICES)
-        and Attention.on_tv(
+        and hub.attention.shows(
             item, {p for p in hub.household.device_profile_people(device_id).values() if p}, device_id
         )
     )
 
 
 def async_register_service(hass: HomeAssistant) -> None:
-    """hearth.notify {devices, people, household, title, message, duration}: answers the keys of the items sent, the
-    notify services told and the TVs that show it."""
+    """hearth.notify {devices, people, household, title, message, duration, tag, actions, pause, sender}: answers the
+    keys of the items sent, the notify services told and the TVs that show it. hearth.notify_clear {tag}."""
 
-    @callback
-    def notify(call: ServiceCall) -> ServiceResponse:
+    async def notify(call: ServiceCall) -> ServiceResponse:
         hub = _hub(hass)
         devices = call.data.get("devices") or []
         people = list(dict.fromkeys(call.data.get("people") or []))
@@ -139,7 +166,18 @@ def async_register_service(hass: HomeAssistant) -> None:
         for person in people:
             if hass.states.get(person) is None:
                 raise ServiceValidationError(f"{person} isn't a person")
+        roles = hub.entry.options.get(CONF_ROLES) or {}
         adults = set(phones.adults(hub.entry.options))
+        kids = {p for p, role in roles.items() if role == "kid"}
+        tag = call.data.get("tag")
+        ids = [a["id"] for a in call.data.get("actions") or []]
+        if len(set(ids)) != len(ids):
+            raise ServiceValidationError("Each button needs its own id")
+        actions = tuple(Action(a["id"], a["title"], answer=True) for a in call.data.get("actions") or [])
+        pause = call.data["pause"]
+        sender = call.data.get("sender")
+        if pause:
+            await _check_pause(hass, hub, call, sender, [p for p in people if p in kids])
         duration = call.data.get("duration")
         expires = dt_util.utcnow() + (timedelta(seconds=duration) + EXPIRY_GRACE if duration else KEEP)
         common: dict[str, Any] = {
@@ -147,21 +185,35 @@ def async_register_service(hass: HomeAssistant) -> None:
             "urgency": NOTICE,
             "kind": KIND,
             "expires": expires,
+            "actions": actions,
+            # The first answer takes it off everywhere
+            "once": bool(actions),
+            "about": {"notify_tag": tag, "sender": sender},
         }
         base = f"{KEY_PREFIX}{secrets.token_hex(6)}"
+
+        def tag_of(who: str) -> str | None:
+            return f"{TAG_PREFIX}{tag}_{who}" if tag else None
+
         message = call.data["message"]
         items: list[Item] = []
         if household:
-            items.append(Item(f"{base}_household", message, audience=HOUSEHOLD, tv=True, **common))
+            items.append(Item(f"{base}_household", message, audience=HOUSEHOLD, tv=True, tag=tag_of("household"), **common))
         for n, person in enumerate(people):
-            # A TV shows notices in its adult profiles only
-            items.append(Item(f"{base}_p{n}", message, audience=f"{PERSON}{person}", tv=person in adults, **common))
+            # An adult's TV profiles; a kid's on a TV with notices.v2 only (Attention.shows), paused if asked
+            kid = person in kids
+            items.append(
+                Item(
+                    f"{base}_p{n}", message, audience=f"{PERSON}{person}", tv=person in adults or kid, kid_tv=kid,
+                    pause=pause and kid, tag=tag_of(f"p_{person.split('.', 1)[1]}"), **common,
+                )
+            )
         if devices:
             to, tvs = _devices(hass, hub, devices)
             items.append(
                 Item(
                     f"{base}_devices", message, audience=DEVICES, to=tuple(to), tvs=frozenset(tvs), phone=bool(to),
-                    tv=bool(tvs), **common,
+                    tv=bool(tvs), tag=tag_of("devices"), **common,
                 )
             )
         place = attention(hass)
@@ -169,6 +221,9 @@ def async_register_service(hass: HomeAssistant) -> None:
         shown = sorted({tv for item in items for tv in _tvs_showing(hub, item)})
         if not told and not shown:
             raise ServiceValidationError("Nobody to tell: no companion app or TV that shows notices was found for them")
+        if tag:
+            # The same tag replaces the last message everywhere, whoever it went to
+            _clear_tag(place, tag)
         for item in items:
             place.notify(item)
         if duration:
@@ -186,3 +241,37 @@ def async_register_service(hass: HomeAssistant) -> None:
     register_service(
         hass, DOMAIN, SERVICE, notify, schema=SCHEMA, supports_response=SupportsResponse.OPTIONAL
     )
+
+    @callback
+    def notify_clear(call: ServiceCall) -> ServiceResponse:
+        _hub(hass)
+        return {"cleared": _clear_tag(attention(hass), call.data["tag"])}
+
+    register_service(
+        hass, DOMAIN, SERVICE_CLEAR, notify_clear, schema=CLEAR_SCHEMA, supports_response=SupportsResponse.OPTIONAL
+    )
+
+
+def _clear_tag(place, tag: str) -> list[str]:
+    """Takes every hearth.notify message with [tag] off (the ones Hearth still keeps); their keys."""
+    prefix = f"{TAG_PREFIX}{tag}_"
+    keys = [item.key for item in place.items() if item.channel_tag.startswith(prefix)]
+    for key in keys:
+        place.clear(key)
+    return keys
+
+
+async def _check_pause(hass: HomeAssistant, hub: HearthHub, call: ServiceCall, sender: str | None, kids: list[str]) -> None:
+    """Hearth's rule for pausing a kid's TV for a message: a parent's (an adult on Hearth's page) to a kid. A user's
+    call must be that adult's own user or an administrator's; a call with no user (an automation, Pigeon) is trusted
+    to name the sender, as for every hearth service."""
+    roles = hub.entry.options.get(CONF_ROLES) or {}
+    if not kids:
+        raise ServiceValidationError("pause is only for a message to a kid (people)")
+    if not sender or roles.get(sender) != "adult":
+        raise ServiceValidationError("pause needs the sender: an adult on Hearth's page")
+    if (user_id := call.context.user_id) is not None:
+        user = await hass.auth.async_get_user(user_id)
+        state = hass.states.get(sender)
+        if user is None or not (user.is_admin or (state and state.attributes.get("user_id") == user.id)):
+            raise ServiceValidationError("Only the sender themselves may pause a kid's TV for their message")

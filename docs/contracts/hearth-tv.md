@@ -55,7 +55,7 @@ A TV gets its state document as `state` in every status answer (`POST .../status
 | `commands` | always | one-shot commands (`hearth.play_on_tv`) for this TV (household.py:2093; commands.py:126-128) | **no**: the TV doesn't declare `commands.play` (TV: HaStatusReporter.java:56-59) |
 | `people` | always | `{profile_id: person}` for the mapped profiles (household.py:2096) | yes (TV: HaAllowance.java:138-164) |
 | `adult_phones` | an adult profile's person has a companion app | `{profile_id: [notify service]}` (household.py:2101-2102, 2134-2144) | yes (TV: PhoneApproval.java:155-162) |
-| `notices` | the TV declared cap `notices` | attention items for TVs, `[{key, tag, title, message, urgency, actions[{id, title}], for?, expires?}]` (household.py:2105-2106; attention.py:121-136) | yes (TV: HaNotices.java:72-102) |
+| `notices` | the TV declared cap `notices` | attention items for TVs, `[{key, tag, title, message, urgency, actions[{id, title, answer?}], for?, expires?, pause?}]` (household.py:2105-2106; attention.py, Item.notice). With cap `notices.v2` also: a kid's notices (`for` a kid), answer buttons (`answer: true`) and `pause: true`; see below | yes (TV: HaNotices.java:72-102) |
 | `parent_pins_version` | some adult has a Parent PIN | hash of the list below (household.py:2110-2121) | yes, and sent back in the status |
 | `parent_pins` | as above, and the TV's `parent_pins_version` differs | `[{person, name, hash, profiles}]`, salted hashes, never a PIN (household.py:2111-2123) | yes (TV: HaParentPins.java:47-73) |
 | `bluetooth_proxy` | the TV declared cap `bluetooth_proxy` | `{on, rev, area}`: whether the TV shares its Bluetooth with Home Assistant, the setting's revision, and the TV's Home Assistant area name or null ([Bluetooth sharing](#bluetooth-sharing); bt_proxy.py) | yes (TV: BtProxy.java) |
@@ -168,7 +168,7 @@ The settings (`.../settings/<scope>/<name>`) and `end_grant` endpoints exist for
 ## Capabilities
 
 The TV declares `caps: ["events", "notices", "bluetooth_proxy"]` (TV: HaStatusReporter.java:56-59). Home Assistant
-knows `commands.play`, `events`, `push`, `notices`, `bluetooth_proxy` and drops others (HA: const.py:67-71; status.py:179-184). A device that never sent `caps`
+knows `commands.play`, `events`, `push`, `notices`, `bluetooth_proxy`, `notices.v2` and drops others (HA: const.py:67-71; status.py:179-184). A device that never sent `caps`
 gets its kind's defaults, for a TV `commands.play` and `events` (const.py:74-82; hub.py:318-324). The TV leaves out
 `commands.play` on purpose: it doesn't run `commands`, so `hearth.play_on_tv` is refused for it instead of expiring.
 
@@ -318,3 +318,18 @@ Where the code differs from the decision, or the behaviour is undefined (TV path
 18. **A second channel outside the contract**: port 7676 and the panel-token calls (phone approval, Parent approval,
     notification buttons) reach Home Assistant without the pairing secret (HaNotificationServer.java;
     PhoneApproval.java:213-216; ParentApproval.java:200-239).
+
+## Notices v2 (`notices.v2`, Hearth side built; Hearth TV side to build)
+
+A TV that declares cap `notices.v2` (hearth.notify v2, [home-assistant-integration.md, Pop-ups](../home-assistant-integration.md#data-out)):
+
+- **Kids' notices.** Its `notices` include ones `for` a kid's person; it shows each in that kid's profile, as it shows
+  an adult's in theirs.
+- **Answer buttons.** An action with `answer: true` needs no PIN or phone approval. A press posts
+  `POST /api/hearth/device/<id>/notice {"key", "action": <its id as a number>, "answer": true}` -> `{"ok": true,
+  "done": true}`; 404 `gone` when it's no longer shown, 400 `bad_request` for a button that isn't an answer or a TV
+  without the cap. Home Assistant names the TV's current profile's person as who answered. The first answer takes the
+  notice off (it leaves the next document).
+- **Pause.** A notice with `pause: true` pauses what's playing when the TV shows it in that kid's profile, once.
+- Without the cap, nothing changes: a TV gets adults' notices only, without answer buttons or `pause`.
+

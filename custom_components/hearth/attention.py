@@ -34,7 +34,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
 from . import phones
-from .const import CONF_ROLES, DOMAIN, SIGNAL_NOTICES
+from .const import CAP_NOTICES_V2, CONF_ROLES, DOMAIN, SIGNAL_NOTICES
 from .delivery import bell, companion
 from .activity import call_service
 
@@ -104,6 +104,10 @@ KINDS_BY_PREFIX = (
 
 # A phone button that runs an item's action: HEARTH_ACT|<item key>|<n>
 ACT_PREFIX = "HEARTH_ACT|"
+# An answer button (hearth.notify v2): HEARTH_ANSWER|<item key>|<n>; anyone it reached may press it, nothing runs
+ANSWER_PREFIX = "HEARTH_ANSWER|"
+# A press of an answer button, on a phone or a TV
+EVENT_NOTIFY_ANSWERED = "hearth_notify_answered"
 # Items without an expiry are kept until cleared or replaced: the oldest go past this many
 MAX_ITEMS = 200
 # Every companion-app push carries a tag with this prefix (a phone app that shows Hearth's notices goes by it)
@@ -121,6 +125,9 @@ class Action:
     data: Mapping[str, Any] = field(default_factory=dict)
     # Takes the item off every phone, and runs nothing ("Don't allow"); goes out as HEARTH_ACT too
     dismiss: bool = False
+    # An answer (hearth.notify v2): runs nothing; a press fires hearth_notify_answered with [id]. Anyone the item
+    # reached may press it, a kid too
+    answer: bool = False
 
 
 @dataclass
@@ -166,23 +173,34 @@ class Item:
     tvs: frozenset[str] | None = None
     # What it is, for the hearth_notice event; None: told by its key (KINDS_BY_PREFIX)
     kind: str | None = None
+    # For a kid's profile on the TVs: shown only by a TV with cap notices.v2 (older ones show adults' only)
+    kid_tv: bool = False
+    # A TV with notices.v2 pauses what's playing when it shows it (a parent's message to a kid)
+    pause: bool = False
 
     @property
     def channel_tag(self) -> str:
         return self.tag or self.key
 
-    def notice(self) -> dict[str, Any]:
+    def notice(self, v2: bool = False) -> dict[str, Any]:
         """The item as a TV's state document has it: stable fields only (no times counting, no service or data), so
-        an unchanged item doesn't wake the TVs' waits. A button's id is its number, as a press sends it."""
+        an unchanged item doesn't wake the TVs' waits. A button's id is its number, as a press sends it. A TV with
+        notices.v2 ([v2]) also gets answer buttons ("answer": true: a press needs no PIN) and "pause"."""
         notice: dict[str, Any] = {
             "key": self.key,
             "tag": self.channel_tag,
             "title": self.title or "",
             "message": self.text,
             "urgency": self.urgency if self.urgency in URGENCIES else INFO,
-            # Only buttons a press can run (a hearth service)
-            "actions": [{"id": str(n), "title": a.label} for n, a in enumerate(self.actions) if Attention.runs(a)],
+            # Only buttons a press can run (a hearth service), and on a v2 TV the answer buttons
+            "actions": [
+                {"id": str(n), "title": a.label, **({"answer": True} if a.answer else {})}
+                for n, a in enumerate(self.actions)
+                if Attention.runs(a) or (v2 and a.answer)
+            ],
         }
+        if v2 and self.pause:
+            notice["pause"] = True
         if self.audience.startswith(PERSON):
             notice["for"] = self.audience[len(PERSON):]
         if self.expires is not None:
@@ -265,8 +283,17 @@ class Attention:
 
     def tv_items(self, people: set[str], device_id: str | None = None) -> list[Item]:
         """The items a TV shows (Item.tv), oldest first: every adult's, and one person's only when that person is one
-        of the TV's ([people]); one for chosen TVs (Item.tvs) only on those ([device_id])."""
-        return [item for item in self.items() if self.on_tv(item, people, device_id)]
+        of the TV's ([people]); one for chosen TVs (Item.tvs) only on those ([device_id]); a kid's only on a TV with
+        notices.v2."""
+        return [item for item in self.items() if self.shows(item, people, device_id)]
+
+    def _v2(self, device_id: str | None) -> bool:
+        return self.hub is not None and device_id is not None and self.hub.has_cap(device_id, CAP_NOTICES_V2)
+
+    def shows(self, item: Item, people: set[str], device_id: str | None = None) -> bool:
+        """Whether the TV [device_id], whose profiles are [people]'s, shows [item]: on_tv, and a kid's only with
+        notices.v2."""
+        return self.on_tv(item, people, device_id) and (not item.kid_tv or self._v2(device_id))
 
     @staticmethod
     def on_tv(item: Item, people: set[str], device_id: str | None = None) -> bool:
@@ -279,7 +306,8 @@ class Attention:
 
     def tv_notices(self, people: set[str], device_id: str | None = None) -> list[dict[str, Any]]:
         """tv_items as a TV's state document has them (its notices)."""
-        return [item.notice() for item in self.tv_items(people, device_id)]
+        v2 = self._v2(device_id)
+        return [item.notice(v2) for item in self.tv_items(people, device_id)]
 
     def _tvs_changed(self) -> None:
         """A TV item came or went: the TVs' waits look again (their document's notices changed)."""
@@ -472,6 +500,48 @@ class Attention:
         if item.once:
             self.clear(item.key)
         return True
+
+    def answer(self, action: str, user) -> bool:
+        """A HEARTH_ANSWER button from a phone: fires hearth_notify_answered when the item reached [user] (a kid's
+        phone too). False when [action] isn't one; an unknown or expired item, or a user it didn't reach, is
+        ignored."""
+        if not action.startswith(ANSWER_PREFIX):
+            return False
+        parts = action.split("|")
+        item = self.item(parts[1]) if len(parts) == 3 else None
+        if item is None or not (parts[2].isascii() and parts[2].isdigit()) or int(parts[2]) >= len(item.actions):
+            _LOGGER.debug("A Hearth answer button for something gone was ignored")
+            return True
+        n = int(parts[2])
+        if user is None or user.id not in item.reached or not item.actions[n].answer:
+            _LOGGER.warning("A Hearth answer button from someone it wasn't for was ignored")
+            return True
+        person = next(
+            (s.entity_id for s in self.hass.states.async_all("person") if s.attributes.get("user_id") == user.id), None
+        )
+        self.answered(item, n, person=person, device=None, via="phone", user_id=user.id)
+        return True
+
+    def answered(
+        self, item: Item, n: int, *, person: str | None, device: str | None, via: str, user_id: str | None = None
+    ) -> None:
+        """Fires hearth_notify_answered for [item]'s answer button [n]; the first answer takes it off (once)."""
+        action = item.actions[n]
+        self.hass.bus.async_fire(
+            EVENT_NOTIFY_ANSWERED,
+            {
+                "key": item.key,
+                "tag": item.about.get("notify_tag"),
+                "action": action.id,
+                "title": action.label,
+                "person": person,
+                "device": device,
+                "via": via,
+            },
+            context=Context(user_id=user_id),
+        )
+        if item.once:
+            self.clear(item.key)
 
     @staticmethod
     def runs(action: Action) -> bool:

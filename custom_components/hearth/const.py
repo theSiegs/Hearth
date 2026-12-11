@@ -72,7 +72,10 @@ CAP_EVENTS = "events"
 CAP_PUSH = "push"
 CAP_NOTICES = "notices"
 CAP_BT_PROXY = "bluetooth_proxy"
-CAPS = (CAP_PLAY, CAP_EVENTS, CAP_PUSH, CAP_NOTICES, CAP_BT_PROXY)
+# notices.v2 (hearth.notify v2): a TV that shows notices in kids' profiles too, answer buttons (no PIN), and pauses
+# what's playing for a notice that asks it to
+CAP_NOTICES_V2 = "notices.v2"
+CAPS = (CAP_PLAY, CAP_EVENTS, CAP_PUSH, CAP_NOTICES, CAP_BT_PROXY, CAP_NOTICES_V2)
 MAX_CAPS = 16
 
 

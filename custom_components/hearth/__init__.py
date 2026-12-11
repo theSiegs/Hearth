@@ -63,7 +63,7 @@ from .profiles import ISSUE_PROFILE_KEYS, legacy_keys
 from .push import new_topic
 from .hub import HearthHub
 from .entity import async_prune_group_entities
-from .attention import ACT_PREFIX
+from .attention import ACT_PREFIX, ANSWER_PREFIX
 from .bedtime_lift import EVENT_BACK as EVENT_BEDTIME_BACK
 from .limits import DAY_TYPES, count_messaging, retire_video
 from .budgets import budget_values
@@ -1866,6 +1866,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> bo
         """A button on a phone notification: an attention item's (HEARTH_ACT|<key>|<n>), a request's
         (HEARTH_MORE|<id>|<minutes>) or a new app's Sort (HEARTH_APP|<group>|<package>)."""
         action = str(event.data.get("action") or "")
+        if action.startswith(ANSWER_PREFIX):
+            # An answer button (hearth.notify v2): anyone the notice reached, a kid too; nothing runs
+            user = await hass.auth.async_get_user(event.context.user_id) if event.context.user_id else None
+            hub.attention.answer(action, user)
+            return
         if not action.startswith((ASK_ACTION_PREFIX, ACTION_PREFIX, ACT_PREFIX)):
             return
         # Only an adult's (or an administrator's) phone answers or sorts: a kid with Home Assistant on their own phone
