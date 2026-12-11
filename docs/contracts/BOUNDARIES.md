@@ -31,6 +31,7 @@ word. The household-wide index is kept by the planning agent; this page is Heart
 | `sensor.<device>_last_interaction`; event `hearth_tv_profile_changed` | | [device-presence.md](device-presence.md) |
 | For Mantel: signal `hearth_check_parent_pin`, `hearth.may_act_as`, `hearth.kids_time`, events `hearth_act_as_decision`, `hearth_kids_time_changed`; option `panels_by_mantel` | | [mantel.md](mantel.md) |
 | `hearth.voice_may`, event `hearth_voice_decision` (log only) | phase A | [home-assistant-integration.md, Voice may](../home-assistant-integration.md#voice-may) |
+| Assurance levels: the action → level table (0 none, 1 hint, 2 recognised, 3 proven). **Draft, not in effect** until the owner approves | draft | [assurance-levels.md](assurance-levels.md) |
 | `hearth.notify`, event `hearth_notice` | v1 | [notice-event.md](notice-event.md), [message-routing.md](../message-routing.md) |
 | Panel config (moving to Mantel; Mantel's copy is the owner doc from 2026-12-11) | `glint.panel-config/1.4` | [panel-config.md](panel-config.md) |
 | Client settings | `hearth.client-settings/1` | [client-settings.md](client-settings.md) |
