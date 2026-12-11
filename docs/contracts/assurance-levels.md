@@ -23,15 +23,17 @@ needs both: the role must allow it, and the asker must be known at the level the
 A level is counted per action, because the floor depends on the action's risk: a 0.85 voice match is level 2 for a
 medium action and level 1 for a high one.
 
-**An unrecognised speaker** (level 0) is one of two kinds, by Whereabouts' other evidence (`who_spoke` and the speaker
-sensor's `unrecognised`, Whereabouts task T-2026-12-11-041):
+**An unrecognised speaker** (level 0) is one of two kinds, by Whereabouts' other evidence: `who_spoke` and
+`sensor.whereabouts_last_speaker` carry `unrecognised` (`guest`, `household`, or null when someone was named) and
+`could_be` (the members who could have spoken), per Whereabouts' `docs/contracts/speakers.md`:
 
 - **guest:** no household member could be in that room then, and there's a sign of someone unexplained. Guest rules.
-- **household:** anything else, including a kid whose phone isn't with them. The strictest role among the members who
-  could be there (kid if any kid could be, else adult).
+- **household:** anything else, including a kid whose phone isn't with them. **The strictest role among `could_be`**
+  (kid if any of them is a kid, else adult). With nobody possible, Whereabouts lists every member, so it is the
+  strictest role in the household.
 
-Until Whereabouts reports it, an unrecognised speaker counts as household, which is today's "most restrictive role at
-home". The label only ever lowers rights; it never raises them.
+Without Whereabouts' answer (it isn't installed, or it didn't answer), an unrecognised speaker counts as household with
+every member possible: the strictest role in the household. The label only ever lowers rights; it never raises them.
 
 ## The table
 
