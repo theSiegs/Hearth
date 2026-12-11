@@ -3817,8 +3817,10 @@ Mantel reads them without importing Hearth's code or reading `hass.data` (`mante
 
 **Parent PIN check: an in-process signal, not a service.** Mantel sends
 `async_dispatcher_send(hass, "hearth_check_parent_pin", key, pin, future)` with an `asyncio.Future` of its own, and
-waits on it. Hearth answers the future, on the event loop, with exactly what the panel path answers (the same check
-and the same lockout, `HearthPanelHost.verify_pin`): `{"person": "person.x"}`, `{"error": "no_pin"}`,
+waits on it. Hearth answers the future, on the event loop, after the same check and the same lockout as the panel
+path (`HearthPanelHost.verify_pin`). The answers are the ones in [mantel.md](contracts/mantel.md):
+`{"person": "person.x", "step_up_token": "<token>"}` when the PIN passed (the token is one use, lasts 2 minutes and is
+for `hearth.may_act_as`; only this signal answers one, the panel path never does), `{"error": "no_pin"}`,
 `{"error": "locked_out", "retry_in": seconds}` or `{"error": "wrong_pin", "retry_in": seconds}` (0: no lockout yet).
 - `key` is the panel's lockout key, `panel:<device_id>` (as the panel path keys it, so lockouts carry over), at most
   128 characters; `pin` a string of at most 32. Anything else answers `{"error": "bad_request", "retry_in": 0}`

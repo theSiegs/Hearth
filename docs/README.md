@@ -4,6 +4,8 @@ The Home Assistant integration's documents. Hearth TV's own (its user guide, pri
 the provider contract HearthTube reads, household sync between TVs, PIN recipes) moved to
 [theSiegs/HearthTV](https://github.com/theSiegs/HearthTV/tree/master/docs).
 
+- [Boundaries](contracts/BOUNDARIES.md): one page on what Hearth owns, exposes and consumes, what it must not touch,
+  and its versions (minimum Home Assistant included), with a page per interface
 - [Home Assistant integration](home-assistant-integration.md): design and state of the integration
 - [Hearth TV contract](contracts/hearth-tv.md): everything a Hearth TV and the integration say to each other, and what
   the TV does without Home Assistant. A change to it needs the page and the contract tests here and in HearthTV

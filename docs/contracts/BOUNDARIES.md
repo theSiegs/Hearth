@@ -1,0 +1,76 @@
+# Hearth's boundaries
+
+Hearth is the Home Assistant integration (domain `hearth`, `custom_components/hearth`, version 2026.12.09) that keeps
+the household's people, roles and kids' screen time, and serves paired devices (Hearth TV, Glint). This page is the
+one-page summary of what it owns, what it offers others, what it reads from others and what it must not do. Each
+interface has its own page; where this page and a detail page differ, the detail page wins, and the code is the last
+word. The household-wide index is kept by the planning agent; this page is Hearth's own entry in it.
+
+## Owns
+
+- Household roles: who is an adult and who is a kid. Hearth is the only writer
+  ([person-roles.md](person-roles.md)).
+- Parent PINs, their lockouts and step-up tokens ([mantel.md](mantel.md)).
+- Kids' screen time: budgets, groups, the schedule, bedtime, pauses, Unlimited, extensions, asks and approvals
+  ([time-model.md](time-model.md), [home-assistant-integration.md](../home-assistant-integration.md)).
+- Device pairing and the device API ([device-api.md](device-api.md)); the Hearth TV contract as the server
+  ([hearth-tv.md](hearth-tv.md)).
+- Chores: each kid's chore list, tasks and rewards (`todo.py`, `todos.py`), and the `list_*` labels on those lists
+  ([list-labels.md](list-labels.md)).
+- Client settings documents for paired apps ([client-settings.md](client-settings.md)).
+
+## Exposes
+
+| Interface | Version | Page |
+| --- | --- | --- |
+| Device HTTP API on HA's port: `/api/hearth/pair`, `/pair/<id>`, `/pair/redeem`, `/device/<id>/{ticket,status,ask,verify_pin,notice,switch_approval,events,wait,settings/...}`, `X-Hearth-Secret`, local only | contract 3 | [device-api.md](device-api.md) |
+| Hearth TV state document and calls | contract 3 | [hearth-tv.md](hearth-tv.md) |
+| Roles: labels `adult` / `kid` on `person.*` | | [person-roles.md](person-roles.md) |
+| Per-kid entities `sensor.hearth_<kid>_{place,mode,bedtime,playing,school_today}`, `binary_sensor.hearth_<kid>_locked`: find them by their `person` attribute, never build the id | | [people-entities.md](people-entities.md) |
+| TV entities `sensor.<tv>_profile`, `binary_sensor.<tv>_kids_profile` | | [tv-entities.md](tv-entities.md) |
+| `sensor.<device>_last_interaction`; event `hearth_tv_profile_changed` | | [device-presence.md](device-presence.md) |
+| For Mantel: signal `hearth_check_parent_pin`, `hearth.may_act_as`, `hearth.kids_time`, events `hearth_act_as_decision`, `hearth_kids_time_changed`; option `panels_by_mantel` | | [mantel.md](mantel.md) |
+| `hearth.voice_may`, event `hearth_voice_decision` (log only) | phase A | [home-assistant-integration.md, Voice may](../home-assistant-integration.md#voice-may) |
+| `hearth.notify`, event `hearth_notice` | v1 | [notice-event.md](notice-event.md), [message-routing.md](../message-routing.md) |
+| Panel config (moving to Mantel; Mantel's copy is the owner doc from 2026-12-11) | `glint.panel-config/1.4` | [panel-config.md](panel-config.md) |
+| Client settings | `hearth.client-settings/1` | [client-settings.md](client-settings.md) |
+| WebSocket commands `hearth/...`: the stable ones other projects call, and the page-only ones | | [websocket.md](websocket.md) |
+| Labels on Hearth's chore lists: `list_chores`, `list_owner_<person>` (Docket's `lists/1` layout) | lists/1 | [list-labels.md](list-labels.md) |
+| Services (68, each described in `services.yaml`) and events (all listed in the integration doc) | | [home-assistant-integration.md](../home-assistant-integration.md), `custom_components/hearth/services.yaml` |
+
+Anything not listed on a contract page may change without notice.
+
+## Consumes
+
+| From | What | Owner |
+| --- | --- | --- |
+| HAFamilyLink (`familylink`) | kids' Android devices, apps, limits, pauses, bedtime | Family Link integration |
+| HAFamilySafety | Xbox and Windows screen time | Family Safety integration |
+| Nintendo parental controls | Switch play time and limits | Nintendo integration |
+| Mantel | `options["panel_logins"]` (the panels' own logins, which never count as a person) | Mantel |
+| Whereabouts | who is at a panel, as `actor_source: whereabouts` with a confidence, passed in by the caller of `hearth.may_act_as` | Whereabouts |
+| Docket | its service names, classed by their words for `hearth.voice_may` (`voice_may.py`, Docket's names aren't final); the `lists/1` label layout | Docket |
+| Glint | package names `com.thesiegs.glint` and `com.thesiegs.glint.phone`: kept Always allowed for every kid by default (`always_allowed.py`), never paused until Glint's phones have re-paired with contract 3 (`enforce.py` `TRANSITION_CLIENTS`), and the Glint agent's client (`glint_agent.py`) | Glint |
+| Home Assistant core | `mobile_app`, zones, `person`, labels, the to-do platform, AI Task | Home Assistant |
+
+## Must not touch
+
+- Messages: Hearth never routes, stores or reads messages; it only offers `hearth.notify` and `hearth_notice`.
+- A TV's local port 7676 is Hearth TV's (its pop-up server, outside the contract: [hearth-tv.md](hearth-tv.md)). Hearth
+  never calls it; Hearth reaches TVs only through the device API, and other projects send notices with `hearth.notify`.
+- No imports of other integrations' code and no reading their `hass.data`; others don't import Hearth's either.
+- Live Home Assistant changes (installs, reloads, restarts) belong to the Home Assistant operator.
+- Parts listed in [hardened-components.md](../hardened-components.md) are edited in place with their tests, never
+  rewritten.
+
+## Versions
+
+| What | Version |
+| --- | --- |
+| Integration | 2026.12.09 (`manifest.json`) |
+| **Minimum Home Assistant** | **2026.9.0**: the version the tests run on (`pytest-homeassistant-custom-component` 0.13.363). Also in `hacs.json`. |
+| Device API | contract 3 |
+| Panel config | `glint.panel-config/1.4` |
+| Client settings | `hearth.client-settings/1` |
+| Notice event | `hearth_notice` v1 |
+| Voice may | phase A (log only) |

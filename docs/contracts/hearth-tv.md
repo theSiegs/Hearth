@@ -12,6 +12,15 @@ of the code on both sides as of 2026.11.53, not a design. The generic device API
 `contract_fixtures/tv_state_document.json`, which is kept in both repos (here `ha_tests/contract_fixtures/`, in Hearth
 TV `android/app/src/test/resources/contract_fixtures/`). **The two copies must stay identical.**
 
+Two tests here guard this contract, each for its own part:
+
+| Test | What it guards |
+| --- | --- |
+| `ha_tests/test_hearth_tv_contract.py` | the **shape** of the state document: the contract version (`const.CONTRACT`) and the top-level keys, read from this page's marked block (below), against what Home Assistant sends and against the fixture's `document` |
+| `ha_tests/test_client_contract.py` | the **behaviour** of contract 3 for every client: the client locked at pairing and its checks, the never-paused exemption, PIN grants, client settings, and what a TV's person document says at each of the fixture's `moments` (evening, bedtime, bedtime lifted, paused, YouTube allowed, video allowed until a time) |
+
+Hearth TV's `TvStateDocumentFixtureTest` reads the same fixture from the other side.
+
 Citations: `HA:` paths are in this repo under `custom_components/hearth/`. `TV:` paths are in Hearth TV under
 `android/app/src/main/java/com/thesiegs/hearth/` (and `lib/` for Flutter). Line numbers are as of 2026.11.53.
 
