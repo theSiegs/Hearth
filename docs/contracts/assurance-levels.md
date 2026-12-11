@@ -75,13 +75,16 @@ bar: at least 200 decided checks, no wrong pass at about 0.8, at least half of r
 wrongly named at most 3% in the voice test, and a staged kid-with-a-parent's-phone test and a TV-voice test both
 refused).
 
-## How the answers carry it (to build)
+## How the answers carry it
 
-- `hearth.voice_may` adds `level` (the asker's level for this action) and `level_needed` to its answer, and the reasons
-  `level_too_low`, and `speaker` (`person`, `household` or `guest`). `step_up` is `approval`, `pin` or `phone`; the
-  spoken `confirm` goes. Log only until the owner turns on enforcement, as today.
-- `hearth.may_act_as` adds the same two fields.
-- A new response-only `hearth.assurance_table` (or a section of `hearth.voice_may`'s answer) gives the table to Mantel
+- Built: `hearth.voice_may` answers `level` (the asker's level for this action), `level_needed` and `speaker`
+  (`person`, `household` or `guest`), with reason `level_too_low`. `step_up` is `approval` or `phone` (`phone` is
+  also where a panel can offer its PIN: voice_may doesn't know the device); the spoken `confirm` is gone. It reads
+  Whereabouts' `unrecognised` and `could_be`, and a passed `kids_limits` assure by its `assure_id`. Log only until the
+  owner turns on enforcement, as before ([home-assistant-integration.md, Voice may](../home-assistant-integration.md)).
+- Built: `hearth.may_act_as` answers the same three fields, reported only (its enforced rules already ask for these
+  levels) ([mantel.md](mantel.md)).
+- Not built: a new response-only `hearth.assurance_table` (or a section of `hearth.voice_may`'s answer) gives the table to Mantel
   and Access Tiers, so they read it instead of copying it.
 - Access Tiers enforces per login: level 3 by a personal login is the login's own rights, and voice turns run as the
   login voice_may names (`run_as_user_id`).

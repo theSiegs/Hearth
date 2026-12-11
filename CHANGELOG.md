@@ -7,6 +7,7 @@
 
 ### Home Assistant integration
 
+- Voice: `hearth.voice_may` follows the approved assurance-level table (log only). Answers carry `level`, `level_needed` and `speaker`. An adult's high-risk action by voice is "do it on your phone" (step up `phone`, reason `level_too_low`) instead of a spoken confirm. An unrecognised voice is a guest only when Whereabouts says so, else the household's strictest possible role (`could_be`). A passed, non-shadow `kids_limits` assure counts for screen time. `hearth.may_act_as` reports the same three fields.
 - `hearth.notify` v2: answer buttons (a press fires `hearth_notify_answered`; nothing runs), a `tag` that replaces a message and `hearth.notify_clear` to take it off, messages in kids' TV profiles, and a parent's `pause` of a kid's TV for their message. Kids' profiles, TV answer buttons and the pause need a Hearth TV that declares `notices.v2`; older TVs show adults' notices as before.
 - Owner labels: each person's Hearth device gets an `owner_<person>` label once (take it off and it stays off), and each kid's chore list carries `owner_<kid>` next to `list_owner_<kid>`, which stays until every reader takes the new form. Hearth never labels anything it didn't make and never takes an owner label off.
 - On a wall panel, acting as a kid or as an adult now needs a Parent PIN. Whereabouts naming an adult in front of the panel no longer counts as the adult check (`hearth.may_act_as` answers `step_up_accepts: ["pin"]` there). Audiobooks and other low-stakes actions are unchanged.

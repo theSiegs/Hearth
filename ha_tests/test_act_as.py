@@ -174,3 +174,23 @@ async def test_audiobooks_are_low_stakes_and_never_step_up(hass: HomeAssistant, 
     )
     assert (answer["allowed"], answer["reason"]) == (allowed, reason)
     assert answer["step_up"] is None and answer["step_up_accepts"] == []
+
+
+async def test_each_answer_reports_its_levels(hass: HomeAssistant) -> None:
+    """Assurance levels, reported only (the rules above decide): the actor's level, the level needed and who spoke."""
+    await _hearth(hass)
+    for data, want in (
+        ({"via": "phone", "actor": SAM, "actor_source": "login"}, (3, 2, "person", True)),
+        ({"via": "voice", "actor": SAM, "actor_source": "voice_id", "confidence": 0.9}, (2, 2, "person", True)),
+        ({"via": "voice", "actor": SAM, "actor_source": "voice_id", "confidence": 0.5}, (1, 2, "household", False)),
+        ({"via": "voice"}, (0, 2, "household", False)),
+        ({"via": "voice", "unrecognised": "guest"}, (0, 2, "guest", False)),
+        ({"via": "panel", "actor": SAM, "actor_source": "whereabouts", "confidence": 1}, (2, 3, "person", False)),
+        ({"via": "panel", "step_up_token": None}, (0, 3, "household", False)),
+    ):
+        answer = await _ask(hass, action=ACT, target=SAM, **data)
+        assert (answer["level"], answer["level_needed"], answer["speaker"], answer["allowed"]) == want, data
+    # A Parent PIN's token is level 3; a low-stakes action needs nothing
+    checked = await _ask(hass, action=ACT, target=SAM, via="panel", step_up_token=await _token(hass))
+    assert (checked["level"], checked["allowed"]) == (3, True)
+    assert (await _ask(hass, action=PLAY, target=SAM, via="voice"))["level_needed"] == 0

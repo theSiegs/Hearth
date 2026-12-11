@@ -7,12 +7,17 @@ fires one `hearth_voice_decision` event and logs one line.
 - Risk: Hearth's class of the action and of each entity it names (the stricter one wins), and the caller's hint if
   that's stricter still. An unknown domain is medium.
 - Identity: a login names the person outright; a voice id names them at or above their confidence floor for the risk.
-  Anything else (no person, a room owner, no source, below the floor) is the most restrictive role at home.
-- Roles: an adult confirms a high risk action; a kid asks for approval for a medium one and for screen time, and is
-  refused the rest of high; a guest (no role, or no one known) does only low risk.
+  Anything else (no person, a room owner, no source, below the floor) is unrecognised: a guest when Whereabouts says
+  so (`unrecognised: guest`), else the household, the strictest role among the members who could have spoken
+  (`could_be`; every member when Whereabouts didn't say).
+- Assurance levels (docs/contracts/assurance-levels.md): the asker's `level` for this action (0 none, 1 a hint, 2 a
+  voice at the floor, 3 a login, or a voice with a passed whereabouts.assure for kids_limits on a screen time action)
+  and the `level_needed` (low 0, medium 2, high 3). Below it the answer is refused with reason `level_too_low`.
+- Roles: an adult does high risk only at level 3, so by voice it's "do it on your phone" (step_up `phone`); a kid asks
+  for approval for screen time and is refused the rest of high; a guest (no role, or no one known) does only low risk.
+  A spoken confirm never raises the level.
 - Voice is permission (per person, off by default): off, a recognized voice may restrict the answer but never makes
-  it more permissive than the unrecognized one (the most restrictive role at home). `would_allow` is the answer with
-  it on.
+  it more permissive than the unrecognized one. `would_allow` is the answer with it on.
 """
 
 from __future__ import annotations
@@ -20,12 +25,13 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import time
 from typing import Any
 import uuid
 
 import voluptuous as vol
 
-from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
+from homeassistant.core import Event, HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
 from homeassistant.exceptions import ServiceValidationError, Unauthorized
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
@@ -48,6 +54,16 @@ MODE_ENFORCE = "enforce"
 
 SOURCES = ("voice_id", "room_owner", "login", "none")
 ADULT, KID, GUEST = "adult", "kid", "guest"
+# Who spoke, by the assurance-level table: a person named, or an unrecognised voice (Whereabouts' guest or household)
+SPEAKER_PERSON, SPEAKER_HOUSEHOLD, SPEAKER_GUEST = "person", "household", "guest"
+UNRECOGNISED = (SPEAKER_HOUSEHOLD, SPEAKER_GUEST)
+# The level each risk needs (0 none, 1 hint, 2 recognised, 3 proven)
+LEVEL_NEEDED = {"low": 0, "medium": 2, "high": 3}
+# whereabouts.assure: its event, the one purpose that can raise a voice to level 3, and how long a check counts
+ASSURANCE_EVENT = "whereabouts_assurance"
+ASSURE_KIDS_LIMITS = "kids_limits"
+ASSURE_KEEP_SECONDS = 120
+MAX_ASSURANCES = 50
 
 LOW_DOMAINS = frozenset(
     {"light", "media_player", "timer", "weather", "todo", "shopping_list", "conversation", "calendar"}
@@ -92,11 +108,12 @@ DOCKET_HIGH_SERVICES = frozenset({"apply_held"})
 
 # Each answer: (allowed, step_up), from least to most restrictive
 ALLOW = (True, None)
-CONFIRM = (False, "confirm")
+# Level 3 by voice alone isn't there: "do it on your phone" (its own login), or a Parent PIN where one can be typed
+PHONE = (False, "phone")
 APPROVAL = (False, "approval")
 DENY = (False, None)
-_RANK = {ALLOW: 0, CONFIRM: 1, APPROVAL: 2, DENY: 3}
-_OUTCOME_REASON = {ALLOW: "allowed", CONFIRM: "confirm_required", APPROVAL: "approval_required", DENY: "not_allowed"}
+_RANK = {ALLOW: 0, PHONE: 1, APPROVAL: 2, DENY: 3}
+_OUTCOME_REASON = {ALLOW: "allowed", PHONE: "phone_required", APPROVAL: "approval_required", DENY: "not_allowed"}
 
 MAX_TEXT = 255
 MAX_ENTITIES = 100
@@ -113,6 +130,11 @@ SCHEMA = vol.Schema(
         vol.Optional("turn_id"): vol.All(cv.string, vol.Length(max=MAX_TEXT)),
         vol.Optional("utterance_id"): vol.All(cv.string, vol.Length(max=MAX_TEXT)),
         vol.Optional("shadow"): cv.boolean,
+        # From Whereabouts (who_spoke) for a voice nobody named: guest or household, and who could have spoken
+        vol.Optional("unrecognised"): vol.Any(None, vol.In(UNRECOGNISED)),
+        vol.Optional("could_be"): vol.All(cv.ensure_list, vol.Length(max=MAX_ENTITIES), [cv.entity_domain("person")]),
+        # A whereabouts.assure check's id: Hearth reads its result from the whereabouts_assurance event
+        vol.Optional("assure_id"): vol.Any(None, vol.All(cv.string, vol.Length(max=MAX_TEXT))),
     }
 )
 
@@ -232,12 +254,16 @@ def role_of(roles: Any, person: str | None) -> str:
     return role if role in (ADULT, KID) else GUEST
 
 
-def role_at_home(hass: HomeAssistant, roles: Any) -> str:
-    """The most restrictive role among the people at home who have one (kid, then adult); guest if none."""
-    home = {role_of(roles, s.entity_id) for s in hass.states.async_all("person") if s.state == "home"}
-    if KID in home:
+def household_role(roles: Any, could_be: list[str] | None) -> str:
+    """An unrecognised household voice's role: the strictest among the members who could have spoken (kid, then
+    adult); every member on Hearth's page when that's not known or empty; guest when there's nobody."""
+    members = [p for p, r in (roles.items() if isinstance(roles, dict) else ()) if r in (ADULT, KID)]
+    possible = {role_of(roles, p) for p in (could_be or members)} & {ADULT, KID}
+    if not possible:
+        possible = {role_of(roles, p) for p in members} & {ADULT, KID}
+    if KID in possible:
         return KID
-    if ADULT in home:
+    if ADULT in possible:
         return ADULT
     return GUEST
 
@@ -246,7 +272,7 @@ def rule(role: str, risk: str, screen_time: bool) -> tuple[bool, str | None]:
     if risk == LOW:
         return ALLOW
     if role == ADULT:
-        return ALLOW if risk == MEDIUM else CONFIRM
+        return ALLOW if risk == MEDIUM else PHONE
     if role == KID:
         if screen_time:
             return APPROVAL
@@ -256,6 +282,30 @@ def rule(role: str, risk: str, screen_time: bool) -> tuple[bool, str | None]:
 
 def _stricter(a: tuple[bool, str | None], b: tuple[bool, str | None]) -> tuple[bool, str | None]:
     return a if _RANK[a] >= _RANK[b] else b
+
+
+def _assured(hass: HomeAssistant, assure_id: Any) -> bool:
+    """Whether whereabouts.assure check [assure_id] passed for kids_limits, out of shadow mode, in the last
+    ASSURE_KEEP_SECONDS (as its whereabouts_assurance event said)."""
+    if not isinstance(assure_id, str) or not assure_id:
+        return False
+    seen = hass.data.get(_ASSURANCES, {}).get(assure_id)
+    if seen is None or time.monotonic() - seen[0] > ASSURE_KEEP_SECONDS:
+        return False
+    result = seen[1]
+    return (
+        result.get("ok") is True
+        and result.get("shadow") is False
+        and result.get("purpose", ASSURE_KIDS_LIMITS) == ASSURE_KIDS_LIMITS
+    )
+
+
+def level_of(source: str, accepted: bool, named: bool, assured: bool) -> int:
+    """The asker's assurance level for this action: 3 a login (or a voice with a passed assure), 2 a voice at its
+    floor, 1 a hint (a voice below it, a room owner), 0 nobody."""
+    if accepted:
+        return 3 if source == "login" or assured else 2
+    return 1 if named else 0
 
 
 def decide(hass: HomeAssistant, options: Any, data: dict[str, Any]) -> dict[str, Any]:
@@ -282,15 +332,33 @@ def decide(hass: HomeAssistant, options: Any, data: dict[str, Any]) -> dict[str,
     else:
         accepted, why = False, "weak_source"
 
-    home_role = role_at_home(hass, roles)
-    unconfirmed = rule(home_role, risk, screen_time)
+    # An unrecognised voice: Whereabouts' guest, else the household's strictest possible role
+    guest = data.get("unrecognised") == SPEAKER_GUEST
+    unknown_role = GUEST if guest else household_role(roles, data.get("could_be"))
+    speaker = SPEAKER_PERSON if accepted else (SPEAKER_GUEST if guest else SPEAKER_HOUSEHOLD)
+    # A passed assure raises a recognised voice to level 3, for screen time only (kids_limits)
+    assured = accepted and screen_time and source == "voice_id" and _assured(hass, data.get("assure_id"))
+    level = level_of(source, accepted, person is not None and source != "none", assured)
+    needed = LEVEL_NEEDED[risk]
+
+    def at_level(answer: tuple[bool, str | None]) -> tuple[tuple[bool, str | None], bool]:
+        """A role's [answer] held to the level: (answer, whether the level decided it). PHONE is the role's "only at
+        level 3": it passes at that level."""
+        if answer == PHONE:
+            return (ALLOW, False) if level >= needed else (PHONE, True)
+        if not answer[0] or level >= needed:
+            return answer, False
+        return PHONE, True
+
+    unconfirmed, low_level = at_level(rule(unknown_role, risk, screen_time))
     run_as_user_id = None
     if not accepted:
-        answer, role, would = unconfirmed, home_role, unconfirmed
-        reason = why
+        answer, role, would = unconfirmed, unknown_role, unconfirmed
+        reason = "level_too_low" if low_level else why
     else:
         role = role_of(roles, person)
-        identified = would = rule(role, risk, screen_time)
+        identified, low_level = at_level(rule(role, risk, screen_time))
+        would = identified
         if voice_is_permission(policy, person):
             answer = identified
             user_id = (state.attributes.get("user_id") if (state := hass.states.get(person)) else None)
@@ -298,7 +366,9 @@ def decide(hass: HomeAssistant, options: Any, data: dict[str, Any]) -> dict[str,
         else:
             answer = _stricter(identified, unconfirmed)
         if answer != identified:
-            reason, role = "voice_permission_off", home_role
+            reason, role = "voice_permission_off", unknown_role
+        elif low_level:
+            reason = "level_too_low"
         elif answer == APPROVAL and role == KID and screen_time and risk == HIGH:
             reason = "screen_time_approval"
         else:
@@ -315,11 +385,40 @@ def decide(hass: HomeAssistant, options: Any, data: dict[str, Any]) -> dict[str,
         "would_allow": would[0],
         "decision_id": uuid.uuid4().hex,
         "policy_version": policy_version(policy),
+        "level": level,
+        "level_needed": needed,
+        "speaker": speaker,
     }
+
+
+_ASSURANCES = f"{DOMAIN}_assurances"
+
+
+def _keep_assurances(hass: HomeAssistant) -> None:
+    """Keeps the last whereabouts_assurance results by id (MAX_ASSURANCES, ASSURE_KEEP_SECONDS), for assure_id."""
+    if _ASSURANCES in hass.data:
+        return
+    kept: dict[str, tuple[float, dict[str, Any]]] = {}
+    hass.data[_ASSURANCES] = kept
+
+    @callback
+    def seen(event: Event) -> None:
+        check_id = event.data.get("id")
+        if not isinstance(check_id, str) or not check_id:
+            return
+        now = time.monotonic()
+        for key in [k for k, (at, _r) in kept.items() if now - at > ASSURE_KEEP_SECONDS]:
+            del kept[key]
+        while len(kept) >= MAX_ASSURANCES:
+            del kept[min(kept, key=lambda k: kept[k][0])]
+        kept[check_id] = (now, dict(event.data))
+
+    hass.bus.async_listen(ASSURANCE_EVENT, seen)
 
 
 def async_register_service(hass: HomeAssistant) -> None:
     """hearth.voice_may (response only): administrators and calls with no user (Mantel's) only."""
+    _keep_assurances(hass)
 
     async def voice_may(call: ServiceCall) -> ServiceResponse:
         if (user_id := call.context.user_id) is not None:

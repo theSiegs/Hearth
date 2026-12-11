@@ -18,6 +18,11 @@ Enforced, never changes anything: the caller acts on the answer. It reads the op
 - Step-up tokens: a passed Parent PIN check on Mantel's signal (mantel.py) answers one; one use, STEP_UP_SECONDS,
   bound to the adult whose PIN it was. A PIN never travels in a service call (its data would be recorded); a token is
   short-lived and single use, so recording it gives nothing away.
+- Assurance levels (docs/contracts/assurance-levels.md), add-only and log only here: each answer also says the
+  actor's `level` (3 a login on a phone or a passed step-up, 2 a voice or Whereabouts at the floor, 1 named below
+  it, 0 nobody), the `level_needed` (0 low stakes, 3 a panel's check, 2 the rest) and `speaker` (person, or an
+  unrecognised household or guest, as Whereabouts says). The rules above already ask for these levels; the fields
+  don't change an answer.
 """
 
 from __future__ import annotations
@@ -39,7 +44,18 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 
 from .const import CONF_ROLES, DOMAIN
-from .voice_may import ADULT, KID, MEDIUM, effective_policy, person_floor, role_of
+from .voice_may import (
+    ADULT,
+    KID,
+    MEDIUM,
+    SPEAKER_GUEST,
+    SPEAKER_HOUSEHOLD,
+    SPEAKER_PERSON,
+    UNRECOGNISED,
+    effective_policy,
+    person_floor,
+    role_of,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -74,6 +90,8 @@ SCHEMA = vol.Schema(
         vol.Optional("confidence"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0, max=1))),
         vol.Optional("panel_person"): vol.Any(None, cv.entity_domain("person")),
         vol.Optional("step_up_token"): vol.Any(None, vol.All(cv.string, vol.Length(max=MAX_TEXT))),
+        # From Whereabouts (who_spoke) for a voice nobody named: guest or household
+        vol.Optional("unrecognised"): vol.Any(None, vol.In(UNRECOGNISED)),
     }
 )
 
@@ -146,6 +164,19 @@ def decide(hass: HomeAssistant, options: Any, data: dict[str, Any], checked_by: 
     target_role = role_of(roles, target)
     actor = _identified(policy, data)
     actor_role = role_of(roles, actor) if actor else None
+    low_stakes = ACTION_STAKES.get(data["action"]) == LOW_STAKES
+    # Assurance levels: reported, never deciding here (the rules below already ask for them)
+    if checked_by is not None and role_of(roles, checked_by) == ADULT:
+        level = 3
+    elif actor is not None:
+        level = 3 if data.get("actor_source") == LOGIN else 2
+    else:
+        level = 1 if data.get("actor") is not None and data.get("actor_source", NONE) != NONE else 0
+    needed = 0 if low_stakes else 3 if via == PANEL else 2
+    if actor is not None:
+        speaker = SPEAKER_PERSON
+    else:
+        speaker = SPEAKER_GUEST if data.get("unrecognised") == SPEAKER_GUEST else SPEAKER_HOUSEHOLD
 
     def answer(allowed: bool, reason: str, step_up: bool = False) -> dict[str, Any]:
         return {
@@ -158,12 +189,15 @@ def decide(hass: HomeAssistant, options: Any, data: dict[str, Any], checked_by: 
             "actor_role": actor_role,
             "target_role": target_role,
             "decision_id": uuid.uuid4().hex,
+            "level": level,
+            "level_needed": needed,
+            "speaker": speaker,
         }
 
     if target_role not in (ADULT, KID):
         return answer(False, "unknown_target")
 
-    if ACTION_STAKES.get(data["action"]) == LOW_STAKES:
+    if low_stakes:
         # Low stakes: a best guess is fine and easy to correct. Never a step-up; the one refusal is someone Hearth is
         # sure is a kid acting as an adult.
         if actor_role == KID and target_role == ADULT:

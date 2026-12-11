@@ -56,8 +56,15 @@ Fields:
 - `confidence`: 0 to 1, for `voice_id` and `whereabouts`.
 - `panel_person`: the panel's own person, if it has one.
 - `step_up_token`: from a passed Parent PIN check (above).
+- `unrecognised`: Whereabouts' `guest` or `household` for a voice nobody named (reported only).
 
-Answer: `{allowed, act_as, step_up, step_up_accepts, reason, actor, actor_role, target_role, decision_id}`.
+Answer: `{allowed, act_as, step_up, step_up_accepts, reason, actor, actor_role, target_role, decision_id, level,
+level_needed, speaker}`.
+
+- `level`, `level_needed`, `speaker`: the assurance levels ([assurance-levels.md](assurance-levels.md)), reported
+  only; the rules below already ask for them. `level`: 3 a phone's login or a passed step-up, 2 a voice or Whereabouts
+  at the floor, 1 named below it, 0 nobody. `level_needed`: 0 low stakes, 3 a panel's check, 2 the rest. `speaker`:
+  `person`, or an unrecognised `household` or `guest`.
 
 - `act_as` is the target when allowed, else `null`.
 - `step_up` is `"adult_check"` or `null`. `step_up_accepts` is `["pin"]` (a step-up token from a passed Parent PIN),

@@ -3908,27 +3908,46 @@ the strictest wins; the caller's `action_class` wins only when it's stricter sti
 
 **Identity.** A `login` with a person names that person (no confidence floor). A `voice_id` with a person names them
 when `confidence` is at least their floor for the risk. Anything else (no person, `room_owner`, `none`, below the
-floor) names no one: the answer is the **most restrictive role at home** (a person whose state is `home` and who has a
-role on Hearth's page: kid, then adult; no one: guest), with reason `unknown_speaker`, `weak_source` or
-`below_threshold`. A person with no role on Hearth's page is a guest.
+floor) names no one: an **unrecognised** speaker, with reason `unknown_speaker`, `weak_source` or `below_threshold`.
+It is a **guest** when the caller passes Whereabouts' `unrecognised: "guest"`; otherwise the **household**: the
+strictest role (kid, then adult) among `could_be` (Whereabouts' members who could have spoken), or among everyone on
+Hearth's page when that's missing or names no one with a role. Who is home doesn't count. A person with no role on
+Hearth's page is a guest.
+
+**Levels** ([assurance-levels.md](contracts/assurance-levels.md), approved, log only). The asker's `level` for this
+action: 3 a `login` (or a recognised voice with a passed `whereabouts.assure` for `kids_limits`, below), 2 a voice id at
+its floor, 1 a person named below it or by a `room_owner`, 0 nobody. Each risk needs one (`level_needed`): low 0,
+medium 2, high 3. An answer the role allows but the level doesn't is refused with step up `phone` ("do it on your
+phone": its own login, or a Parent PIN where one can be typed) and reason `level_too_low`. A spoken confirm never
+raises the level.
+
+**Assure** (`assure_id`, optional): a `whereabouts.assure` check's id. Hearth keeps the last 50
+`whereabouts_assurance` events for 2 minutes (from its first `voice_may` on). A check that passed (`ok`) out of shadow
+mode for `kids_limits` raises a recognised voice to level 3 for a screen time action only; never for anything else
+(alarm, system, cameras and network are never by voice). While Whereabouts keeps its purposes in shadow mode, no
+check passes.
 
 **Roles.**
 
 | Role | Low | Medium | High |
 |---|---|---|---|
-| Adult | allowed | allowed | step up `confirm` |
+| Adult | allowed | allowed | level 3: by voice, step up `phone` (reason `level_too_low`) |
 | Kid | allowed | allowed | refused; screen time: step up `approval` (reason `screen_time_approval`) |
 | Guest | allowed | refused | refused |
 
 **Voice is permission** (per person, off for everyone by default). Off, a recognized voice may restrict the answer but
-never makes it more permissive: the answer is the stricter of the person's role and the most restrictive role at home
-(reason `voice_permission_off` when that changed it). On, the person's own role decides, and `run_as_user_id` is
+never makes it more permissive: the answer is the stricter of the person's role and the household's (an unrecognised
+speaker's, above, at the voice's level), with reason `voice_permission_off` when that changed it. On, the person's own role decides, and `run_as_user_id` is
 their Home Assistant user (the person's `user_id`); otherwise it's null. `would_allow` is `allowed` with it on.
 
-**Answer.** `{allowed, step_up (null, "confirm" or "approval"), run_as_user_id, reason, role, risk, mode: "log_only",
-would_allow, decision_id (a uuid's 32 hex), policy_version}`. `reason` is the identity's (above),
-`voice_permission_off`, `screen_time_approval`, or the outcome: `allowed`, `confirm_required`, `approval_required`,
-`not_allowed`.
+**Request** (beyond the fields above): `unrecognised` (`guest`, `household` or null) and `could_be` (person ids), as
+Whereabouts' `who_spoke` gives them; `assure_id`.
+
+**Answer.** `{allowed, step_up (null, "phone" or "approval"), run_as_user_id, reason, role, risk, mode: "log_only",
+would_allow, decision_id (a uuid's 32 hex), policy_version, level, level_needed, speaker ("person", "household" or
+"guest")}`. `reason` is the identity's (above), `level_too_low`, `voice_permission_off`, `screen_time_approval`, or
+the outcome: `allowed`, `approval_required`, `not_allowed`. Until 2026-12 the adult's high-risk step up was `confirm`
+(reason `confirm_required`); a spoken confirm no longer passes anything.
 
 **Policy** (the options' `voice`; no settings on Hearth's page yet; missing or malformed values are the defaults):
 `{"mode": "log_only", "floors": {"low": 0.6, "medium": 0.8, "high": 0.9}, "people": {"person.x": {"floor": 0.7 or
