@@ -1,6 +1,6 @@
 """hearth.may_act_as (act_as.py, docs/contracts/mantel.md, Acting as someone): self, an adult for a kid, never a kid
-for anyone else or an adult for another adult, an unknown actor, a panel's adult check by Whereabouts or a one-use
-step-up token from Mantel's Parent PIN signal, who may call it, and that the event never carries the token."""
+for anyone else or an adult for another adult, an unknown actor, a panel's adult check by a one-use step-up token
+from Mantel's Parent PIN signal only (never Whereabouts), who may call it, and that the event never carries the token."""
 
 from __future__ import annotations
 
@@ -91,15 +91,24 @@ async def test_a_panel_needs_an_adult_check_for_a_kid_or_its_own_person(hass: Ho
     await _hearth(hass)
     kid = await _ask(hass, target=SAM, via="panel")
     assert not kid["allowed"] and kid["step_up"] == "adult_check"
-    assert kid["step_up_accepts"] == ["pin", "whereabouts"]
+    assert kid["step_up_accepts"] == ["pin"]
     # A kid at the panel playing as themselves still needs an adult
     own = await _ask(hass, target=SAM, via="panel", actor=SAM, actor_source="whereabouts", confidence=0.99)
     assert own["step_up"] == "adult_check"
     # The panel's own login is never the person in front of it
     login = await _ask(hass, target=SAM, via="panel", actor=ALEX, actor_source="login")
     assert login["step_up"] == "adult_check"
+    # Whereabouts naming an adult is evidence, never the adult check (F3): only a Parent PIN passes it
     seen = await _ask(hass, target=SAM, via="panel", actor=ALEX, actor_source="whereabouts", confidence=0.99)
-    assert seen["allowed"] and seen["reason"] == "adult_for_kid"
+    assert not seen["allowed"] and seen["reason"] == "adult_check_needed"
+    assert seen["step_up"] == "adult_check" and seen["step_up_accepts"] == ["pin"]
+    # Nor does it let an adult at the panel act as themselves
+    self_seen = await _ask(hass, target=ALEX, via="panel", actor=ALEX, actor_source="whereabouts", confidence=0.99)
+    assert not self_seen["allowed"] and self_seen["step_up"] == "adult_check"
+    # A PIN token still passes with a Whereabouts name alongside
+    named = await _ask(hass, target=SAM, via="panel", actor=ALEX, actor_source="whereabouts", confidence=0.99,
+                       step_up_token=await _token(hass))
+    assert named["allowed"] and named["reason"] == "adult_checked"
     # The panel's own person (an adult here) is checked the same way
     mine = await _ask(hass, target=RIVER, via="panel", panel_person=RIVER)
     assert mine["step_up"] == "adult_check"

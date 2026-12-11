@@ -8,11 +8,13 @@ Enforced, never changes anything: the caller acts on the answer. It reads the op
   medium confidence floor (voice_may's floors). Anything else is unknown.
 - Phone or voice: acting as yourself is allowed, an adult may act as a kid, never as another adult; a kid only as
   themselves.
-- Panel (a shared device): acting as a kid or as the panel's own person needs an adult check: an adult identified at
-  the panel, or a step-up token from an adult's Parent PIN. Acting as any other adult needs that adult: identified at
-  the panel, or a token from their own PIN.
+- Panel (a shared device): acting as a kid or as the panel's own person needs an adult check: a step-up token from
+  an adult's Parent PIN. Acting as any other adult needs a token from that adult's own PIN. Whereabouts naming someone
+  at the panel is evidence, never proof (assurance level 2 at most), so it never passes these checks; a passed
+  whereabouts.assure may later, once it leaves shadow mode.
 - Low-stakes actions (ACTION_STAKES, such as playing audiobooks): always allowed, a best guess included, never a
-  step-up; the one refusal is an actor Hearth is sure is a kid acting as an adult.
+  step-up; the one refusal is an actor Hearth is sure is a kid acting as an adult (Whereabouts at their floor
+  included).
 - Step-up tokens: a passed Parent PIN check on Mantel's signal (mantel.py) answers one; one use, STEP_UP_SECONDS,
   bound to the adult whose PIN it was. A PIN never travels in a service call (its data would be recorded); a token is
   short-lived and single use, so recording it gives nothing away.
@@ -150,7 +152,7 @@ def decide(hass: HomeAssistant, options: Any, data: dict[str, Any], checked_by: 
             "allowed": allowed,
             "act_as": target if allowed else None,
             "step_up": ADULT_CHECK if step_up else None,
-            "step_up_accepts": ([PIN, WHEREABOUTS] if via == PANEL else [PIN]) if step_up else [],
+            "step_up_accepts": [PIN] if step_up else [],
             "reason": reason,
             "actor": actor,
             "actor_role": actor_role,
@@ -184,17 +186,14 @@ def decide(hass: HomeAssistant, options: Any, data: dict[str, Any], checked_by: 
             return answer(False, "adult_not_other_adult")
         return answer(False, "kid_not_self")
 
-    # A panel: a shared device
+    # A panel: a shared device. Only a Parent PIN's token proves an adult here; Whereabouts naming someone is evidence
+    # only (F3, assurance levels), so it never passes the adult check
     checked = checked_by if role_of(roles, checked_by) == ADULT else None
     if target_role == KID or target == data.get("panel_person"):
-        if actor_role == ADULT:
-            return answer(True, "self" if actor == target else "adult_for_kid")
         if checked:
             return answer(True, "adult_checked")
         return answer(False, "adult_check_needed", step_up=True)
-    # Another adult: only that adult
-    if actor == target:
-        return answer(True, "self")
+    # Another adult: only that adult's own PIN
     if checked == target:
         return answer(True, "adult_checked")
     return answer(False, "adult_check_needed", step_up=True)

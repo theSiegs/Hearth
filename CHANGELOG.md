@@ -7,6 +7,7 @@
 
 ### Home Assistant integration
 
+- On a wall panel, acting as a kid or as an adult now needs a Parent PIN. Whereabouts naming an adult in front of the panel no longer counts as the adult check (`hearth.may_act_as` answers `step_up_accepts: ["pin"]` there). Audiobooks and other low-stakes actions are unchanged.
 - A change a parent made outside Hearth (an app unblocked or its limit raised in Family Link, Family Safety or a Switch's allow list) now stays on Today's For you, with its button and Leave it, until an adult answers it, it's undone, or 3 days pass. Tapping its notice opens that row instead of Home Assistant's start page, and the notice's button keeps working after a restart.
 
 ## 2026.12.09

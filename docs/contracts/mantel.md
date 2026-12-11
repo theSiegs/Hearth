@@ -60,7 +60,8 @@ Fields:
 Answer: `{allowed, act_as, step_up, step_up_accepts, reason, actor, actor_role, target_role, decision_id}`.
 
 - `act_as` is the target when allowed, else `null`.
-- `step_up` is `"adult_check"` or `null`. `step_up_accepts` is `["pin"]`, plus `"whereabouts"` on a panel.
+- `step_up` is `"adult_check"` or `null`. `step_up_accepts` is `["pin"]` (a step-up token from a passed Parent PIN),
+  on a panel too.
 - `reason` is one of `self`, `adult_for_kid`, `adult_checked`, `kid_not_self`, `adult_not_other_adult`,
   `adult_check_needed`, `unknown_actor`, `unknown_target`, `low_stakes`.
 - `actor` is the actor Hearth accepted, or `null`.
@@ -69,13 +70,17 @@ Rules:
 
 - **Who the actor is.** A login names them outright on a phone or by voice; a panel's login is the panel's, never the
   person in front of it. `voice_id` (by voice) and `whereabouts` (on a panel) name them at or above their medium
-  confidence floor, the floors `hearth.voice_may` uses. Anything else is an unknown actor.
+  confidence floor, the floors `hearth.voice_may` uses. Anything else is an unknown actor. On a panel a Whereabouts
+  name is evidence only (assurance level 2 at most): it never passes an adult check (below), and counts only to refuse
+  a sure kid on a low-stakes action.
 - **Phone or voice.** Acting as yourself is allowed. An adult may act as a kid, never as another adult. A kid acts only
   as themselves. An unknown actor is refused with no step-up: a voice can't type a PIN.
 - **Panel** (a shared device):
-  - Acting as a kid or as `panel_person` needs an adult check: an adult named by Whereabouts, or a step-up token from
-    any adult's Parent PIN.
-  - Acting as another adult needs that adult: named by Whereabouts, or a token from their own PIN.
+  - Acting as a kid or as `panel_person` needs an adult check: a step-up token from any adult's Parent PIN.
+  - Acting as an adult needs that adult: a token from their own PIN.
+  - Proof here means assurance level 3: a personal login (never the panel's), a Parent PIN step-up, or, once
+    Whereabouts leaves shadow mode and Hearth reads it, a passed `whereabouts.assure`. Until then the PIN is the only
+    step-up on a panel.
 - **The target** must be an adult or a kid on Hearth's page; anyone else is `unknown_target`.
 - **Low-stakes actions** (`mantel.play_audiobook` for now): always allowed, a best guess included, and never a
   step-up. The one refusal is an actor Hearth is sure is a kid (by login, or voice id or Whereabouts at their floor)

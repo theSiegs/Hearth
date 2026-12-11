@@ -48,7 +48,7 @@ Anything not listed on a contract page may change without notice.
 | HAFamilySafety | Xbox and Windows screen time | Family Safety integration |
 | Nintendo parental controls | Switch play time and limits | Nintendo integration |
 | Mantel | `options["panel_logins"]` (the panels' own logins, which never count as a person) | Mantel |
-| Whereabouts | who is at a panel, as `actor_source: whereabouts` with a confidence, passed in by the caller of `hearth.may_act_as` | Whereabouts |
+| Whereabouts | who is at a panel, as `actor_source: whereabouts` with a confidence, passed in by the caller of `hearth.may_act_as`: evidence only (assurance level 2), used to refuse a sure kid on low-stakes actions, never as an adult check | Whereabouts |
 | Docket | its service names, classed by their words for `hearth.voice_may` (`voice_may.py`, Docket's names aren't final); the `lists/1` label layout | Docket |
 | Glint | package names `com.thesiegs.glint` and `com.thesiegs.glint.phone`: kept Always allowed for every kid by default (`always_allowed.py`), never paused until Glint's phones have re-paired with contract 3 (`enforce.py` `TRANSITION_CLIENTS`), and the Glint agent's client (`glint_agent.py`) | Glint |
 | Home Assistant core | `mobile_app`, zones, `person`, labels, the to-do platform, AI Task | Home Assistant |
