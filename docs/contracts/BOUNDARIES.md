@@ -16,7 +16,7 @@ word. The household-wide index is kept by the planning agent; this page is Heart
 - Device pairing and the device API ([device-api.md](device-api.md)); the Hearth TV contract as the server
   ([hearth-tv.md](hearth-tv.md)).
 - Chores: each kid's chore list, tasks and rewards (`todo.py`, `todos.py`), and the `list_*` labels on those lists
-  ([list-labels.md](list-labels.md)).
+  ([list-labels.md](list-labels.md)). A list whose check-off pays out is Hearth's; every other list is Docket's.
 - Client settings documents for paired apps ([client-settings.md](client-settings.md)).
 
 ## Exposes
@@ -35,7 +35,8 @@ word. The household-wide index is kept by the planning agent; this page is Heart
 | Panel config (moving to Mantel; Mantel's copy is the owner doc from 2026-12-11) | `glint.panel-config/1.4` | [panel-config.md](panel-config.md) |
 | Client settings | `hearth.client-settings/1` | [client-settings.md](client-settings.md) |
 | WebSocket commands `hearth/...`: the stable ones other projects call, and the page-only ones | | [websocket.md](websocket.md) |
-| Labels on Hearth's chore lists: `list_chores`, `list_owner_<person>` (Docket's `lists/1` layout) | lists/1 | [list-labels.md](list-labels.md) |
+| Labels on Hearth's chore lists: `list_chores`, `owner_<kid>`, and `list_owner_<kid>` (deprecated, written while readers move) | lists/1 → lists/2 | [list-labels.md](list-labels.md) |
+| Owner labels `owner_<person>` (the house standard, `shepherd/standards/owner-labels.md`): once on each person's "Hearth: <person>" device, always on each kid's chore list. Never on anything Hearth didn't make, never taken off | | [owner-labels.md](owner-labels.md) |
 | Services (68, each described in `services.yaml`) and events (all listed in the integration doc) | | [home-assistant-integration.md](../home-assistant-integration.md), `custom_components/hearth/services.yaml` |
 
 Anything not listed on a contract page may change without notice.

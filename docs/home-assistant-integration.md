@@ -755,10 +755,12 @@ every N days, N days after it was last done), a time it's due, and optionally a 
 groups ("+15 min Games") or money ("+$2.00"). The list shows today's items of each task, one-off tasks until they're
 done, and what was done today until the day ends.
 
-The list carries the house's list labels (Docket's list layout): `list_chores`, its kind, and
-`list_owner_<the kid's person object id>` (`person.sam` → `list_owner_sam`), so panels, voice and Docket know it as that
-kid's chores. Hearth is the one writer of `list_*` labels on its lists and puts a hand edit back; other labels (a
-location, a place) stay.
+The list carries the house's list labels (Docket's list layout): `list_chores`, its kind, and its owner
+`owner_<the kid's person object id>` (`person.sam` → `owner_sam`, the house's owner labels), plus `list_owner_sam`
+while readers move to `owner_`, so panels, voice and Docket know it as that kid's chores
+([list-labels.md](contracts/list-labels.md)). Hearth is the one writer of `list_*` labels on its lists and puts a hand
+edit back, its kid's owner label too; other labels (a location, a place, another owner) stay. Chores stay Hearth's: a
+list whose check-off pays out is Hearth's, every other list is Docket's.
 
 - **No approval step.** A reward is granted when the item is checked off by the kid themselves (their own Home
   Assistant user) or by an adult. The adults' phones are told ("Sam finished a chore: Feed the cat: +15 min of Games

@@ -17,6 +17,7 @@ from . import HearthConfigEntry
 from .entity import HearthPersonEntity
 from .hub import HearthHub
 from . import list_labels
+from .owner_labels import owner_label_id
 from .todos import Actor, async_actor, todo_entity_id
 
 
@@ -68,7 +69,10 @@ class KidTodo(HearthPersonEntity, TodoListEntity):
 
     @callback
     def _label_changed(self, event: Event) -> None:
-        if event.data.get("action") == "remove" and str(event.data.get("label_id", "")).startswith(list_labels.PREFIX):
+        removed = str(event.data.get("label_id", ""))
+        if event.data.get("action") == "remove" and (
+            removed.startswith(list_labels.PREFIX) or removed == owner_label_id(self.person)
+        ):
             self._label()
 
     @property

@@ -1684,6 +1684,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> bo
     await panel.async_register_panel(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await _panel_platforms(hass, entry, panels)
+    # Each person's device gets its owner label once, now or when it's made (owner_labels.py)
+    from .owner_labels import OwnerLabels
+
+    owner_labels = OwnerLabels(hass, entry.entry_id, hub.household.person_name)
+    await owner_labels.async_load()
+    entry.async_on_unload(owner_labels.async_start())
     # A pool that's gone (the retired Video pool) leaves its entities behind, unavailable for good: remove them
     if gone := async_prune_group_entities(hass, hub):
         _LOGGER.info("Hearth: removed %d entities of pools that are gone: %s", len(gone), ", ".join(gone))
