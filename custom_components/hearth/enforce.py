@@ -138,6 +138,15 @@ SETTLE = timedelta(minutes=5)
 RETRY = timedelta(minutes=5)
 # ... or this soon when the parental control wasn't there yet (its integration still loading after a start)
 RETRY_NOT_LOADED = timedelta(seconds=30)
+# A call that keeps failing for the same wanted set: RETRY for the first RETRY_BEFORE_BACKOFF tries, then twice as long
+# each time up to FAILED_RETRY_MAX (a cause nobody fixes made 91 tries in a day)
+RETRY_BEFORE_BACKOFF = 3
+FAILED_RETRY_MAX = timedelta(hours=1)
+
+
+def retry_wait(fails: int) -> timedelta:
+    """How long after a failed call it's tried again, after [fails] failures in a row."""
+    return min(RETRY * 2 ** min(max(0, fails - RETRY_BEFORE_BACKOFF), 8), FAILED_RETRY_MAX)
 # How long after Hearth starts an unavailable entity counts as still loading (later: a real outage, tried every 5 min)
 LOADING_WINDOW = timedelta(minutes=10)
 # Family Link's lock_override_code of a device a parent unlocked
@@ -609,6 +618,10 @@ class Held:
     entity_id: str | None = None
     error: str | None = None
     failed_at: datetime | None = None
+    # Failed calls in a row for the same wanted set (failed_for), for the backoff (retry_wait); not stored: a restart
+    # starts again at RETRY
+    fails: int = 0
+    failed_for: frozenset[str] | None = None
     # What letting go puts back (a Switch's limit and Suspend software, as they were before the hold)
     restore: dict[str, Any] = field(default_factory=dict)
 
@@ -1076,6 +1089,7 @@ class Enforcement:
             return
         if held is not None:
             held.error, held.failed_at = None, None
+            held.fails, held.failed_for = 0, None
         last = self.last.get(key)
         # A hold or let-go that failed (not another write's error: extra time Hearth couldn't give, say)
         if last is not None and last.get("error") and (last.get("held") or last.get("let_go")):
@@ -1397,7 +1411,9 @@ class Enforcement:
         by_key = {e.key: e for e in self.enforcers}
         for key, want in list(self._wanted.items()):
             held = self.held.setdefault(key, Held())
-            if held.failed_at and now - held.failed_at < RETRY:
+            # Backed off only while the same is wanted: a new hold (a pause, Sleep) is tried after RETRY as ever
+            same = held.failed_for == frozenset(want)
+            if held.failed_at and now - held.failed_at < (retry_wait(held.fails) if same else RETRY):
                 continue
             enforcer = by_key.get(key)
             kind, person = key_parts(key)
@@ -1440,6 +1456,7 @@ class Enforcement:
                     await self._call(kind, entity_id, hold, True, held)
                     held.items |= hold
                 held.error, held.failed_at = None, None
+                held.fails, held.failed_for = 0, None
                 self.hass.bus.async_fire(
                     "hearth_enforced",
                     {
@@ -1465,6 +1482,9 @@ class Enforcement:
                 )
                 # Not loaded yet: tried again in 30 s rather than 5 minutes
                 held.error, held.failed_at = str(err)[:200], (now - RETRY + RETRY_NOT_LOADED) if loading else now
+                if not loading:
+                    held.fails = held.fails + 1 if held.failed_for == frozenset(want) else 1
+                    held.failed_for = frozenset(want)
                 self.note(key, held=sorted(hold), let_go=sorted(let_go), error=held.error)
             finally:
                 self._busy.discard(key)

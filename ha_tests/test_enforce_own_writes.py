@@ -136,6 +136,39 @@ async def test_a_put_back_that_a_watch_never_applies_is_done(
     assert household.enforcement.status_of(SAM)["family_link"]["error"] is None
 
 
+def test_a_failing_call_backs_off_to_an_hour() -> None:
+    waits = [enforce.retry_wait(n) for n in range(1, 10)]
+    assert waits[:3] == [enforce.RETRY] * 3
+    assert waits[3:6] == [timedelta(minutes=10), timedelta(minutes=20), timedelta(minutes=40)]
+    assert waits[6:] == [enforce.FAILED_RETRY_MAX] * 3
+
+
+async def test_a_put_back_that_keeps_failing_is_tried_less_often(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """A put-back that fails for a reason nobody fixes is tried every 5 minutes three times, then twice as long each
+    time up to an hour: not 36 times in 3 hours."""
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0))
+    await _sam_with_family_link(hass, hass_client_no_auth)
+    await _budget(hass, "all", 30)
+    hass.states.async_set(_weekday_limit(), "0", {"child_id": CHILD})
+    await _settle(hass, freezer)
+    tries: list[int] = []
+
+    async def set_daily_limit(call: ServiceCall) -> None:
+        if call.data["daily_minutes"] != 0:
+            tries.append(call.data["daily_minutes"])
+            raise HomeAssistantError("Daily limit of 120 minutes was not applied for device(s): tablet1.")
+
+    hass.services.async_register("familylink", "set_daily_limit", set_daily_limit)
+    await _bonus(hass, "all", 30)
+    for _ in range(36):
+        await _later(hass, freezer, 5)
+    # At 0, 5, 10, 15, then 25, 45, 85, 145 minutes, and hourly after: 8 in 3 hours
+    assert 6 <= len(tries) <= 9, len(tries)
+    assert "not applied" in _household(hass).enforcement.status_of(SAM)["family_link"]["error"]
+
+
 async def test_after_a_cut_off_put_back_devices_still_wanted_are_locked_again(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:
