@@ -13,6 +13,8 @@
 - On a wall panel, acting as a kid or as an adult now needs a Parent PIN. Whereabouts naming an adult in front of the panel no longer counts as the adult check (`hearth.may_act_as` answers `step_up_accepts: ["pin"]` there). Audiobooks and other low-stakes actions are unchanged.
 - A change a parent made outside Hearth (an app unblocked or its limit raised in Family Link, Family Safety or a Switch's allow list) now stays on Today's For you, with its button and Leave it, until an adult answers it, it's undone, or 3 days pass. Tapping its notice opens that row instead of Home Assistant's start page, and the notice's button keeps working after a restart.
 
+- **Glint Panels moved to Mantel.** Wall tablets are set up, configured and served by the Mantel integration now; Hearth's own panel code is gone: no panel pairing, panel entities (Connected, View, On the tablet, the panel switches and selects), `hearth/panel/*` commands, panel services (`hearth.set_panel`, `set_panel_defaults`, `get_panel`, `change_panel_start`, `undo_panel_start`), panel hello cards on Hearth's page or their notices, and the option "Panels are served by Mantel", which is now always the case. Once Mantel has taken every panel, Hearth deletes its old panel store (`hearth.panels`) and any panel device left in its registry; until then it keeps them for Mantel. Mantel still gets the Parent PIN check, `hearth.kids_time` and the adult and kid labels from Hearth.
+
 ## 2026.12.09
 
 ### Home Assistant integration

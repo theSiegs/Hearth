@@ -114,7 +114,8 @@ async def test_a_kid_is_refused_every_command(hass: HomeAssistant) -> None:
         assert connection.send_error.call_args.args[1] == websocket_api.ERR_UNAUTHORIZED, command
         connection.send_result.assert_not_called()
     # An administrator's commands (Home Assistant's own check raises)
-    for command in ("hearth/client_settings/clear", "hearth/panel_hello"):
+    # (hearth/panel_hello went with the panels, to Mantel)
+    for command in ("hearth/client_settings/clear",):
         handler, _schema = handlers[command]
         connection = MagicMock(user=kid)
         with pytest.raises(Unauthorized):
@@ -159,10 +160,8 @@ async def test_an_adult_who_isn_t_an_administrator_runs_the_page(hass: HomeAssis
     await hass.async_block_till_done()
     assert set(hass.config_entries.async_entries(DOMAIN)[0].options["parent_pins"]) == {"person.jordan"}
 
-    # Still an administrator's: clearing a device's settings and placing a wall panel
+    # Still an administrator's: clearing a device's settings (placing a wall panel is Mantel's now)
     answer = await _ask(ws, 12, {"type": "hearth/client_settings/clear", "client": "glint"})
-    assert not answer["success"] and answer["error"]["code"] == "unauthorized"
-    answer = await _ask(ws, 13, {"type": "hearth/panel_hello", "device_id": "x", "answer": "deny"})
     assert not answer["success"] and answer["error"]["code"] == "unauthorized"
 
 

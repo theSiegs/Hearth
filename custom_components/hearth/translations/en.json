@@ -13,32 +13,10 @@
         "title": "Pair {name}?",
         "description": "Check that {name} shows this code:\n\n**{code}**\n\n{client}Pair it only if the codes match. A device you don't recognize, or a code that doesn't match, may be someone else's: close this instead.",
         "data": {
-          "person": "Whose device is it?",
-          "area_id": "Room"
+          "person": "Whose device is it?"
         },
         "data_description": {
-          "person": "For a phone or tablet: the person it belongs to. Its screen time counts for them.",
-          "area_id": "For a Glint Panel: the room it hangs in (optional). It's named for the room."
-        }
-      },
-      "panel_hello": {
-        "title": "A panel wants to join",
-        "description": "{model} · …{short_id} · signed in as {signed_in_as}\n\n{again}",
-        "menu_options": {
-          "panel_add": "Add it: pick its room",
-          "panel_refuse": "Refuse it"
-        }
-      },
-      "panel_add": {
-        "title": "Add {name}",
-        "description": "{model} · …{short_id} · signed in as {signed_in_as}\n\n{again}",
-        "data": {
-          "area_id": "Room",
-          "replaces": "This panel is"
-        },
-        "data_description": {
-          "area_id": "The room it hangs in. The panel and its entities are named for it.",
-          "replaces": "A new panel, or taking the place of a panel that isn't connected: it keeps that panel's settings, Start, proxy key and MAC."
+          "person": "For a phone or tablet: the person it belongs to. Its screen time counts for them."
         }
       }
     },
@@ -46,12 +24,7 @@
       "single_instance_allowed": "Hearth is already set up. TVs and phones pair from their own settings.",
       "expired": "This request has ended. Ask again from the TV or phone.",
       "paired": "{name} is paired.",
-      "panel_added": "{name} is added.",
-      "panel_refused": "{name} was refused.",
       "already_in_progress": "This is already waiting for an answer."
-    },
-    "error": {
-      "panel_not_added": "It wasn't added: pick a room that exists, and a panel that isn't connected again."
     }
   },
   "entity": {
@@ -154,20 +127,6 @@
       },
       "bonus_time_left": {
         "name": "Bonus time left"
-      },
-      "panel_view": {
-        "name": "View",
-        "state": {
-          "photos": "Photos",
-          "tiles": "Tiles",
-          "night": "Night",
-          "off": "Off",
-          "dark_clock": "Dark clock",
-          "pairing": "Pairing"
-        }
-      },
-      "panel_on_the_tablet": {
-        "name": "On the tablet"
       }
     },
     "binary_sensor": {
@@ -213,53 +172,6 @@
     "switch": {
       "share_bluetooth": {
         "name": "Share Bluetooth with Home Assistant"
-      },
-      "panel_photo_caption": {
-        "name": "Photo captions"
-      },
-      "panel_on_this_day": {
-        "name": "On this day"
-      },
-      "panel_calendar_titles": {
-        "name": "Calendar titles"
-      },
-      "panel_pin_to_unlock": {
-        "name": "Parent PIN to unlock doors"
-      },
-      "panel_someone_in_front": {
-        "name": "Wake when someone is in front"
-      },
-      "panel_dark_at_night": {
-        "name": "Dark at night"
-      },
-      "panel_says_who_has_a_message": {
-        "name": "Says who has a message"
-      },
-      "panel_house_panel": {
-        "name": "Shows rooms without a panel"
-      },
-      "panel_bluetooth_proxy": {
-        "name": "Bluetooth proxy"
-      }
-    },
-    "select": {
-      "panel_motion": {
-        "name": "Motion",
-        "state": {
-          "still": "Still",
-          "calm": "Calm",
-          "easy": "Easy",
-          "lively": "Lively"
-        }
-      },
-      "panel_photos_every": {
-        "name": "Next photo every",
-        "state": {
-          "30": "30 s",
-          "60": "1 min",
-          "120": "2 min",
-          "300": "5 min"
-        }
       }
     }
   },
@@ -290,8 +202,7 @@
           "schedule": "Schedule (days off, half days)",
           "site_list": "Website block list",
           "suggest_push": "Suggest more time to phones",
-          "places": "Places (home, school, favorite places)",
-          "panels_by_mantel": "Panels are served by Mantel"
+          "places": "Places (home, school, favorite places)"
         }
       },
       "people": {
@@ -354,13 +265,6 @@
         "description": "Let voice assistants use Hearth: an Assist pipeline (a voice satellite) with Hearth among its LLM APIs answers questions about the kids' screen time, and its actions (more time, a pause, an allow) go to the adults' phones to approve first. Off: voice gets nothing from Hearth. Adults signed in to Home Assistant (Assist chat, the MCP Server) use Hearth either way.",
         "data": {
           "enabled": "Let voice assistants use Hearth"
-        }
-      },
-      "panels_by_mantel": {
-        "title": "Panels are served by Mantel",
-        "description": "Hand the household's Glint Panels to Mantel. On: Hearth stops serving the panels (their page, settings, pairing and entities) and Mantel takes them over after the next restart, with the same secrets, devices and history. Hearth keeps its copy of the panels until it is removed later. Turning this off again isn't a rollback once Mantel has taken the panels: restore the backup taken before instead.",
-        "data": {
-          "enabled": "Panels are served by Mantel"
         }
       },
       "blocked_apps": {
@@ -551,8 +455,7 @@
       "no_profiles": "No TV has reported its profiles yet. Pair a TV and let it post its status first.",
       "no_groups": "There are no groups of your own to remove.",
       "nothing_to_remove": "There's nothing to remove.",
-      "no_new_apps": "No new apps are waiting.",
-      "mantel_not_installed": "Mantel isn't installed. Install Mantel first, then hand the panels to it."
+      "no_new_apps": "No new apps are waiting."
     }
   },
   "services": {
@@ -1773,154 +1676,6 @@
         "person": {
           "name": "Person",
           "description": "Whose phone it is (a phone only)."
-        },
-        "area_id": {
-          "name": "Room",
-          "description": "A Glint Panel's room (optional)."
-        }
-      }
-    },
-    "set_panel": {
-      "name": "Set a panel",
-      "description": "Changes a Glint Panel's settings. Only the fields given change; null or [] puts one back to what the panel works out itself. Answers with the panel's settings (without secrets). Administrators and adults only.",
-      "fields": {
-        "people": {
-          "name": "People",
-          "description": "Whose room it is (person entities); [] for a shared room."
-        },
-        "extra_areas": {
-          "name": "Extra rooms",
-          "description": "Other rooms the panel shows (area ids)."
-        },
-        "routines": {
-          "name": "Routines",
-          "description": "Scripts or scenes the panel offers."
-        },
-        "bed_left": {
-          "name": "Bed, left side",
-          "description": "A bed side: connected, scripts, positions, name, active, reliable, presets (a list, each with name, entity and optional data) and controls (stop, light, massage, massage_head_up, massage_head_down, massage_foot_up, massage_foot_down, massage_mode: each an entity id, or entity and optional data)."
-        },
-        "bed_right": {
-          "name": "Bed, right side",
-          "description": "A bed side: connected, scripts, positions, name, active, reliable, presets (a list, each with name, entity and optional data) and controls (stop, light, massage, massage_head_up, massage_head_down, massage_foot_up, massage_foot_down, massage_mode: each an entity id, or entity and optional data)."
-        },
-        "photos": {
-          "name": "Photo album",
-          "description": "A camera entity for this panel's photos (else the house's)."
-        },
-        "presence": {
-          "name": "Presence",
-          "description": "An entity that says someone is in the room."
-        },
-        "voice_heard": {
-          "name": "Voice: heard",
-          "description": "The entity with what the voice assistant heard."
-        },
-        "voice_reply": {
-          "name": "Voice: reply",
-          "description": "The entity with the voice assistant's reply."
-        },
-        "voice_reply_attribute": {
-          "name": "Voice: reply attribute",
-          "description": "The reply entity's attribute with the reply."
-        },
-        "voice_show": {
-          "name": "Voice: show",
-          "description": "The entity that asks the panel to show something."
-        },
-        "news_seen": {
-          "name": "News seen",
-          "description": "The text helper where the panel keeps which news it has shown."
-        },
-        "proxy_name": {
-          "name": "Bluetooth proxy name",
-          "description": "The proxy's ESPHome name (lowercase letters, digits and dashes). Empty: from the panel's name."
-        },
-        "proxy_key": {
-          "name": "Bluetooth proxy key",
-          "description": "The proxy's ESPHome API encryption key (32 bytes, base64), or new for a fresh one. Pushed to the panel; enter it again in Home Assistant's ESPHome entry for the panel. Administrators only; the answer has it."
-        },
-        "proxy_mac": {
-          "name": "Bluetooth proxy MAC",
-          "description": "The MAC the panel's ESPHome proxy uses (02:00:5e:10:00:01, unicast). Kept for life; change it only to match an ESPHome entry. Administrators only."
-        },
-        "motion": {
-          "name": "Motion",
-          "description": "still, calm, easy or lively."
-        },
-        "photos_every": {
-          "name": "Next photo every",
-          "description": "Seconds: 30, 60, 120 or 300."
-        },
-        "photo_caption": {
-          "name": "Photo captions",
-          "description": "true or false; null for the default."
-        },
-        "on_this_day": {
-          "name": "On this day",
-          "description": "true or false; null for the default."
-        },
-        "calendar_titles": {
-          "name": "Calendar titles",
-          "description": "true or false; null for the default."
-        },
-        "pin_to_unlock": {
-          "name": "Parent PIN to unlock doors",
-          "description": "true or false; null for the default."
-        },
-        "someone_in_front": {
-          "name": "Wake when someone is in front",
-          "description": "true or false; null for the default."
-        },
-        "dark_at_night": {
-          "name": "Dark at night",
-          "description": "true or false; null for the default."
-        },
-        "says_who_has_a_message": {
-          "name": "Says who has a message",
-          "description": "true or false; null for the default."
-        },
-        "house_panel": {
-          "name": "Shows rooms without a panel",
-          "description": "Device issues from rooms that have no panel of their own show on this one (at most one panel). true or false; null for the default (the first panel shared by everyone)."
-        },
-        "bluetooth_proxy": {
-          "name": "Bluetooth proxy",
-          "description": "true or false; null for the default."
-        }
-      }
-    },
-    "set_panel_defaults": {
-      "name": "Set panel defaults",
-      "description": "Changes what every Glint Panel uses unless it says otherwise. Null or [] puts one back to the default. Administrators and adults only.",
-      "fields": {
-        "family_calendars": {
-          "name": "Family calendars",
-          "description": "Calendar entities every panel shows."
-        },
-        "person_calendars": {
-          "name": "Person calendars",
-          "description": "{person: [calendars]}."
-        },
-        "night": {
-          "name": "Night",
-          "description": "The entity that is on at night."
-        },
-        "doorbell_camera": {
-          "name": "Doorbell camera",
-          "description": "The camera shown when the doorbell rings."
-        },
-        "photos": {
-          "name": "Photo album",
-          "description": "The camera entity with the household's photos."
-        },
-        "routine_windows": {
-          "name": "Routine windows",
-          "description": "[{word, from, until, days, after_bedtimes}]."
-        },
-        "commute_window": {
-          "name": "Commute window",
-          "description": "{from, until, days}."
         }
       }
     },
@@ -1931,46 +1686,6 @@
         "device_id": {
           "name": "TV",
           "description": "The TV's device."
-        }
-      }
-    },
-    "get_panel": {
-      "name": "Get panels",
-      "description": "Each Glint Panel's settings, each marked set or derived, with Connected, View and On the tablet (no secrets, but each panel's Bluetooth proxy key for an administrator). With no target: every panel. Administrators and adults only."
-    },
-    "change_panel_start": {
-      "name": "Change a panel's Start",
-      "description": "Places, moves, resizes or removes tiles on a Glint Panel's Start, makes a stack, says when a stack deals a device out, or goes back to the room's layout. The changes are made in order, all or none. Answers what changed, the new Start and the undo id. Administrators and adults only.",
-      "fields": {
-        "device_id": {
-          "name": "Panel",
-          "description": "The panel's device."
-        },
-        "ops": {
-          "name": "Changes",
-          "description": "A list, in order: add {kind, entity, size \"2x1\", at [column, row]}, move {tile, at}, resize {tile, size}, remove {tile}, deals {tile, entity, when: \"on\" or {from, until, days} or null}, make_stack {name, entities, size, at}, reset. Cells count from 1."
-        },
-        "by": {
-          "name": "By",
-          "description": "Who made the change, as the panel shows it. Default: home assistant."
-        }
-      }
-    },
-    "undo_panel_start": {
-      "name": "Undo a panel's Start change",
-      "description": "Puts back a Glint Panel's Start from before one of its last 10 changes, as a new change. Administrators and adults only.",
-      "fields": {
-        "device_id": {
-          "name": "Panel",
-          "description": "The panel's device."
-        },
-        "undo": {
-          "name": "Undo id",
-          "description": "The undo id a change answered with (get_panel lists them)."
-        },
-        "by": {
-          "name": "By",
-          "description": "Who made the change, as the panel shows it. Default: home assistant."
         }
       }
     },
@@ -2035,35 +1750,6 @@
     "tv_profile_keys": {
       "title": "Pick the kids' TV profiles again",
       "description": "Hearth used to map TV profiles by their number ({keys}), but each TV numbers its profiles itself: the same number is a different kid on each TV, so one kid could get another's limits. Those mappings are no longer used. Open Hearth's page (Devices, TV profiles) or Hearth's Configure menu and pick whose each profile is. Profiles are now listed by name, one choice for every TV. Removing or replacing the old entries clears this message."
-    }
-  },
-  "exceptions": {
-    "wrong_pin": {
-      "message": "Not a Parent PIN."
-    },
-    "locked_out": {
-      "message": "Too many wrong PINs: try again in {retry_in} s."
-    },
-    "no_pin": {
-      "message": "No Parent PIN is set."
-    },
-    "unavailable": {
-      "message": "Hearth isn't ready: try again in {retry_in} s."
-    },
-    "unknown_panel": {
-      "message": "Not this panel's secret: pair the panel again."
-    },
-    "stale": {
-      "message": "Start was changed elsewhere (now {version})."
-    },
-    "invalid": {
-      "message": "Not a Start layout: {why}."
-    },
-    "hello_taken": {
-      "message": "That id is a TV's or a phone's: a panel never takes it."
-    },
-    "hello_try_later": {
-      "message": "Too many panels are waiting: approve or refuse them in Home Assistant."
     }
   }
 }

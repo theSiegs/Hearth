@@ -29,11 +29,10 @@ word. The household-wide index is kept by the planning agent; this page is Heart
 | Per-kid entities `sensor.hearth_<kid>_{place,mode,bedtime,playing,school_today}`, `binary_sensor.hearth_<kid>_locked`: find them by their `person` attribute, never build the id | | [people-entities.md](people-entities.md) |
 | TV entities `sensor.<tv>_profile`, `binary_sensor.<tv>_kids_profile` | | [tv-entities.md](tv-entities.md) |
 | `sensor.<device>_last_interaction`; event `hearth_tv_profile_changed` | | [device-presence.md](device-presence.md) |
-| For Mantel: signal `hearth_check_parent_pin`, `hearth.may_act_as`, `hearth.kids_time`, events `hearth_act_as_decision`, `hearth_kids_time_changed`; option `panels_by_mantel` | | [mantel.md](mantel.md) |
+| For Mantel: signal `hearth_check_parent_pin`, `hearth.may_act_as`, `hearth.kids_time`, events `hearth_act_as_decision`, `hearth_kids_time_changed` (the old option `panels_by_mantel` is ignored: Hearth serves no panel) | | [mantel.md](mantel.md) |
 | `hearth.voice_may`, event `hearth_voice_decision` (log only) | phase A | [home-assistant-integration.md, Voice may](../home-assistant-integration.md#voice-may) |
 | Assurance levels: the action → level table (0 none, 1 hint, 2 recognised, 3 proven). Approved (owner, 2026-12-11), log only until enforcement is turned on | 1 | [assurance-levels.md](assurance-levels.md) |
 | `hearth.notify` (v2: tag, answer buttons, kids' TV profiles, a parent's pause; v1 calls unchanged), `hearth.notify_clear`, events `hearth_notice` (v1) and `hearth_notify_answered`; TV cap `notices.v2` | notify v2 | [home-assistant-integration.md, Pop-ups](../home-assistant-integration.md#data-out), [notice-event.md](notice-event.md), [hearth-tv.md](hearth-tv.md#notices-v2-noticesv2-built-on-both-sides) |
-| Panel config (moving to Mantel; Mantel's copy is the owner doc from 2026-12-11) | `glint.panel-config/1.4` | [panel-config.md](panel-config.md) |
 | Client settings | `hearth.client-settings/1` | [client-settings.md](client-settings.md) |
 | WebSocket commands `hearth/...`: the stable ones other projects call, and the page-only ones | | [websocket.md](websocket.md) |
 | Labels on Hearth's chore lists: `list_chores`, `owner_<kid>`, and `list_owner_<kid>` (deprecated, written while readers move) | lists/1 → lists/2 | [list-labels.md](list-labels.md) |
@@ -61,6 +60,8 @@ Anything not listed on a contract page may change without notice.
 - A TV's local port 7676 is Hearth TV's (its pop-up server, outside the contract: [hearth-tv.md](hearth-tv.md)). Hearth
   never calls it; Hearth reaches TVs only through the device API, and other projects send notices with `hearth.notify`.
 - No imports of other integrations' code and no reading their `hass.data`; others don't import Hearth's either.
+- Glint Panels: Mantel serves, pairs and configures them and owns their contract (`glint.panel-config`). Hearth
+  serves no panel; it gives Mantel only what [mantel.md](mantel.md) lists.
 - Live Home Assistant changes (installs, reloads, restarts) belong to the Home Assistant operator.
 - Parts listed in [hardened-components.md](../hardened-components.md) are edited in place with their tests, never
   rewritten.
@@ -72,7 +73,7 @@ Anything not listed on a contract page may change without notice.
 | Integration | 2026.12.09 (`manifest.json`) |
 | **Minimum Home Assistant** | **2026.9.0**: the version the tests run on (`pytest-homeassistant-custom-component` 0.13.363). Also in `hacs.json`. |
 | Device API | contract 3 |
-| Panel config | `glint.panel-config/1.4` |
+| Panel config | none: Mantel's (`glint.panel-config`, Mantel's docs/contracts/panel-config.md) |
 | Client settings | `hearth.client-settings/1` |
 | Notice event | `hearth_notice` v1 |
 | Voice may | phase A (log only) |

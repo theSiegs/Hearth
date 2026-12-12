@@ -105,13 +105,15 @@ Rules:
 - **Event `hearth_kids_time_changed`:** `{version}`. It fires when that document's version changes, and once after
   Hearth loads.
 
-## Hand-off of the panels
+## Hand-off of the panels: permanent
 
-The option **Panels are served by Mantel** (`panels_by_mantel`) is off by default. It is shown once Mantel is installed.
-When it's on, from Hearth's next start:
-- Hearth serves no panels: no panel pairing, panel entities or panel host, and `hearth/panel_hello` answers
-  `not_set_up`.
-- Hearth keeps its panel store and refuses to remove a Hearth panel device.
+Hearth serves no panels, whatever an old entry's options say: the option **Panels are served by Mantel** is gone from
+Configure, and the stored `panels_by_mantel` key is ignored by Hearth (left in the options).
+- No panel pairing, panel entities, `hearth/panel/*` or `hearth/panel_hello` commands, or panel services. A pairing
+  of kind `panel` (`POST /api/hearth/pair`) answers 410 `use_hello`.
+- Hearth's old panel store (`hearth.panels`) is deleted on a start once every panel in it is Mantel's (a
+  `("mantel", "panel:<id>")` device), with any `("hearth", "panel:<id>")` device left in Hearth's registry. Until then
+  both stay for Mantel to adopt; a leftover Hearth panel device may be deleted by hand without touching the store.
 - A `("mantel", "panel:<id>")` device counts as owned by another kind.
 - Panel logins come from the Mantel entry's `options["panel_logins"]`.
 

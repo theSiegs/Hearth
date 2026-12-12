@@ -51,13 +51,12 @@ STORAGE_KEY = "hearth.status"
 SIGNAL_STATUS = "hearth_status_{}"
 SIGNAL_DEVICE_ADDED = "hearth_device_added"
 
-# What a device is: Hearth on a TV, or Hearth Mobile on a phone or tablet; or a Glint Panel (a wall tablet), which
-# pairs the same way but is kept by glint_panel/, never in the entry's devices: no person, no limits
+# What a device is: Hearth on a TV, or Hearth Mobile on a phone or tablet. A Glint Panel (a wall tablet) is Mantel's,
+# set up over its socket there: a pairing that says it's a panel is told so (api.py), and an old entry's device of
+# that kind is kept as it is, never served
 KIND_TV = "tv"
 KIND_MOBILE = "mobile"
 KIND_PANEL = "panel"
-# A Glint Panel waiting after its hello (setup over the socket): its discovered card's flow unique id
-PANEL_HELLO = "panel_hello:"
 KINDS = (KIND_TV, KIND_MOBILE, KIND_PANEL)
 # The kinds a paired TV may vouch for with a ticket (never a panel: its room is an administrator's to choose)
 TICKET_KINDS = (KIND_TV, KIND_MOBILE)
@@ -85,7 +84,7 @@ def default_caps(kind: str | None) -> frozenset[str]:
         return frozenset((CAP_PLAY, CAP_EVENTS))
     if kind == KIND_MOBILE:
         return frozenset((CAP_PUSH,))
-    # A panel (and anything else) is sent none of these: it has its own subscription (glint_panel/)
+    # A panel (and anything else) is sent none of these
     return frozenset()
 
 TV_STATES = ["off", "idle", "paused", "playing"]

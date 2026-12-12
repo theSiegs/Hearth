@@ -1,8 +1,9 @@
 """What Hearth gives Mantel (mantel.py, docs/home-assistant-integration.md, Mantel): the Parent PIN check as an
-in-process signal (the panel path's check and lockout, never a service, never the PIN in a log, answer or exception),
-hearth.kids_time and its event (userless only), the hand-off option (Hearth dormant for the panels, their store
-kept), Mantel's panels as another kind of device, their logins never offered as an adult, and the role labels taken
-off when Hearth is deleted."""
+in-process signal (the check and lockout Hearth's panel path used, never a service, never the PIN in a log, answer or
+exception), hearth.kids_time and its event (userless only), the permanent hand-off (Hearth serves no panel whatever an
+old entry's options say; its old panel store and panel devices go once Mantel has every panel, never before), Mantel's
+panels as another kind of device, their logins never offered as an adult, and the role labels taken off when Hearth is
+deleted."""
 
 from __future__ import annotations
 
@@ -12,8 +13,8 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.core import Context, HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import Unauthorized
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import label_registry as lr
@@ -24,11 +25,20 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 from custom_components.hearth import adult_offer, async_remove_config_entry_device, mantel, parent_pin
 from custom_components.hearth.const import DOMAIN, KIND_MOBILE, KIND_PANEL, KIND_TV
 from custom_components.hearth.hub import pin_lockout
-from test_glint_panel import _displays  # noqa: F401 - the panels' login, autouse
-from test_glint_panel import PANEL_ID, PIN, _device, _household, _pair_panel
+from test_init import _set_up
 
+PANEL_ID = "panel-0123456789ab"
+OTHER_ID = "panel-ba9876543210"
+PIN = "4826"
 KEY = f"panel:{PANEL_ID}"
 WRONG = "0000"
+
+
+async def _household(hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator):
+    entry = await _set_up(hass)
+    ar.async_get(hass).async_create("Kitchen")
+    hass.states.async_set("person.alex", "home", {"friendly_name": "Alex"})
+    return entry, await hass_client_no_auth()
 
 
 def _entry(hass: HomeAssistant):
@@ -72,34 +82,26 @@ async def test_the_pin_check_names_the_adult_or_says_wrong_and_is_no_service(
     assert PIN not in caplog.text
 
 
-async def test_the_pin_check_shares_the_panel_s_lockout_both_ways(
-    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, hass_ws_client, caplog
+async def test_the_pin_check_keeps_the_panel_s_lockout_and_logs_no_pin(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, caplog
 ) -> None:
     caplog.set_level(logging.DEBUG)
-    _entry_, client = await _household(hass, hass_client_no_auth)
-    body = await _pair_panel(hass, client, area_id="kitchen")
+    await _household(hass, hass_client_no_auth)
     await _with_pin(hass)
-    ws = await hass_ws_client(hass, access_token=body["ha_token"])
-    for n in range(parent_pin.FREE_TRIES):
-        await ws.send_json(
-            {"id": n + 1, "type": "hearth/panel/verify_pin", "device_id": PANEL_ID, "secret": body["secret"],
-             "pin": WRONG}
-        )
-        assert (await ws.receive_json())["error"]["code"] == "wrong_pin"
-    # The guesses on the panel's socket locked out the key Mantel asks with
+    for _ in range(parent_pin.FREE_TRIES):
+        assert (await _check(hass, KEY, WRONG))["error"] == "wrong_pin"
+    # The free tries are used: the panel's key is locked out, even for the right PIN
     locked = await _check(hass, KEY, PIN)
     assert locked["error"] == "locked_out" and locked["retry_in"] > 0
-    # ...and the signal's guesses count in the panel's lockout
+    # Once the lockout ends a wrong PIN says how long the next one waits
     pin_lockout(hass, KEY).locked_until = None
     wrong = await _check(hass, KEY, WRONG)
     assert wrong["error"] == "wrong_pin" and wrong["retry_in"] > 0
-    await ws.send_json(
-        {"id": 99, "type": "hearth/panel/verify_pin", "device_id": PANEL_ID, "secret": body["secret"], "pin": PIN}
-    )
-    assert (await ws.receive_json())["error"]["code"] == "locked_out"
-    # Never a TV's or a phone's lockout
+    # Another panel's key, and a TV's or a phone's lockout, are untouched
+    passed = await _check(hass, f"panel:{OTHER_ID}", PIN)
+    # A passed check answers a one-use step-up token for hearth.may_act_as (act_as.py)
+    assert set(passed) == {"person", "step_up_token"} and passed["person"] == "person.alex"
     assert pin_lockout(hass, PANEL_ID).failures == 0
-    # Hearth logs neither PIN (Home Assistant's own websocket debug log shows what the panel's socket sent)
     ours = [r.getMessage() for r in caplog.records if r.name.startswith("custom_components.hearth")]
     assert not any(PIN in m or WRONG in m for m in ours)
 
@@ -237,81 +239,146 @@ async def test_kids_time_changed_fires_when_the_version_changes_only(
     assert len(fired[0]["version"]) == 16
 
 
-# The hand-off: Hearth dormant for the panels
+# The hand-off is permanent: Hearth serves no panel
 
 
-async def test_handed_to_mantel_hearth_serves_no_panel_and_keeps_their_store(
-    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, hass_ws_client, hass_storage
-) -> None:
-    entry, client = await _household(hass, hass_client_no_auth)
-    await _pair_panel(hass, client, area_id="kitchen")
-    device = _device(hass)
-    panel_entities = [
-        e.entity_id for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
-        if e.unique_id.startswith("panel_")
-    ]
-    assert panel_entities
-    await _options(hass, **{mantel.CONF_PANELS_BY_MANTEL: True})
-    hub = _entry(hass).runtime_data
-    assert hub.glint_panel is None and KIND_PANEL not in hub.pairing_kinds
-    # No panel entity is loaded (Mantel moves them while unloaded)
-    for entity_id in panel_entities:
-        assert hass.states.get(entity_id) is None or hass.states.get(entity_id).state == "unavailable"
-    ws = await hass_ws_client(hass)
-    await ws.send_json({"id": 1, "type": "hearth/config"})
-    assert (await ws.receive_json())["result"]["panel_hellos"] == []
-    await ws.send_json({"id": 2, "type": "hearth/panel_hello", "device_id": PANEL_ID, "answer": "deny"})
-    assert (await ws.receive_json())["error"]["code"] == "not_set_up"
-    # Deleting a panel device or Hearth itself never touches the panels' store: Mantel adopts them from it
-    assert not await async_remove_config_entry_device(hass, entry, device)
-    assert await hass.config_entries.async_remove(entry.entry_id)
-    await hass.async_block_till_done()
-    assert PANEL_ID in hass_storage["hearth.panels"]["data"]["panels"]
+def _old_store(hass_storage, *panel_ids: str) -> None:
+    """Hearth's old panel store, as its panel code left it."""
+    hass_storage[mantel.PANELS_STORE] = {
+        "version": 1, "minor_version": 1, "key": mantel.PANELS_STORE,
+        "data": {"panels": {p: {"name": "Hall panel", "secret_hash": "0" * 64} for p in panel_ids}, "house": {}},
+    }
 
 
-async def test_a_run_that_starts_dormant_registers_no_panel_command_or_service(
-    hass: HomeAssistant, hass_ws_client
+def _hearth_entry(hass: HomeAssistant, **options) -> MockConfigEntry:
+    """A household from before: a panel among its devices, and the hand-off option as it was stored (off)."""
+    from custom_components.hearth.limits import CONF_POOLS, POOLS_VERSION
+
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Home",
+        data={"name": "Home", "devices": {OTHER_ID: {"name": "Old panel", "kind": KIND_PANEL, "secret_hash": "0" * 64}}},
+        options={CONF_POOLS: POOLS_VERSION, "panels_by_mantel": False, **options},
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+def _hearth_panel_device(hass: HomeAssistant, entry, device_id: str = PANEL_ID) -> dr.DeviceEntry:
+    return dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(DOMAIN, f"panel:{device_id}")}, name="Hall panel"
+    )
+
+
+def _mantel_panel(hass: HomeAssistant, device_id: str = PANEL_ID) -> None:
+    other = hass.config_entries.async_entries(mantel.MANTEL)
+    if not other:
+        other = [MockConfigEntry(domain=mantel.MANTEL, title="Mantel")]
+        other[0].add_to_hass(hass)
+    dr.async_get(hass).async_get_or_create(
+        config_entry_id=other[0].entry_id, identifiers={(mantel.MANTEL, f"panel:{device_id}")}, name="Hall panel"
+    )
+
+
+async def test_hearth_serves_no_panel_whatever_old_options_say(
+    hass: HomeAssistant, hass_ws_client, hass_client_no_auth: ClientSessionGenerator
 ) -> None:
     from homeassistant.setup import async_setup_component
 
-    from custom_components.hearth.limits import CONF_POOLS, POOLS_VERSION
-
     assert await async_setup_component(hass, "http", {})
-    entry = MockConfigEntry(
-        domain=DOMAIN, title="Home", data={"name": "Home"},
-        options={CONF_POOLS: POOLS_VERSION, mantel.CONF_PANELS_BY_MANTEL: True},
-    )
-    entry.add_to_hass(hass)
+    MockConfigEntry(domain=mantel.MANTEL, title="Mantel").add_to_hass(hass)
+    entry = _hearth_entry(hass)
+    # A panel kind device in the entry and the option stored off: setup still works
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    assert entry.runtime_data.glint_panel is None
-    assert not hass.services.has_service(DOMAIN, "set_panel")
+    hub = entry.runtime_data
+    assert hub.pairing_kinds == {} and not hasattr(hub, "glint_panel")
+    for service in ("set_panel", "set_panel_defaults", "get_panel", "change_panel_start", "undo_panel_start"):
+        assert not hass.services.has_service(DOMAIN, service)
     assert hass.services.has_service(DOMAIN, "kids_time")
     ws = await hass_ws_client(hass)
-    await ws.send_json({"id": 1, "type": "hearth/panel/subscribe", "device_id": PANEL_ID, "secret": "x"})
-    assert (await ws.receive_json())["error"]["code"] == "unknown_command"
-    # Turned off again: Hearth serves the panels, and registers their commands then
-    hass.config_entries.async_update_entry(entry, options={**entry.options, mantel.CONF_PANELS_BY_MANTEL: False})
-    await hass.async_block_till_done()
-    assert entry.runtime_data.glint_panel is not None
-    assert hass.services.has_service(DOMAIN, "set_panel")
-
-
-async def test_the_option_is_offered_only_once_mantel_is_installed(
-    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
-) -> None:
-    entry, _client = await _household(hass, hass_client_no_auth)
+    for n, command in enumerate(("hearth/panel/subscribe", "hearth/panel/hello", "hearth/panel_hello"), start=1):
+        await ws.send_json({"id": n, "type": command, "device_id": PANEL_ID, "secret": "x", "answer": "deny"})
+        assert (await ws.receive_json())["error"]["code"] == "unknown_command", command
+    await ws.send_json({"id": 9, "type": "hearth/config"})
+    config = (await ws.receive_json())["result"]
+    assert "panel_hellos" not in config and "panels_offline" not in config
+    # No panel entity of Hearth's
+    assert not [
+        e for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id) if e.unique_id.startswith("panel_")
+    ]
+    # Configure has no hand-off any more, with Mantel installed too
     menu = await hass.config_entries.options.async_init(entry.entry_id)
     assert "panels_by_mantel" not in menu["menu_options"]
-    MockConfigEntry(domain=mantel.MANTEL, title="Mantel").add_to_hass(hass)
-    menu = await hass.config_entries.options.async_init(entry.entry_id)
-    assert "panels_by_mantel" in menu["menu_options"]
-    form = await hass.config_entries.options.async_configure(menu["flow_id"], {"next_step_id": "panels_by_mantel"})
-    assert form["type"] is FlowResultType.FORM
-    done = await hass.config_entries.options.async_configure(form["flow_id"], {"enabled": True})
-    assert done["type"] is FlowResultType.CREATE_ENTRY
+    # A panel that asks to pair here is told to say hello (to Mantel) instead
+    client = await hass_client_no_auth()
+    answer = await client.post(
+        "/api/hearth/pair",
+        json={"device_id": PANEL_ID, "kind": "panel", "name": "panel", "nonce": "p" * 40, "version": "1"},
+    )
+    assert answer.status == 410 and (await answer.json())["error"] == "use_hello"
+
+
+async def test_the_old_panel_store_and_devices_go_once_mantel_has_every_panel(
+    hass: HomeAssistant, hass_storage
+) -> None:
+    from homeassistant.setup import async_setup_component
+
+    assert await async_setup_component(hass, "http", {})
+    _old_store(hass_storage, PANEL_ID, OTHER_ID)
+    entry = _hearth_entry(hass)
+    stray = _hearth_panel_device(hass, entry, "panel-left-behind")
+    _mantel_panel(hass, PANEL_ID)
+    _mantel_panel(hass, OTHER_ID)
+    assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    assert _entry(hass).options[mantel.CONF_PANELS_BY_MANTEL] is True
+    assert mantel.PANELS_STORE not in hass_storage
+    assert dr.async_get(hass).async_get(stray.id) is None
+    # Mantel's own panel devices stay
+    assert mantel.mantel_panel_id(hass, PANEL_ID) and mantel.mantel_panel_id(hass, OTHER_ID)
+    # Once a run: a reload doesn't look again (and a store that's gone needs nothing)
+    with patch.object(mantel, "Store") as store:
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+    store.assert_not_called()
+
+
+async def test_the_old_panel_store_stays_while_mantel_lacks_a_panel(
+    hass: HomeAssistant, hass_storage, caplog
+) -> None:
+    from homeassistant.setup import async_setup_component
+
+    assert await async_setup_component(hass, "http", {})
+    _old_store(hass_storage, PANEL_ID, OTHER_ID)
+    entry = _hearth_entry(hass)
+    device = _hearth_panel_device(hass, entry, OTHER_ID)
+    _mantel_panel(hass, PANEL_ID)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    # OTHER_ID isn't Mantel's yet: its store and its device wait for Mantel to adopt them
+    assert set(hass_storage[mantel.PANELS_STORE]["data"]["panels"]) == {PANEL_ID, OTHER_ID}
+    assert dr.async_get(hass).async_get(device.id) is not None
+    assert "aren't Mantel's yet" in caplog.text
+    # The device can be deleted by hand (Hearth serves no panel), and that never touches the store; nor does deleting
+    # Hearth
+    assert await async_remove_config_entry_device(hass, entry, device)
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert set(hass_storage[mantel.PANELS_STORE]["data"]["panels"]) == {PANEL_ID, OTHER_ID}
+
+
+async def test_an_unreadable_old_store_never_stops_setup(hass: HomeAssistant) -> None:
+    from unittest.mock import AsyncMock, MagicMock
+
+    from homeassistant.setup import async_setup_component
+
+    assert await async_setup_component(hass, "http", {})
+    entry = _hearth_entry(hass)
+    broken = MagicMock()
+    broken.return_value.async_load = AsyncMock(side_effect=ValueError("broken"))
+    with patch.object(mantel, "Store", broken):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert entry.runtime_data is not None
 
 
 # Mantel's panels: another kind of device, and their logins never an adult
@@ -338,12 +405,9 @@ async def test_mantel_s_panel_logins_are_never_offered_as_an_adult(hass: HomeAss
 
     _alex, jordan, _sent = await _with_jordan(hass)
     hub = _entry(hass).runtime_data
+    assert adult_offer.device_login(hass, hub, jordan) is None
     other = MockConfigEntry(domain=mantel.MANTEL, title="Mantel", options={"panel_logins": [jordan.id]})
     other.add_to_hass(hass)
-    # Not before the hand-off: Hearth serves the panels then
-    assert adult_offer.device_login(hass, hub, jordan) is None
-    await _options(hass, **{mantel.CONF_PANELS_BY_MANTEL: True})
-    hub = _entry(hass).runtime_data
     assert adult_offer.device_login(hass, hub, jordan) == "a Glint Panel"
     assert adult_offer.qualifying_person(hass, hub, jordan) is None
     # A token named as one of Mantel's panel devices

@@ -1,6 +1,6 @@
 """What Glint's kid time asks of Hearth (Glint's docs/design/kid-time-2026-11.md §8): every group's budgets in the
-household summary (F1), hearth.set_budget's "no limit" and its before/after (F2), a panel's read-only kid time (F3), the
-person and kind on every pushed notice (F4), Unlimited's undo id kept until midnight (F6), and the minutes used while
+household summary (F1), hearth.set_budget's "no limit" and its before/after (F2), the person and kind on every pushed
+notice (F4), Unlimited's undo id kept until midnight (F6), and the minutes used while
 Unlimited shown as used, not counted (F7)."""
 
 from datetime import timedelta
@@ -19,7 +19,6 @@ from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.exceptions import end_of_day
 from custom_components.hearth.history import DAY, History
 from test_attention import _household as _with_phones
-from test_glint_panel import PANEL_ID, _displays, _pair_panel  # noqa: F401 - _displays: the panels' login
 from test_init import _post
 from test_people import _household_with_sam, _tv_status
 from test_time_model import _call, _set
@@ -106,47 +105,6 @@ async def test_set_budget_takes_no_limit_and_answers_before_and_after(
     for bad in ({}, {"minutes": 1441}, {"minutes": -2}, {"no_limit": True, "minutes": 30}, {"no_limit": False}):
         with pytest.raises(vol.Invalid):
             await _call(hass, "set_budget", {"person": SAM, "group": "video", **bad})
-
-
-# F3: a panel's kid time
-
-
-async def test_a_panel_reads_each_kid_s_time_by_its_secret(
-    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, hass_ws_client, freezer
-) -> None:
-    # Tomorrow at 14:00: never behind the real clock, which the panel's login token is checked against
-    freezer.move_to((dt_util.now() + timedelta(days=1)).replace(hour=14, minute=0, second=0, microsecond=0))
-    client, _secret = await _household_with_sam(hass, hass_client_no_auth)
-    entry = hass.config_entries.async_entries(DOMAIN)[0]
-    hass.config_entries.async_update_entry(entry, options={**entry.options, "roles": {SAM: "kid"}})
-    await hass.async_block_till_done()
-    await _set(hass, "all", 60)
-    panel = await _pair_panel(hass, client)
-    ws = await hass_ws_client(hass, access_token=panel["ha_token"])
-
-    await ws.send_json({"id": 1, "type": "hearth/panel/kids/subscribe", "device_id": PANEL_ID, "secret": "nope"})
-    assert (await ws.receive_json())["error"]["code"] == "unknown_panel"
-
-    await ws.send_json({"id": 2, "type": "hearth/panel/kids/subscribe", "device_id": PANEL_ID, "secret": panel["secret"]})
-    assert (await ws.receive_json())["success"]
-    first = (await ws.receive_json())["event"]
-    [sam] = first["kids"]
-    assert sam["person"] == SAM and sam["name"] == "Sam"
-    assert sam["time"]["today_left"] == 45 and sam["time"]["used"] == 15 and sam["time"]["text"]
-    assert "origins" not in sam["time"]
-    assert sam["locked"] is False and sam["lock"] is None and sam["unlimited_minutes"] == 0
-    assert sam["school_today"]["state"] in ("school", "half_day", "off", "home_today")
-    assert {"mode", "bedtime", "pause", "next_lock", "bedtime_lifted"} <= set(sam)
-
-    # A change comes as a new event (batched)
-    await _call(hass, "add_time", {"person": SAM, "minutes": 30})
-    freezer.tick(timedelta(seconds=3))
-    from pytest_homeassistant_custom_component.common import async_fire_time_changed
-
-    async_fire_time_changed(hass)
-    await hass.async_block_till_done()
-    again = (await ws.receive_json())["event"]
-    assert again["kids"][0]["time"]["bonus_left"] == 30 and again["version"] != first["version"]
 
 
 # F4: the person and kind on every pushed notice

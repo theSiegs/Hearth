@@ -1,5 +1,6 @@
-"""Each kid's time today as a Glint Panel's kid card shows it (docs/contracts/panel-config.md, Kid time): read only,
-served over the panel's own secret (`<d>/panel/kids/subscribe`), so the panel never builds entity ids from names.
+"""Each kid's time today as a Glint Panel's kid card shows it: read only, given to Mantel (which serves the panels)
+by `hearth.kids_time` and its `hearth_kids_time_changed` event (mantel.py), so the panel never builds entity ids from
+names.
 
 What it holds is what a household's shared screen may show of a kid: today's time (the time model's `time`, without
 the adults' names in its origins), whether they're locked and why, the schedule's mode, school today and bedtime.

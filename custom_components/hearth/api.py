@@ -61,8 +61,6 @@ from .pin_grants import GRANT_SECONDS, GRANT_WRITES
 
 HEADER_SECRET = "X-Hearth-Secret"
 HEADER_NONCE = "X-Hearth-Nonce"
-# The same, for a Glint Panel: the panel contract's neutral name (docs/contracts/panel-config.md)
-HEADER_PANEL_NONCE = "X-Panel-Nonce"
 
 _ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 _NONCE = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
@@ -295,7 +293,7 @@ class PairStartView(HomeAssistantView):
         ):
             return _error(HTTPStatus.BAD_REQUEST, "bad_request")
         if kind == KIND_PANEL:
-            # Panels are set up over the socket (<d>/panel/hello, panel-config 1.4); this route is TVs' and phones'
+            # Panels are Mantel's, set up over its socket (mantel/panel/hello); this route is TVs' and phones'
             return _error(HTTPStatus.GONE, "use_hello")
         # One id is one device: a panel never pairs over a TV or a phone, nor they over a panel
         if hub.owned_by_another_kind(device_id, kind):
@@ -353,9 +351,7 @@ class PairStatusView(HomeAssistantView):
         if not _local(request):
             return _error(HTTPStatus.FORBIDDEN, "not_local")
         # Not through the entry: approving saves the device and reloads the entry, and this must answer meanwhile
-        pairing = find_pairing(
-            hass, pairing_id, request.headers.get(HEADER_NONCE) or request.headers.get(HEADER_PANEL_NONCE)
-        )
+        pairing = find_pairing(hass, pairing_id, request.headers.get(HEADER_NONCE))
         if pairing is None:
             return _error(HTTPStatus.NOT_FOUND, "unknown")
         if pairing.denied:

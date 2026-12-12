@@ -38,8 +38,7 @@ from .places import ARRIVE, LEAVE
 from .bt_proxy import SIGNAL_BT_CAPABLE
 from . import app_limits
 from . import adult_offer, bt_proxy, client_settings_ws, glint_api, llm_api, notify_service, panel, suggest_push, todo_ws, weekly_ws
-from . import act_as, glint_ask, glint_panel, mantel, tv_duck, voice_may
-from .glint_panel_seam import HearthPanelHost
+from . import act_as, glint_ask, mantel, tv_duck, voice_may
 from .todos import migrated_options
 from .categories import async_migrate_catalog
 from .apps import ACTION_PREFIX
@@ -56,7 +55,6 @@ from .const import (
     CONF_SHARE_APP_DATA,
     CONF_SHARE_APP_DATA_OLD,
     DOMAIN,
-    KIND_PANEL,
     KIND_TV,
 )
 from .profiles import ISSUE_PROFILE_KEYS, legacy_keys
@@ -78,11 +76,10 @@ from .sites import BLOCKED, BOTH, FROM_CHOICES, LIST_CHOICES, CopySites
 from .watch import CHANNELS, MAX_BLOCKS, MAX_LOG, VIDEOS, WORDS, channel_id_of, clean_word, video_id_of
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.NUMBER, Platform.SENSOR, Platform.TODO]
-# Only a household with a Glint Panel has selects and switches (its settings, glint_panel/): loaded with the first
-PANEL_PLATFORMS = [Platform.SELECT, Platform.SWITCH]
+# Only a household with a TV that can share its Bluetooth has switches (bt_proxy.py): loaded with the first. (Glint
+# Panels, which had selects and switches too, are Mantel's: mantel.py)
+PANEL_PLATFORMS = [Platform.SWITCH]
 _PANEL_PLATFORMS_LOADED = f"{DOMAIN}_panel_platforms"
-# The panels' commands and services, registered once a run, and only while Hearth serves the panels (mantel.py)
-_PANEL_COMMANDS_REGISTERED = f"{DOMAIN}_panel_commands"
 
 type HearthConfigEntry = ConfigEntry[HearthHub]
 
@@ -1655,14 +1652,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> bo
     await async_load_pin_lockouts(hass)
     await hub.household.school.async_refresh()
     hub.household.recompute()
-    # Glint Panels (glint_panel/): one Panels a run, so a panel's subscription outlives a reload; Hearth is its host.
-    # Handed to Mantel (mantel.py): dormant, no host, no panel pairing, no panel entities, the store left as it is
-    panels: glint_panel.Panels | None = None
-    if not mantel.dormant(entry.options):
-        panels = glint_panel.Panels.get(hass, DOMAIN)
-        await panels.async_attach(HearthPanelHost(hass, hub))
-        hub.glint_panel = panels
-        hub.pairing_kinds[KIND_PANEL] = panels
+    # Glint Panels are Mantel's (mantel.py): Hearth serves none, whatever an old entry's options say. Its old panel
+    # store and panel devices go once Mantel has taken every panel
+    await mantel.async_retire_panels(hass, entry)
     # An offer to make someone an adult still open: its buttons work again (or it goes, settled meanwhile)
     await hub.adult_offers.async_restore()
     # The views stay registered for Home Assistant's lifetime (aiohttp can't take one away); with no entry
@@ -1676,14 +1668,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> bo
         client_settings_ws.async_register_commands(hass)
         glint_api.async_register_commands(hass)
         hass.data[_VIEWS_REGISTERED] = True
-    if panels is not None and not hass.data.get(_PANEL_COMMANDS_REGISTERED):
-        # Never while Mantel serves the panels: it registers hearth/panel/* and the panel services itself
-        glint_panel.async_register(hass, DOMAIN)
-        hass.data[_PANEL_COMMANDS_REGISTERED] = True
     # Hearth's page in the sidebar, while the household is set up
     await panel.async_register_panel(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    await _panel_platforms(hass, entry, panels)
+    await _panel_platforms(hass, entry)
     # Each person's device gets its owner label once, now or when it's made (owner_labels.py)
     from .owner_labels import OwnerLabels
 
@@ -1992,25 +1980,15 @@ def _check_profile_keys(hass: HomeAssistant, entry: HearthConfigEntry) -> None:
     )
 
 
-async def _panel_platforms(hass: HomeAssistant, entry: HearthConfigEntry, panels: glint_panel.Panels | None) -> None:
-    """The panels' selects and switches, and each TV's Share Bluetooth switch: now when there's a panel or a TV that
-    can, else when the first panel pairs or a TV first says it can share its Bluetooth, so a household without either
-    loads no switch platform."""
+async def _panel_platforms(hass: HomeAssistant, entry: HearthConfigEntry) -> None:
+    """Each TV's Share Bluetooth switch: once there's a TV that can, else when a TV first says it can share its
+    Bluetooth, so a household without one loads no switch platform."""
 
     async def load() -> None:
         if hass.data.get(_PANEL_PLATFORMS_LOADED) or entry.state is not ConfigEntryState.LOADED:
             return
         hass.data[_PANEL_PLATFORMS_LOADED] = True
         await hass.config_entries.async_forward_entry_setups(entry, PANEL_PLATFORMS)
-
-    if panels is not None and panels.panels:
-        hass.data[_PANEL_PLATFORMS_LOADED] = True
-        await hass.config_entries.async_forward_entry_setups(entry, PANEL_PLATFORMS)
-        return
-
-    @callback
-    def paired(_device_id: str) -> None:
-        entry.async_create_task(hass, load())
 
     # A TV's Share Bluetooth switch, for a TV that can (its cap bluetooth_proxy): once the household is loaded (not
     # during its setup, which stays as quick as without one), or when a TV first says it can
@@ -2029,8 +2007,6 @@ async def _panel_platforms(hass: HomeAssistant, entry: HearthConfigEntry, panels
         entry.async_create_task(hass, load())
 
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_BT_CAPABLE, capable))
-    if panels is not None:
-        entry.async_on_unload(async_dispatcher_connect(hass, glint_panel.signal_added(DOMAIN), paired))
 
 
 async def _async_entry_updated(hass: HomeAssistant, entry: HearthConfigEntry) -> None:
@@ -2044,24 +2020,16 @@ async def async_unload_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> b
     tv_duck.end_all(hass)
     await entry.runtime_data.async_flush()
     platforms = [*PLATFORMS, *PANEL_PLATFORMS] if hass.data.pop(_PANEL_PLATFORMS_LOADED, False) else PLATFORMS
-    unloaded = await hass.config_entries.async_unload_platforms(entry, platforms)
-    if unloaded and entry.runtime_data.glint_panel is not None:
-        # Only then: an entry that stays loaded keeps serving its panels
-        await glint_panel.Panels.get(hass, DOMAIN).async_detach()
-    return unloaded
+    return await hass.config_entries.async_unload_platforms(entry, platforms)
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> None:
     """The household is deleted: Hearth's page goes from the sidebar. (A reload keeps it, so changing a setting there
-    doesn't send you away.) Its Glint Panels go with it, unless Mantel serves them: their store is then left for
-    Mantel. The adult and kid labels come off the person entities (roles_mirror.py). The device views answer 410
-    "removed" from now until Home Assistant restarts or a household is set up again, so its TVs unpair at once
-    (api.py); only here, never on an unload or a reload."""
+    doesn't send you away.) The adult and kid labels come off the person entities (roles_mirror.py). The Glint Panels
+    are Mantel's: an old panel store left for it to adopt stays."""
     if entry.source != SOURCE_IGNORE:
         mark_removed(hass)
     panel.async_remove_panel(hass)
-    if not mantel.dormant(entry.options):
-        await glint_panel.Panels.get(hass, DOMAIN).async_remove_all()
     from . import roles_mirror
 
     roles_mirror.remove(hass)
@@ -2071,19 +2039,13 @@ async def async_remove_config_entry_device(
     hass: HomeAssistant, entry: HearthConfigEntry, device: dr.DeviceEntry
 ) -> bool:
     """Deleting a Hearth device removes it from the household: its secret stops working at once. A person's device
-    goes with their mapping, so it can only be removed there."""
+    goes with their mapping, so it can only be removed there. A Glint Panel's device left from before Mantel took the
+    panels may go: Hearth serves no panel, and an old panel store left for Mantel is never touched."""
     for domain, device_id in device.identifiers:
         if domain == DOMAIN:
             if device_id.startswith("person:"):
                 return False
-            if device_id.startswith(glint_panel.IDENTIFIER_PREFIX):
-                if mantel.dormant(entry.options):
-                    # Mantel serves the panels: Hearth never touches their store (Mantel adopts them from it)
-                    return False
-                # A Glint Panel: it goes, and its subscription ends
-                await glint_panel.Panels.get(hass, DOMAIN).async_remove(
-                    device_id[len(glint_panel.IDENTIFIER_PREFIX) :], from_registry=False
-                )
+            if device_id.startswith(mantel.PANEL_IDENTIFIER_PREFIX):
                 continue
             await entry.runtime_data.async_remove_device(device_id)
     return True

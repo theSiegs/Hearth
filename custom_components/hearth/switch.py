@@ -1,5 +1,4 @@
-"""Switches: each Glint Panel's settings (glint_panel/), and each TV's "Share Bluetooth with Home Assistant"
-(bt_proxy.py)."""
+"""Switches: each TV's "Share Bluetooth with Home Assistant" (bt_proxy.py)."""
 
 from __future__ import annotations
 
@@ -17,7 +16,6 @@ from .auth import is_adult_user
 from .bt_proxy import SIGNAL_BT_PROXY
 from .const import CAP_BT_PROXY, KIND_TV
 from .entity import HearthEntity, async_add_device_entities
-from .glint_panel import async_setup_platform
 
 SHARE_BLUETOOTH = SwitchEntityDescription(
     key="share_bluetooth", translation_key="share_bluetooth", entity_category=EntityCategory.CONFIG
@@ -28,8 +26,6 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: HearthConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
     hub = entry.runtime_data
-    if hub.glint_panel is not None:  # none while Mantel serves the panels (mantel.py)
-        entry.async_on_unload(async_setup_platform(hass, hub.glint_panel, "switch", async_add_entities))
     entry.async_on_unload(
         async_add_device_entities(
             hass,
