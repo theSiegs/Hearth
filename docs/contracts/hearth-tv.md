@@ -167,7 +167,7 @@ The settings (`.../settings/<scope>/<name>`) and `end_grant` endpoints exist for
 
 ## Capabilities
 
-The TV declares `caps: ["events", "notices", "bluetooth_proxy"]` (TV: HaStatusReporter.java:56-59). Home Assistant
+The TV declares `caps: ["events", "notices", "bluetooth_proxy", "notices.v2"]` (TV: HaStatusReporter.java, CAPS; `notices.v2` since Hearth TV 2bf9bc42, unreleased). Home Assistant
 knows `commands.play`, `events`, `push`, `notices`, `bluetooth_proxy`, `notices.v2` and drops others (HA: const.py:67-71; status.py:179-184). A device that never sent `caps`
 gets its kind's defaults, for a TV `commands.play` and `events` (const.py:74-82; hub.py:318-324). The TV leaves out
 `commands.play` on purpose: it doesn't run `commands`, so `hearth.play_on_tv` is refused for it instead of expiring.
@@ -319,9 +319,9 @@ Where the code differs from the decision, or the behaviour is undefined (TV path
     notification buttons) reach Home Assistant without the pairing secret (HaNotificationServer.java;
     PhoneApproval.java:213-216; ParentApproval.java:200-239).
 
-## Notices v2 (`notices.v2`, Hearth side built; Hearth TV side to build)
+## Notices v2 (`notices.v2`, built on both sides)
 
-A TV that declares cap `notices.v2` (hearth.notify v2, [home-assistant-integration.md, Pop-ups](../home-assistant-integration.md#data-out)):
+Built on the TV side in Hearth TV 2bf9bc42 (HaNotices, HaIntegration.answerNotice, ProfilePlayback; a kids profile shows only answer buttons and pauses through that profile's agent). A TV that declares cap `notices.v2` (hearth.notify v2, [home-assistant-integration.md, Pop-ups](../home-assistant-integration.md#data-out)):
 
 - **Kids' notices.** Its `notices` include ones `for` a kid's person; it shows each in that kid's profile, as it shows
   an adult's in theirs.
