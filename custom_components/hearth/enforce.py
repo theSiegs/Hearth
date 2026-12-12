@@ -80,12 +80,13 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import logging
 import math
+import re
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, SupportsResponse, callback
-from homeassistant.exceptions import ServiceNotFound, ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceNotFound, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later
@@ -187,6 +188,8 @@ PAUSES_NOT_TAKEN = "pauses_not_taken"
 # A pause Family Link doesn't show intact this long after Hearth's last call didn't take (its lists follow within a
 # poll or two)
 PAUSE_SHOWS_WITHIN = timedelta(minutes=3)
+# familylink.set_daily_limit's error naming the devices that didn't apply a limit (issue #157's read-back)
+_NOT_APPLIED = re.compile(r"was not applied for device\(s\): ([^.]+)\.")
 # The longest wait between tries of a pause that doesn't take (RETRY, doubled each time, up to this)
 PAUSE_RETRY_MAX = timedelta(hours=1)
 # How held.error starts while a pause didn't take
@@ -2078,12 +2081,28 @@ class Enforcement:
             switch_state = self.hass.states.get(switch) if switch else None
             if switch_state is not None and switch_state.state == "off":
                 await call_service(self.hass, "switch", "turn_on", {"entity_id": switch}, blocking=True)
-        await call_service(self.hass,
-            "familylink",
-            "set_daily_limit",
-            {"child_id": held.restore["lock_child"], "daily_minutes": 0, "day": held.restore["lock_weekday"]},
-            blocking=True,
+        await self._set_daily_limit(
+            {"child_id": held.restore["lock_child"], "daily_minutes": 0, "day": held.restore["lock_weekday"]}
         )
+
+    async def _set_daily_limit(self, data: dict[str, Any]) -> None:
+        """familylink.set_daily_limit for every device of the child. Family Link reads each device back and fails the
+        call when one didn't apply it; when every device that didn't is one Family Link shows no daily limit for (a
+        watch: it never applies one), the call did all it can and counts as done. Anything else (the weekday's row, a
+        device that takes limits) still fails, and is tried again."""
+        try:
+            await call_service(self.hass, "familylink", "set_daily_limit", data, blocking=True)
+        except HomeAssistantError as err:
+            child = str(data["child_id"])
+            found = _NOT_APPLIED.search(str(err))
+            failed = [d.strip() for d in found.group(1).split(",") if d.strip()] if found else []
+            if not failed or not all(fl.no_daily_limit(self.hass, child, d) for d in failed):
+                raise
+            _LOGGER.info(
+                "Family Link's daily limit of %s min for child %s: set on every device that takes one; %s show no "
+                "daily limit in Family Link and never apply one",
+                data.get("daily_minutes"), child, ", ".join(failed),
+            )
 
     def _held_weekday_limit(self, restore: dict[str, Any]) -> float | None:
         """What the held weekday's daily limit entity reads now (None when it can't be told)."""
@@ -2133,15 +2152,12 @@ class Enforcement:
                 # reads what Hearth put back while the hold is still in its books (never a parent's change)
                 restore[LOCK_PUT_BACK_AT] = dt_util.utcnow().isoformat()
                 self._save()
-                await call_service(self.hass,
-                    "familylink",
-                    "set_daily_limit",
+                await self._set_daily_limit(
                     {
                         "child_id": restore["lock_child"],
                         "daily_minutes": restore["lock_minutes"],
                         "day": restore["lock_weekday"],
-                    },
-                    blocking=True,
+                    }
                 )
                 outcome = RESTORED
                 weekday = restore.get("lock_weekday")

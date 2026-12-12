@@ -7,6 +7,7 @@ from datetime import timedelta
 
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_capture_events, async_mock_service
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
@@ -90,6 +91,49 @@ async def test_a_put_back_that_failed_after_the_write_went_out_is_no_parent_s_gr
     await _later(hass, freezer, 5)
     assert calls[-1]["daily_minutes"] == 120 and held.items == set() and held.restore == {}
     assert grants == []
+
+
+async def test_a_put_back_that_a_watch_never_applies_is_done(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """Family Link reads every device back and fails the call when one didn't take the limit. A watch it shows no daily
+    limit for never takes one: a put-back that failed only there is done, not tried every 5 minutes all day (seen live,
+    91 tries). One that failed on a device that takes limits is still tried again."""
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0))
+    await _sam_with_family_link(hass, hass_client_no_auth)
+    registry = er.async_get(hass)
+    for device, state, enabled in (("watch1", "unknown", None), ("tablet1", "0", True)):
+        entry = registry.async_get_or_create(
+            "sensor", "familylink", f"familylink_{CHILD}_{device}_daily_limit", suggested_object_id=f"sam_{device}_limit"
+        )
+        hass.states.async_set(entry.entity_id, state, {"child_id": CHILD, "device_id": device, "enabled": enabled})
+    await _budget(hass, "all", 30)
+    hass.states.async_set(_weekday_limit(), "0", {"child_id": CHILD})
+    await _settle(hass, freezer)
+    household = _household(hass)
+    held = household.enforcement.held[KEY]
+    assert "Devices" in held.items
+
+    failing = ["tablet1"]
+
+    async def set_daily_limit(call: ServiceCall) -> None:
+        if call.data["daily_minutes"] != 0:
+            hass.states.async_set(_weekday_limit(), str(call.data["daily_minutes"]), {"child_id": CHILD})
+            raise HomeAssistantError(
+                f"Daily limit of {call.data['daily_minutes']} minutes was not applied for device(s): "
+                f"{', '.join(failing)}. See the Family Link log for the slot used and the value observed."
+            )
+
+    hass.services.async_register("familylink", "set_daily_limit", set_daily_limit)
+    await _bonus(hass, "all", 30)
+    # A tablet that didn't take it: an error, held, tried again
+    assert "not applied" in household.enforcement.status_of(SAM)["family_link"]["error"]
+    assert "lock_minutes" in held.restore
+    # Only the watch now: done
+    failing[:] = ["watch1"]
+    await _later(hass, freezer, 6)
+    assert held.items == set() and held.restore == {}
+    assert household.enforcement.status_of(SAM)["family_link"]["error"] is None
 
 
 async def test_after_a_cut_off_put_back_devices_still_wanted_are_locked_again(
