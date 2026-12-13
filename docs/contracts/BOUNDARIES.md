@@ -18,6 +18,8 @@ word. The household-wide index is kept by the planning agent; this page is Heart
 - Chores: each kid's chore list, tasks and rewards (`todo.py`, `todos.py`), and the `list_*` labels on those lists
   ([list-labels.md](list-labels.md)). A list whose check-off pays out is Hearth's; every other list is Docket's.
 - Client settings documents for paired apps ([client-settings.md](client-settings.md)).
+- The kids' controls rule: which Home Assistant entities a kid may act on, for every screen
+  ([kid-controls.md](kid-controls.md)).
 
 ## Exposes
 
@@ -34,10 +36,11 @@ word. The household-wide index is kept by the planning agent; this page is Heart
 | Assurance levels: the action → level table (0 none, 1 hint, 2 recognised, 3 proven). Approved (owner, 2026-12-11), log only until enforcement is turned on | 1 | [assurance-levels.md](assurance-levels.md) |
 | `hearth.notify` (v2: tag, answer buttons, kids' TV profiles, a parent's pause; v1 calls unchanged), `hearth.notify_clear`, events `hearth_notice` (v1) and `hearth_notify_answered`; TV cap `notices.v2` | notify v2 | [home-assistant-integration.md, Pop-ups](../home-assistant-integration.md#data-out), [notice-event.md](notice-event.md), [hearth-tv.md](hearth-tv.md#notices-v2-noticesv2-built-on-both-sides) |
 | Client settings | `hearth.client-settings/1` | [client-settings.md](client-settings.md) |
+| Kids' controls rule: `hearth.kid_may_control` (any user, response only), event `hearth_kid_controls_changed`, label `kid_blocked` (read, never written). Access Tiers, Mantel's panels and Hearth TV enforce it | 1 | [kid-controls.md](kid-controls.md) |
 | WebSocket commands `hearth/...`: the stable ones other projects call, and the page-only ones | | [websocket.md](websocket.md) |
 | Labels on Hearth's chore lists: `list_chores`, `owner_<kid>`, and `list_owner_<kid>` (deprecated, written while readers move) | lists/1 → lists/2 | [list-labels.md](list-labels.md) |
 | Owner labels `owner_<person>` (the house standard, `shepherd/standards/owner-labels.md`): once on each person's "Hearth: <person>" device, always on each kid's chore list. Never on anything Hearth didn't make, never taken off | | [owner-labels.md](owner-labels.md) |
-| Services (68, each described in `services.yaml`) and events (all listed in the integration doc) | | [home-assistant-integration.md](../home-assistant-integration.md), `custom_components/hearth/services.yaml` |
+| Services (66, each described in `services.yaml`) and events (all listed in the integration doc) | | [home-assistant-integration.md](../home-assistant-integration.md), `custom_components/hearth/services.yaml` |
 
 Anything not listed on a contract page may change without notice.
 

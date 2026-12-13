@@ -37,5 +37,6 @@ A new feature goes to the integration that will be the only writer of the fact i
 from Home Assistant (person entities, labels, services, sensors), never by importing another integration's code.
 Hearth owns rules about a person or a device: screen time, schedules, bedtime, approvals, Parent PINs, who is an adult
 or a kid, and remote control of a phone or TV. Mantel owns what's spoken, heard or shown and what the whole house
-shares (voice, timers, wall panels and their config). See [mantel.md](mantel.md) for what Hearth gives Mantel. The full
+shares (voice, timers, wall panels and their config). What a kid may control is Hearth's too:
+[kid-controls.md](kid-controls.md). See [mantel.md](mantel.md) for what Hearth gives Mantel. The full
 rule is in Mantel's README, "Where a new feature goes".

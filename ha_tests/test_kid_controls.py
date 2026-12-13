@@ -1,0 +1,314 @@
+"""hearth.kid_may_control (kid_controls.py, docs/contracts/kid-controls.md): the kids' controls rule is a deny list.
+Allowed: anything else, locks and garage doors included. Refused: Hearth's own and the screen-time integrations',
+anything labelled kid_blocked on the entity, its device or its area, and scenes, groups, scripts and automations that
+reach one (by target, device, area, floor, label, a script they run or a scene.apply's entities), call a blocked
+service, hold a template or can't be read. Fails closed without the label; any user may ask; changes are announced."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+import pytest
+
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
+from homeassistant.helpers import label_registry as lr
+from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_capture_events,
+    async_fire_time_changed,
+)
+
+from custom_components.hearth import kid_controls
+from custom_components.hearth.const import DOMAIN
+from test_init import _set_up
+
+LABEL = kid_controls.LABEL
+
+
+async def _ask(hass: HomeAssistant, entity_ids, action=None, context=None) -> dict:
+    data = {"entity_id": entity_ids}
+    if action is not None:
+        data["action"] = action
+    return await hass.services.async_call(
+        DOMAIN, kid_controls.SERVICE_KID_MAY_CONTROL, data, blocking=True, return_response=True, context=context
+    )
+
+
+def _verdicts(answer: dict) -> dict[str, str | None]:
+    return {entity_id: v["reason"] for entity_id, v in answer["entities"].items()}
+
+
+async def _house(hass: HomeAssistant, *, label: bool = True) -> dict[str, str]:
+    """Hearth, plus a house: a kitchen light, a lock, a garage door, a fireplace switch labelled kid_blocked, a washer
+    device labelled kid_blocked, a laundry area labelled kid_blocked with a dryer in it, Hearth's and Family Link's
+    own entities. Returns the device ids."""
+    await _set_up(hass)
+    if label:
+        lr.async_get(hass).async_create("Kid blocked")
+        assert lr.async_get(hass).async_get_label(LABEL) is not None
+    entities, devices, areas = er.async_get(hass), dr.async_get(hass), ar.async_get(hass)
+    other = MockConfigEntry(domain="demo")
+    other.add_to_hass(hass)
+    laundry = areas.async_create("Laundry")
+    kitchen = areas.async_create("Kitchen")
+    if label:
+        areas.async_update(laundry.id, labels={LABEL})
+    washer = devices.async_get_or_create(
+        config_entry_id=other.entry_id, identifiers={("demo", "washer")}, name="Washer"
+    )
+    if label:
+        devices.async_update_device(washer.id, labels={LABEL})
+    dryer = devices.async_get_or_create(config_entry_id=other.entry_id, identifiers={("demo", "dryer")}, name="Dryer")
+    devices.async_update_device(dryer.id, area_id=laundry.id)
+    lamp = devices.async_get_or_create(config_entry_id=other.entry_id, identifiers={("demo", "lamp")}, name="Lamp")
+    devices.async_update_device(lamp.id, area_id=kitchen.id)
+
+    def add(platform: str, domain: str, object_id: str, *, device=None, labels=(), area=None) -> str:
+        entry = entities.async_get_or_create(
+            domain, platform, object_id, suggested_object_id=object_id, device_id=device,
+            config_entry=other if platform == "demo" else None,
+        )
+        if labels or area:
+            entities.async_update_entity(entry.entity_id, labels=set(labels), area_id=area)
+        hass.states.async_set(entry.entity_id, "off")
+        return entry.entity_id
+
+    add("demo", "light", "kitchen", device=lamp.id)
+    add("demo", "lock", "front_door")
+    add("demo", "cover", "garage_door")
+    add("demo", "switch", "fireplace", labels=(LABEL,) if label else ())
+    add("demo", "switch", "washer", device=washer.id)
+    add("demo", "switch", "dryer", device=dryer.id)
+    add("demo", "switch", "porch", area=laundry.id)
+    add(DOMAIN, "switch", "sam_paused")
+    add("familylink", "switch", "sam_tablet_locked")
+    return {"washer": washer.id, "lamp": lamp.id, "laundry": laundry.id, "kitchen": kitchen.id}
+
+
+async def test_without_the_label_nothing_is_allowed(hass: HomeAssistant) -> None:
+    await _house(hass, label=False)
+    answer = await _ask(hass, ["light.kitchen", "lock.front_door"], action="light.turn_on")
+    assert answer["ready"] is False
+    assert _verdicts(answer) == {"light.kitchen": "not_ready", "lock.front_door": "not_ready"}
+    assert answer["action"] == {"allowed": False, "reason": "not_ready"}
+
+
+async def test_a_deny_list_with_locks_and_garage_doors_allowed(hass: HomeAssistant) -> None:
+    await _house(hass)
+    answer = await _ask(
+        hass,
+        [
+            "light.kitchen", "lock.front_door", "cover.garage_door", "switch.fireplace", "switch.washer",
+            "switch.dryer", "switch.porch", "switch.sam_paused", "switch.sam_tablet_locked", "light.nowhere",
+        ],
+    )
+    assert answer["ready"] is True and answer["label"] == LABEL
+    assert set(answer["blocked_domains"]) >= {DOMAIN, "familylink"}
+    assert _verdicts(answer) == {
+        "light.kitchen": None,
+        "lock.front_door": None,
+        "cover.garage_door": None,
+        # On the entity, its device, its device's area, its own area
+        "switch.fireplace": "kid_blocked",
+        "switch.washer": "kid_blocked",
+        "switch.dryer": "kid_blocked",
+        "switch.porch": "kid_blocked",
+        "switch.sam_paused": "hearth",
+        "switch.sam_tablet_locked": "screen_time",
+        "light.nowhere": "unknown",
+    }
+    assert all(v["allowed"] is (v["reason"] is None) for v in answer["entities"].values())
+
+
+async def test_scenes_and_groups_are_judged_by_their_members(hass: HomeAssistant) -> None:
+    await _house(hass)
+    hass.states.async_set("scene.movie", "unknown", {"entity_id": ["light.kitchen", "cover.garage_door"]})
+    hass.states.async_set("scene.cosy", "unknown", {"entity_id": ["light.kitchen", "switch.fireplace"]})
+    hass.states.async_set("light.downstairs", "on", {"entity_id": ["light.kitchen", "switch.sam_paused"]})
+    hass.states.async_set("scene.hue_relax", "unknown", {})
+    answer = await _ask(hass, ["scene.movie", "scene.cosy", "light.downstairs", "scene.hue_relax"])
+    assert _verdicts(answer) == {
+        "scene.movie": None,
+        "scene.cosy": "blocked_member",
+        "light.downstairs": "blocked_member",
+        "scene.hue_relax": None,
+    }
+
+
+async def test_scripts_and_automations_are_read_and_judged_by_what_they_reach(hass: HomeAssistant) -> None:
+    ids = await _house(hass)
+    hass.states.async_set("scene.cosy", "unknown", {"entity_id": ["light.kitchen", "switch.fireplace"]})
+
+    def run(*actions) -> dict:
+        return {"sequence": list(actions)}
+
+    assert await async_setup_component(
+        hass,
+        "script",
+        {
+            "script": {
+                "lights": run({"action": "light.turn_on", "target": {"entity_id": "light.kitchen"}}),
+                "fire": run({"action": "switch.turn_on", "target": {"entity_id": "switch.fireplace"}}),
+                "limit": run({"action": "familylink.set_daily_limit", "data": {"child_id": "1", "daily_minutes": 9}}),
+                "hearth": run({"action": "hearth.add_time", "data": {"minutes": 30}}),
+                "templated": run({"action": "light.turn_on", "target": {"entity_id": "{{ 'light.kitchen' }}"}}),
+                "washer_device": run({"action": "switch.turn_on", "target": {"device_id": ids["washer"]}}),
+                "laundry_area": run({"action": "switch.turn_on", "target": {"area_id": ids["laundry"]}}),
+                "kitchen_area": run({"action": "light.turn_on", "target": {"area_id": ids["kitchen"]}}),
+                "by_label": run({"action": "switch.turn_off", "target": {"label_id": LABEL}}),
+                "runs_fire": run({"action": "script.fire"}),
+                "runs_cosy": run({"action": "scene.turn_on", "target": {"entity_id": "scene.cosy"}}),
+                "applies": run({"action": "scene.apply", "data": {"entities": {"switch.fireplace": "on"}}}),
+                "loops": run({"action": "script.loops"}),
+            }
+        },
+    )
+    assert await async_setup_component(
+        hass,
+        "automation",
+        {
+            "automation": [
+                {
+                    "id": "dusk", "alias": "Dusk", "triggers": [{"trigger": "homeassistant", "event": "start"}],
+                    "actions": [{"action": "light.turn_on", "target": {"entity_id": "light.kitchen"}}],
+                },
+                {
+                    "id": "warm", "alias": "Warm", "triggers": [{"trigger": "homeassistant", "event": "start"}],
+                    "actions": [{"action": "switch.turn_on", "target": {"entity_id": "switch.fireplace"}}],
+                },
+            ]
+        },
+    )
+    await hass.async_block_till_done()
+    names = [
+        "lights", "fire", "limit", "hearth", "templated", "washer_device", "laundry_area", "kitchen_area",
+        "by_label", "runs_fire", "runs_cosy", "applies", "loops",
+    ]
+    answer = await _ask(hass, [f"script.{n}" for n in names] + ["automation.dusk", "automation.warm"])
+    assert _verdicts(answer) == {
+        "script.lights": None,
+        "script.fire": "blocked_member",
+        "script.limit": "blocked_action",
+        "script.hearth": "blocked_action",
+        "script.templated": "template",
+        "script.washer_device": "blocked_member",
+        "script.laundry_area": "blocked_member",
+        "script.kitchen_area": None,
+        "script.by_label": "blocked_member",
+        "script.runs_fire": "blocked_member",
+        "script.runs_cosy": "blocked_member",
+        "script.applies": "blocked_member",
+        "script.loops": None,
+        "automation.dusk": None,
+        "automation.warm": "blocked_member",
+    }
+    # Calling a script by its own service is judged as the script
+    assert (await _ask(hass, ["light.kitchen"], action="script.fire"))["action"] == {
+        "allowed": False, "reason": "blocked_member"
+    }
+    assert (await _ask(hass, ["light.kitchen"], action="script.lights"))["action"] == {"allowed": True, "reason": None}
+
+
+async def test_a_script_whose_config_cant_be_read_is_refused(hass: HomeAssistant) -> None:
+    await _house(hass)
+    # A script state with no script behind it (no config to read)
+    hass.states.async_set("script.ghost", "off")
+    assert _verdicts(await _ask(hass, ["script.ghost"])) == {"script.ghost": "unreadable"}
+
+
+async def test_template_entities_are_judged_by_their_actions(hass: HomeAssistant) -> None:
+    ids = await _house(hass)
+    entities = er.async_get(hass)
+
+    def template(object_id: str, domain: str, options: dict | None) -> str:
+        entry = None
+        if options is not None:
+            entry = MockConfigEntry(domain="template", options={"name": object_id, **options})
+            entry.add_to_hass(hass)
+        made = entities.async_get_or_create(
+            domain, "template", object_id, suggested_object_id=object_id, config_entry=entry
+        )
+        hass.states.async_set(made.entity_id, "off")
+        return made.entity_id
+
+    on = {"template_type": "switch", "value_template": "{{ is_state('light.kitchen', 'on') }}"}
+    def turn_on(action: str, **step) -> dict:
+        return {**on, "turn_on": [{"action": action, **step}]}
+
+    template("lamp_wrapper", "switch", turn_on("light.turn_on", target={"entity_id": "light.kitchen"}))
+    template("fire_wrapper", "switch", turn_on("switch.turn_on", target={"entity_id": "switch.fireplace"}))
+    template("washer_wrapper", "switch", turn_on("switch.turn_on", target={"device_id": ids["washer"]}))
+    template("templated_wrapper", "switch", turn_on("light.turn_on", data={"brightness": "{{ 3 }}"}))
+    template("yaml_wrapper", "switch", None)
+    template("outside", "sensor", None)
+    answer = await _ask(
+        hass,
+        [
+            "switch.lamp_wrapper", "switch.fire_wrapper", "switch.washer_wrapper", "switch.templated_wrapper",
+            "switch.yaml_wrapper", "sensor.outside",
+        ],
+    )
+    assert _verdicts(answer) == {
+        "switch.lamp_wrapper": None,
+        "switch.fire_wrapper": "blocked_member",
+        "switch.washer_wrapper": "blocked_member",
+        "switch.templated_wrapper": "template",
+        "switch.yaml_wrapper": "unreadable",
+        "sensor.outside": None,
+    }
+
+
+@pytest.mark.parametrize(
+    ("action", "reason"),
+    [
+        ("light.turn_on", None),
+        ("lock.unlock", None),
+        ("hearth.add_time", "hearth"),
+        ("familylink.set_daily_limit", "screen_time"),
+        ("microsoft_family_safety.block_app", "screen_time"),
+        ("not an action", "unknown"),
+    ],
+)
+async def test_the_action_is_judged_by_its_domain(hass: HomeAssistant, action, reason) -> None:
+    await _house(hass)
+    answer = await _ask(hass, ["light.kitchen"], action=action)
+    assert answer["action"] == {"allowed": reason is None, "reason": reason}
+
+
+async def test_any_user_may_ask_and_nothing_changes(hass: HomeAssistant, hass_read_only_user) -> None:
+    await _house(hass)
+    before = {s.entity_id: s.state for s in hass.states.async_all()}
+    answer = await _ask(hass, ["light.kitchen"], context=Context(user_id=hass_read_only_user.id))
+    assert answer["entities"]["light.kitchen"] == {"allowed": True, "reason": None}
+    assert {s.entity_id: s.state for s in hass.states.async_all()} == before
+
+
+async def test_a_change_is_announced_once_with_a_new_version(hass: HomeAssistant) -> None:
+    await _house(hass)
+    events = async_capture_events(hass, kid_controls.EVENT_KID_CONTROLS_CHANGED)
+    first = (await _ask(hass, ["light.kitchen"]))["version"]
+    entities = er.async_get(hass)
+    entities.async_update_entity("light.kitchen", labels={LABEL})
+    entities.async_update_entity("lock.front_door", labels={LABEL})
+    await hass.async_block_till_done()
+    assert events == []
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=2))
+    await hass.async_block_till_done()
+    assert len(events) == 1 and events[0].data["version"] > first
+    answer = await _ask(hass, ["light.kitchen"])
+    assert answer["version"] == events[0].data["version"]
+    assert _verdicts(answer) == {"light.kitchen": "kid_blocked"}
+    # A scene's members changing is a change; its state alone isn't
+    hass.states.async_set("scene.movie", "unknown", {"entity_id": ["light.kitchen"]})
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=4))
+    await hass.async_block_till_done()
+    assert len(events) == 2
+    hass.states.async_set("scene.movie", "2026-12-13T08:00:00", {"entity_id": ["light.kitchen"]})
+    await hass.async_block_till_done()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=6))
+    await hass.async_block_till_done()
+    assert len(events) == 2

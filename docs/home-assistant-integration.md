@@ -3961,6 +3961,19 @@ answered.
 default `source`) and logs one INFO line with the decision id, action, entities, risk, person, source and answer.
 Nothing else is stored.
 
+## Kid may control
+
+**`hearth.kid_may_control`** (response only, `kid_controls.py`): which entities a kid may act on, one rule for the TVs,
+the wall panels and kids' phones and tablets. A deny list: everything is allowed except Hearth's and the screen-time
+integrations' own entities and services, anything labelled `kid_blocked` (the entity, its device or its area), and
+scenes, groups, scripts and automations that would reach one, call a blocked service, hold a template or can't be read.
+Locks and garage doors are allowed. With no `kid_blocked` label in Home Assistant, everything is refused (`not_ready`).
+Any user may call it; it changes nothing. `entity_id` (1 to 500 ids) and an optional `action` (`domain.service`); the
+answer has `ready`, `version`, `label`, `blocked_domains` and `{allowed, reason}` per entity and for the action. Event
+**`hearth_kid_controls_changed`** `{version}` fires about a second after a registry, label, scene, group, script or
+automation change. Hearth enforces nothing here; the screens do. Contract and reasons:
+[kid-controls.md](contracts/kid-controls.md).
+
 ## Security
 
 - A device's secret works on Hearth's endpoints only. A leaked one can post that device's status, events and

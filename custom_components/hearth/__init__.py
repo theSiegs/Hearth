@@ -38,7 +38,7 @@ from .places import ARRIVE, LEAVE
 from .bt_proxy import SIGNAL_BT_CAPABLE
 from . import app_limits
 from . import adult_offer, bt_proxy, client_settings_ws, glint_api, llm_api, notify_service, panel, suggest_push, todo_ws, weekly_ws
-from . import act_as, glint_ask, mantel, tv_duck, voice_may
+from . import act_as, glint_ask, kid_controls, mantel, tv_duck, voice_may
 from .todos import migrated_options
 from .categories import async_migrate_catalog
 from .apps import ACTION_PREFIX
@@ -479,6 +479,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     mantel.async_register_services(hass)
     # hearth.voice_may: whether a voice action may run, for Mantel to log (voice_may.py)
     voice_may.async_register_service(hass)
+    # hearth.kid_may_control: the kids' controls rule, one for every screen (kid_controls.py)
+    kid_controls.async_register_service(hass)
     # hearth.may_act_as: whether someone may act as a person (play their audiobooks), for Mantel (act_as.py)
     act_as.async_register_service(hass)
     # hearth.glint_ask: an administrator reads a Glint phone through its agent mailbox (glint_ask.py)
