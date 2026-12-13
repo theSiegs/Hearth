@@ -3961,6 +3961,12 @@ answered.
 default `source`) and logs one INFO line with the decision id, action, entities, risk, person, source and answer.
 Nothing else is stored.
 
+**Kids' controls, enforced.** For anyone not known to be an adult, voice_may applies the kids' controls rule
+([kid-controls.md](contracts/kid-controls.md)) to the action and its `entity_ids`. A refusal answers `allowed: false`
+with the rule's reason (`kid_blocked`, `hearth`, `not_ready`, ...) and `enforced: true`: the caller enforces it even in
+log-only mode. An answer that already asks an adult (`step_up: approval`) is left alone. Every answer carries
+`enforced`, false otherwise.
+
 ## Kid may control
 
 **`hearth.kid_may_control`** (response only, `kid_controls.py`): which entities a kid may act on, one rule for the TVs,

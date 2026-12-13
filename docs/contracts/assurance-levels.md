@@ -81,7 +81,8 @@ refused).
   (`person`, `household` or `guest`), with reason `level_too_low`. `step_up` is `approval` or `phone` (`phone` is
   also where a panel can offer its PIN: voice_may doesn't know the device); the spoken `confirm` is gone. It reads
   Whereabouts' `unrecognised` and `could_be`, and a passed `kids_limits` assure by its `assure_id`. Log only until the
-  owner turns on enforcement, as before ([home-assistant-integration.md, Voice may](../home-assistant-integration.md)).
+  owner turns on enforcement, as before ([home-assistant-integration.md, Voice may](../home-assistant-integration.md)),
+  except the kids' controls refusals, which are enforced (`enforced: true`, [kid-controls.md](kid-controls.md)).
 - Built: `hearth.may_act_as` answers the same three fields, reported only (its enforced rules already ask for these
   levels) ([mantel.md](mantel.md)).
 - Not built: a new response-only `hearth.assurance_table` (or a section of `hearth.voice_may`'s answer) gives the table to Mantel

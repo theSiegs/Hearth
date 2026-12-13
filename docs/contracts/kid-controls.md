@@ -76,5 +76,18 @@ Never "allow everything until Hearth answers", and never a list of its own.
 | Access Tiers (kids' logins on phones and tablets) | Before a kid login's service call: refuses a call `hearth.kid_may_control` refuses, for the call's resolved entities and action. |
 | Mantel (wall panels) | A kid's controls with no PIN are the panel's controls this rule allows, instead of the panel's own no-PIN list. |
 | Hearth TV (kid shelf) | The shelf's entities, asked on attach; a refused one is shown read-only or left out. |
+| Voice (Mantel, through `hearth.voice_may`) | Hearth applies the rule inside `hearth.voice_may` (below). Mantel enforces those refusals. |
+
+## Voice: inside `hearth.voice_may`
+
+Voice has one answer: `hearth.voice_may` applies this rule itself (owner, 2026-12-13). When the answer's role isn't
+an adult (a kid, a guest, or an unrecognised voice whose strictest possible role isn't an adult), it checks the
+action and its `entity_ids`. If the rule refuses either, the answer is `allowed: false` with the rule's reason
+(`kid_blocked`, `hearth`, `screen_time`, `blocked_member`, `not_ready`, ...) and **`enforced: true`**. These refusals
+are enforced: the caller refuses the action even while the rest of voice_may is log only. `would_allow` follows the
+rule too.
+
+One exception: an answer that already asks an adult (`step_up: approval`, a kid's ask for more screen time) is left
+as it is, because an adult decides it.
 
 Each surface's change is its own project's task.

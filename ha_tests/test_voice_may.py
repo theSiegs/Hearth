@@ -2,7 +2,8 @@
 each role at each risk, a login skipping the confidence floor, a weak or missing identity falling back to the
 household's strictest role (or a guest's, as Whereabouts says), the levels (a login 3, a voice 2, high risk needing 3:
 "do it on your phone"), a passed assure for kids_limits, voice is permission off and on, screen time for a kid, the
-stricter risk class winning, who may call it, the event and the log line, and that it never changes anything."""
+stricter risk class winning, who may call it, the event and the log line, and that it never changes anything; the
+kids' controls rule for anyone not known to be an adult, enforced (kid_controls.py)."""
 
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import voluptuous as vol
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import label_registry as lr
 from pytest_homeassistant_custom_component.common import async_capture_events
 
 from custom_components.hearth import voice_may
@@ -25,7 +27,12 @@ ALEX_USER = "alex-user-id"
 LOW, MEDIUM, HIGH = "light.turn_on", "climate.set_temperature", "alarm_control_panel.alarm_disarm"
 
 
-async def _hearth(hass: HomeAssistant, *, home=(ALEX, SAM, JO), voice=None, alex_user=ALEX_USER) -> None:
+async def _hearth(
+    hass: HomeAssistant, *, home=(ALEX, SAM, JO), voice=None, alex_user=ALEX_USER, kid_blocked_label: bool = True
+) -> None:
+    # The kids' controls rule needs its label to allow anything for a kid (kid_controls.py)
+    if kid_blocked_label:
+        lr.async_get(hass).async_create("Kid blocked")
     for person in (ALEX, SAM, JO):
         attrs = {"friendly_name": person.split(".")[1].title()}
         if person == ALEX and alex_user:
@@ -312,7 +319,7 @@ async def test_the_event_and_the_log_line_and_nothing_changes(hass: HomeAssistan
     assert len(response["policy_version"]) == 12
     assert set(response) == {
         "allowed", "step_up", "run_as_user_id", "reason", "role", "risk", "mode", "would_allow", "decision_id",
-        "policy_version", "level", "level_needed", "speaker",
+        "policy_version", "level", "level_needed", "speaker", "enforced",
     }
     [event] = events
     assert event.data["response"] == response
@@ -390,3 +397,50 @@ async def test_the_level_of_each_source(hass: HomeAssistant) -> None:
         assert (response["level"], response["level_needed"]) == (level, 2), data
     assert (await _ask(hass, action=LOW))["level_needed"] == 0
     assert (await _ask(hass, action=HIGH))["level_needed"] == 3
+
+
+async def _fireplace(hass: HomeAssistant) -> None:
+    entry = er.async_get(hass).async_get_or_create("switch", "demo", "fireplace", suggested_object_id="fireplace")
+    er.async_get(hass).async_update_entity(entry.entity_id, labels={"kid_blocked"})
+    hass.states.async_set(entry.entity_id, "off")
+    hass.states.async_set("light.kitchen", "off")
+
+
+async def test_the_kids_controls_rule_is_enforced_for_anyone_not_known_to_be_an_adult(hass: HomeAssistant) -> None:
+    await _hearth(hass, home=(), voice=_everyone_on())
+    await _fireplace(hass)
+    fire = {"action": "switch.turn_on", "entity_ids": ["switch.fireplace"]}
+    # A kid, on their login: refused by the rule, and enforced
+    kid = await _ask(hass, person=SAM, source="login", **fire)
+    assert (_answer(kid), kid["reason"], kid["enforced"], kid["would_allow"]) == (
+        (False, None), "kid_blocked", True, False
+    )
+    # The household's strictest role (a kid) for an unrecognised voice, and a guest: the same
+    for data in ({}, {"unrecognised": "guest"}):
+        response = await _ask(hass, **fire, **data)
+        assert (response["allowed"], response["reason"], response["enforced"]) == (False, "kid_blocked", True), data
+    # An adult on their login: allowed, nothing enforced
+    adult = await _ask(hass, person=ALEX, source="login", **fire)
+    assert (_answer(adult), adult["enforced"]) == ((True, None), False)
+    # A kid on anything else: as before
+    lamp = await _ask(hass, person=SAM, source="login", action="light.turn_on", entity_ids=["light.kitchen"])
+    assert (_answer(lamp), lamp["reason"], lamp["enforced"]) == ((True, None), "allowed", False)
+
+
+async def test_a_kids_ask_for_an_adults_approval_is_left_alone(hass: HomeAssistant) -> None:
+    # Hearth's own services are refused by the rule, but a kid's ask for more time goes to an adult, who decides
+    await _hearth(hass, home=(), voice=_everyone_on())
+    response = await _ask(hass, person=SAM, source="login", action="hearth.add_time")
+    assert (_answer(response), response["reason"], response["enforced"]) == (
+        (False, "approval"), "screen_time_approval", False
+    )
+
+
+async def test_without_the_kid_blocked_label_only_an_adult_may(hass: HomeAssistant) -> None:
+    await _hearth(hass, home=(), voice=_everyone_on(), kid_blocked_label=False)
+    hass.states.async_set("light.kitchen", "off")
+    lamp = {"action": "light.turn_on", "entity_ids": ["light.kitchen"]}
+    kid = await _ask(hass, person=SAM, source="login", **lamp)
+    assert (kid["allowed"], kid["reason"], kid["enforced"]) == (False, "not_ready", True)
+    adult = await _ask(hass, person=ALEX, source="login", **lamp)
+    assert (adult["allowed"], adult["enforced"]) == (True, False)

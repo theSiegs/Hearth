@@ -16,6 +16,10 @@ fires one `hearth_voice_decision` event and logs one line.
 - Roles: an adult does high risk only at level 3, so by voice it's "do it on your phone" (step_up `phone`); a kid asks
   for approval for screen time and is refused the rest of high; a guest (no role, or no one known) does only low risk.
   A spoken confirm never raises the level.
+- Kids' controls (kid_controls.py, docs/contracts/kid-controls.md): when the answer's role isn't an adult, an
+  action the kids' controls rule refuses is refused with the rule's reason (`kid_blocked`, `hearth`, ...), and
+  `enforced` is true: the caller enforces this refusal even while voice_may is log only. An answer that already asks
+  an adult (step_up `approval`) is left alone: an adult decides it. `would_allow` follows the same rule.
 - Voice is permission (per person, off by default): off, a recognized voice may restrict the answer but never makes
   it more permissive than the unrecognized one. `would_allow` is the answer with it on.
 """
@@ -354,9 +358,11 @@ def decide(hass: HomeAssistant, options: Any, data: dict[str, Any]) -> dict[str,
     run_as_user_id = None
     if not accepted:
         answer, role, would = unconfirmed, unknown_role, unconfirmed
+        would_role = role
         reason = "level_too_low" if low_level else why
     else:
         role = role_of(roles, person)
+        would_role = role
         identified, low_level = at_level(rule(role, risk, screen_time))
         would = identified
         if voice_is_permission(policy, person):
@@ -374,6 +380,18 @@ def decide(hass: HomeAssistant, options: Any, data: dict[str, Any]) -> dict[str,
         else:
             reason = _OUTCOME_REASON[answer]
 
+    # The kids' controls rule, for anyone not known to be an adult; enforced, not log only
+    enforced = False
+    if role != ADULT or would_role != ADULT:
+        from .kid_controls import refusal
+
+        refused = refusal(hass, data["action"], data.get("entity_ids") or [])
+        if refused is not None:
+            if role != ADULT and answer != APPROVAL:
+                answer, reason, enforced = DENY, refused, True
+            if would_role != ADULT and would != APPROVAL:
+                would = DENY
+
     return {
         "allowed": answer[0],
         "step_up": answer[1],
@@ -388,6 +406,7 @@ def decide(hass: HomeAssistant, options: Any, data: dict[str, Any]) -> dict[str,
         "level": level,
         "level_needed": needed,
         "speaker": speaker,
+        "enforced": enforced,
     }
 
 

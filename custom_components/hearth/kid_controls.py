@@ -10,6 +10,7 @@ loaded, nothing is allowed (`not_ready`); an entity Home Assistant doesn't know 
 
 Surfaces ask `hearth.kid_may_control` (response only, any user) with the entity ids they would show, and ask again
 when `hearth_kid_controls_changed` fires. Hearth enforces nothing here: Access Tiers, Mantel's panels and Hearth TV do.
+Voice gets it inside hearth.voice_may (`refusal`), whose refusals by this rule are enforced (voice_may.py).
 """
 
 from __future__ import annotations
@@ -292,6 +293,18 @@ def decide(hass: HomeAssistant, entity_ids: Iterable[str], action: str | None = 
     if action is not None:
         answer["action"] = _action_verdict(rule, action)
     return answer
+
+
+def refusal(hass: HomeAssistant, action: str, entity_ids: Iterable[str]) -> str | None:
+    """The rule's reason a kid may not run [action] on [entity_ids] (the action first, then each entity), or None.
+    For hearth.voice_may."""
+    rule = Rule(hass)
+    if (reason := _action_verdict(rule, action)["reason"]) is not None:
+        return reason
+    for entity_id in entity_ids:
+        if (reason := rule.reason(str(entity_id).strip().lower())) is not None:
+            return BLOCKED_MEMBER if reason == LOOP else reason
+    return None
 
 
 def _action_verdict(rule: Rule, action: str) -> dict[str, Any]:
