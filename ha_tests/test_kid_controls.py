@@ -42,8 +42,8 @@ def _verdicts(answer: dict) -> dict[str, str | None]:
 
 
 async def _house(hass: HomeAssistant, *, label: bool = True) -> dict[str, str]:
-    """Hearth, plus a house: a kitchen light, a lock, a garage door, a fireplace switch labelled kid_blocked, a washer
-    device labelled kid_blocked, a laundry area labelled kid_blocked with a dryer in it, Hearth's and Family Link's
+    """Hearth, plus a house: a kitchen light, a lock, a garage door, a fireplace switch labelled kid_blocked, a heater
+    device labelled kid_blocked, a workshop area labelled kid_blocked with a sauna in it, Hearth's and Family Link's
     own entities. Returns the device ids."""
     await _set_up(hass)
     if label:
@@ -52,17 +52,17 @@ async def _house(hass: HomeAssistant, *, label: bool = True) -> dict[str, str]:
     entities, devices, areas = er.async_get(hass), dr.async_get(hass), ar.async_get(hass)
     other = MockConfigEntry(domain="demo")
     other.add_to_hass(hass)
-    laundry = areas.async_create("Laundry")
+    workshop = areas.async_create("Workshop")
     kitchen = areas.async_create("Kitchen")
     if label:
-        areas.async_update(laundry.id, labels={LABEL})
-    washer = devices.async_get_or_create(
-        config_entry_id=other.entry_id, identifiers={("demo", "washer")}, name="Washer"
+        areas.async_update(workshop.id, labels={LABEL})
+    heater = devices.async_get_or_create(
+        config_entry_id=other.entry_id, identifiers={("demo", "heater")}, name="Heater"
     )
     if label:
-        devices.async_update_device(washer.id, labels={LABEL})
-    dryer = devices.async_get_or_create(config_entry_id=other.entry_id, identifiers={("demo", "dryer")}, name="Dryer")
-    devices.async_update_device(dryer.id, area_id=laundry.id)
+        devices.async_update_device(heater.id, labels={LABEL})
+    sauna = devices.async_get_or_create(config_entry_id=other.entry_id, identifiers={("demo", "sauna")}, name="Sauna")
+    devices.async_update_device(sauna.id, area_id=workshop.id)
     lamp = devices.async_get_or_create(config_entry_id=other.entry_id, identifiers={("demo", "lamp")}, name="Lamp")
     devices.async_update_device(lamp.id, area_id=kitchen.id)
 
@@ -80,12 +80,12 @@ async def _house(hass: HomeAssistant, *, label: bool = True) -> dict[str, str]:
     add("demo", "lock", "front_door")
     add("demo", "cover", "garage_door")
     add("demo", "switch", "fireplace", labels=(LABEL,) if label else ())
-    add("demo", "switch", "washer", device=washer.id)
-    add("demo", "switch", "dryer", device=dryer.id)
-    add("demo", "switch", "porch", area=laundry.id)
+    add("demo", "switch", "heater", device=heater.id)
+    add("demo", "switch", "sauna", device=sauna.id)
+    add("demo", "switch", "porch", area=workshop.id)
     add(DOMAIN, "switch", "sam_paused")
     add("familylink", "switch", "sam_tablet_locked")
-    return {"washer": washer.id, "lamp": lamp.id, "laundry": laundry.id, "kitchen": kitchen.id}
+    return {"heater": heater.id, "lamp": lamp.id, "workshop": workshop.id, "kitchen": kitchen.id}
 
 
 async def test_without_the_label_nothing_is_allowed(hass: HomeAssistant) -> None:
@@ -101,8 +101,8 @@ async def test_a_deny_list_with_locks_and_garage_doors_allowed(hass: HomeAssista
     answer = await _ask(
         hass,
         [
-            "light.kitchen", "lock.front_door", "cover.garage_door", "switch.fireplace", "switch.washer",
-            "switch.dryer", "switch.porch", "switch.sam_paused", "switch.sam_tablet_locked", "light.nowhere",
+            "light.kitchen", "lock.front_door", "cover.garage_door", "switch.fireplace", "switch.heater",
+            "switch.sauna", "switch.porch", "switch.sam_paused", "switch.sam_tablet_locked", "light.nowhere",
         ],
     )
     assert answer["ready"] is True and answer["label"] == LABEL
@@ -113,8 +113,8 @@ async def test_a_deny_list_with_locks_and_garage_doors_allowed(hass: HomeAssista
         "cover.garage_door": None,
         # On the entity, its device, its device's area, its own area
         "switch.fireplace": "kid_blocked",
-        "switch.washer": "kid_blocked",
-        "switch.dryer": "kid_blocked",
+        "switch.heater": "kid_blocked",
+        "switch.sauna": "kid_blocked",
         "switch.porch": "kid_blocked",
         "switch.sam_paused": "hearth",
         "switch.sam_tablet_locked": "screen_time",
@@ -155,8 +155,8 @@ async def test_scripts_and_automations_are_read_and_judged_by_what_they_reach(ha
                 "limit": run({"action": "familylink.set_daily_limit", "data": {"child_id": "1", "daily_minutes": 9}}),
                 "hearth": run({"action": "hearth.add_time", "data": {"minutes": 30}}),
                 "templated": run({"action": "light.turn_on", "target": {"entity_id": "{{ 'light.kitchen' }}"}}),
-                "washer_device": run({"action": "switch.turn_on", "target": {"device_id": ids["washer"]}}),
-                "laundry_area": run({"action": "switch.turn_on", "target": {"area_id": ids["laundry"]}}),
+                "heater_device": run({"action": "switch.turn_on", "target": {"device_id": ids["heater"]}}),
+                "workshop_area": run({"action": "switch.turn_on", "target": {"area_id": ids["workshop"]}}),
                 "kitchen_area": run({"action": "light.turn_on", "target": {"area_id": ids["kitchen"]}}),
                 "by_label": run({"action": "switch.turn_off", "target": {"label_id": LABEL}}),
                 "runs_fire": run({"action": "script.fire"}),
@@ -184,7 +184,7 @@ async def test_scripts_and_automations_are_read_and_judged_by_what_they_reach(ha
     )
     await hass.async_block_till_done()
     names = [
-        "lights", "fire", "limit", "hearth", "templated", "washer_device", "laundry_area", "kitchen_area",
+        "lights", "fire", "limit", "hearth", "templated", "heater_device", "workshop_area", "kitchen_area",
         "by_label", "runs_fire", "runs_cosy", "applies", "loops",
     ]
     answer = await _ask(hass, [f"script.{n}" for n in names] + ["automation.dusk", "automation.warm"])
@@ -194,8 +194,8 @@ async def test_scripts_and_automations_are_read_and_judged_by_what_they_reach(ha
         "script.limit": "blocked_action",
         "script.hearth": "blocked_action",
         "script.templated": "template",
-        "script.washer_device": "blocked_member",
-        "script.laundry_area": "blocked_member",
+        "script.heater_device": "blocked_member",
+        "script.workshop_area": "blocked_member",
         "script.kitchen_area": None,
         "script.by_label": "blocked_member",
         "script.runs_fire": "blocked_member",
@@ -240,21 +240,21 @@ async def test_template_entities_are_judged_by_their_actions(hass: HomeAssistant
 
     template("lamp_wrapper", "switch", turn_on("light.turn_on", target={"entity_id": "light.kitchen"}))
     template("fire_wrapper", "switch", turn_on("switch.turn_on", target={"entity_id": "switch.fireplace"}))
-    template("washer_wrapper", "switch", turn_on("switch.turn_on", target={"device_id": ids["washer"]}))
+    template("heater_wrapper", "switch", turn_on("switch.turn_on", target={"device_id": ids["heater"]}))
     template("templated_wrapper", "switch", turn_on("light.turn_on", data={"brightness": "{{ 3 }}"}))
     template("yaml_wrapper", "switch", None)
     template("outside", "sensor", None)
     answer = await _ask(
         hass,
         [
-            "switch.lamp_wrapper", "switch.fire_wrapper", "switch.washer_wrapper", "switch.templated_wrapper",
+            "switch.lamp_wrapper", "switch.fire_wrapper", "switch.heater_wrapper", "switch.templated_wrapper",
             "switch.yaml_wrapper", "sensor.outside",
         ],
     )
     assert _verdicts(answer) == {
         "switch.lamp_wrapper": None,
         "switch.fire_wrapper": "blocked_member",
-        "switch.washer_wrapper": "blocked_member",
+        "switch.heater_wrapper": "blocked_member",
         "switch.templated_wrapper": "template",
         "switch.yaml_wrapper": "unreadable",
         "sensor.outside": None,
