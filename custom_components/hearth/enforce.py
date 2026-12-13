@@ -2107,8 +2107,8 @@ class Enforcement:
 
     async def _set_daily_limit(self, data: dict[str, Any]) -> None:
         """familylink.set_daily_limit for every device of the child. Family Link reads each device back and fails the
-        call when one didn't apply it; when every device that didn't is one Family Link shows no daily limit for (a
-        watch: it never applies one), the call did all it can and counts as done. Anything else (the weekday's row, a
+        call when one didn't apply it; when every device that didn't is one Family Link shows no daily limit for (it
+        never applies one), the call did all it can and counts as done. Anything else (the weekday's row, a
         device that takes limits) still fails, and is tried again."""
         try:
             await call_service(self.hass, "familylink", "set_daily_limit", data, blocking=True)

@@ -174,8 +174,8 @@ def weekday_limit(hass: HomeAssistant, child: str, day: date) -> dict[str, Any] 
 
 
 def no_daily_limit(hass: HomeAssistant, child: str, device_id: str) -> bool:
-    """Family Link shows no daily limit for this device: its Daily limit sensor reads unknown and isn't enabled (a
-    watch, seen live). Google answers a limit for it with HTTP 200 and never applies it."""
+    """Family Link shows no daily limit for this device: its Daily limit sensor reads unknown and isn't enabled (seen
+    live). Google answers a limit for it with HTTP 200 and never applies it."""
     entity = _by_unique_id(hass, "sensor", f"{FL_DOMAIN}_{child}_{device_id}_daily_limit")
     state = hass.states.get(entity) if entity else None
     return state is not None and state.state == "unknown" and state.attributes.get("enabled") is None
