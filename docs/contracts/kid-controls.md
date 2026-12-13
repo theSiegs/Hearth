@@ -23,8 +23,8 @@ A kid may act on any entity, unless:
 
 - **No guessing.** Nothing is judged from a device class, a domain or a name. Locks and garage doors are allowed like
   everything else, with no Parent PIN or adult nearby asked on any screen (owner, 2026-12-13).
-- **The label:** id `kid_blocked`, name "Kid blocked". The test is "dangerous for a kid to control" (owner,
-  2026-12-13): a fireplace is, a washer or a fridge isn't. An adult puts it on the entity, the device or a whole area.
+- **The label:** id `kid_blocked`, name "Kid blocked". The test is "dangerous, or costly to over-use" (owner,
+  2026-12-13): a fireplace or floor heating is, a washer or a fridge isn't. An adult puts it on the entity, the device or a whole area.
   Hearth never adds or removes it.
 - **It is per household,** the same for every kid. Who is a kid comes from [person-roles.md](person-roles.md).
 - **Direct acting only.** An automation that fires when a kid changes an allowed entity (a helper that starts the
