@@ -40,7 +40,8 @@ _TEXT_FIELDS = (
     "parent_pins_version",
 )
 # google_time_up: Google TV's own Kids daily limit holds the profile in front (its time up screen), which Hearth can't lift
-_BOOL_FIELDS = ("now_playing_available", "kids_profile", "screen_time_up", "google_time_up")
+# media_can_pause: the front app's media session takes a pause (false for live TV); hearth.tv_duck mutes instead
+_BOOL_FIELDS = ("now_playing_available", "kids_profile", "screen_time_up", "google_time_up", "media_can_pause")
 _INT_FIELDS = {
     "media_duration_s": (0, 7 * MAX_SECONDS_PER_DAY),
     # Where the media session is (seconds) as of media_position_at (epoch milliseconds), for "8 min left"
@@ -178,7 +179,22 @@ def clean_status(raw: Any) -> dict[str, Any] | None:
     from .bt_proxy import clean_report
 
     status["bluetooth_proxy"] = clean_report(raw.get("bluetooth_proxy"))
+    # What the TV did with a pause for voice (hearth.tv_duck, cap voice_pause)
+    status["voice_pause"] = voice_pause(raw.get("voice_pause"))
     return status
+
+
+_VOICE_ID = re.compile(r"^[0-9a-f]{16}$")
+
+
+def voice_pause(value: Any) -> dict[str, str] | None:
+    """{"id", "result"} (tv_duck.VOICE_RESULTS; anything else is "failed"); None for anything without a good id."""
+    from .tv_duck import VOICE_RESULTS
+
+    if not isinstance(value, dict) or not isinstance(value.get("id"), str) or not _VOICE_ID.match(value["id"]):
+        return None
+    result = value.get("result")
+    return {"id": value["id"], "result": result if result in VOICE_RESULTS else "failed"}
 
 
 def caps(value: Any) -> list[str] | None:

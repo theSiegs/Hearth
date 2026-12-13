@@ -105,6 +105,15 @@ Rules:
 - **Event `hearth_kids_time_changed`:** `{version}`. It fires when that document's version changes, and once after
   Hearth loads.
 
+## Quiet TVs while a voice assistant listens
+
+- **`hearth.tv_duck`** `{area | tv, seconds (1 to 30, default 8), how}` and **`hearth.tv_duck_end`** `{area | tv}`:
+  calls with no user or administrators. `how` is `auto` (the default: pause a Hearth TV that can pause, mute the
+  others), `pause` or `mute`. The answer: `{ducked, skipped [{tv, why}], until, how {tv: pause | mute}}`; `tv_duck_end`
+  answers `{ended}`. Hearth undoes only what it did, and not when someone asked for the same during the duck (a "mute
+  the TV" or "pause the TV" heard meanwhile stays). The TV side of a pause:
+  [hearth-tv.md, Pause for voice](hearth-tv.md#pause-for-voice-voice_pause-home-assistant-side-built).
+
 ## Hand-off of the panels: permanent
 
 Hearth serves no panels, whatever an old entry's options say: the option **Panels are served by Mantel** is gone from

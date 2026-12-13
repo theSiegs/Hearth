@@ -87,9 +87,12 @@ async def test_a_tv_s_document_has_the_page_s_keys_and_no_others(
     assert redeemed.status == 200
     second = (await redeemed.json())["secret"]
     await hass.async_block_till_done()
-    caps = ["events", "notices", "bluetooth_proxy"]
-    full = await _post(client, second, body={**_tv_status(hearthtube_s=60), "caps": caps, "client": TV_CLIENT},
-                       device_id=SECOND_TV)
+    caps = ["events", "notices", "bluetooth_proxy", "voice_pause"]
+    body = {**_tv_status(hearthtube_s=60, playing="com.thesiegs.hearthtube"), "caps": caps, "client": TV_CLIENT}
+    assert (await _post(client, second, body=body, device_id=SECOND_TV)).status == 200
+    # Paused for a voice assistant (hearth.tv_duck): its voice_pause
+    await hass.services.async_call(DOMAIN, "tv_duck", {"tv": SECOND_TV}, blocking=True)
+    full = await _post(client, second, body=body, device_id=SECOND_TV)
     assert full.status == 200
     answer = await full.json()
     assert answer["contract"] == CONTRACT

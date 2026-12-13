@@ -499,19 +499,19 @@
     },
     "tv_duck": {
       "name": "Duck a TV",
-      "description": "Mutes the TVs in an area (or one TV) for a few seconds while a voice assistant listens, then unmutes them. Only TVs that are on and not muted; Hearth unmutes only what it muted, and only if it's still muted. Administrators and calls with no user only.",
+      "description": "Pauses or mutes the TVs in an area (or one TV) for a few seconds while a voice assistant listens, then plays or unmutes them. Pauses a Hearth TV that can pause what's playing, mutes the others when they're on and not muted. Hearth undoes only what it did, and not when someone asked for the same meanwhile. Administrators and calls with no user only.",
       "fields": {
-        "area": {"name": "Area", "description": "The area whose TVs to mute."},
+        "area": {"name": "Area", "description": "The area whose TVs to pause or mute."},
         "tv": {"name": "TV", "description": "One TV: its Hearth device id, its media player or its name."},
         "seconds": {"name": "Seconds", "description": "How long, 1 to 30 seconds."},
-        "how": {"name": "How", "description": "mute (the only way for now)."}
+        "how": {"name": "How", "description": "auto (pause when the TV can, else mute), pause or mute."}
       }
     },
     "tv_duck_end": {
       "name": "End a TV duck",
-      "description": "Unmutes the TVs Hearth muted with Duck a TV, in an area, one TV, or all.",
+      "description": "Plays or unmutes the TVs Hearth paused or muted with Duck a TV, in an area, one TV, or all.",
       "fields": {
-        "area": {"name": "Area", "description": "The area whose TVs to unmute."},
+        "area": {"name": "Area", "description": "The area whose TVs to play or unmute."},
         "tv": {"name": "TV", "description": "One TV: its Hearth device id, its media player or its name."}
       }
     },

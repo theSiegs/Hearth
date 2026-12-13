@@ -1361,10 +1361,12 @@ tv_duck:
           max: 30
           unit_of_measurement: s
     how:
-      default: mute
+      default: auto
       selector:
         select:
           options:
+            - auto
+            - pause
             - mute
 tv_duck_end:
   fields:

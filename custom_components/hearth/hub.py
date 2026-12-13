@@ -502,6 +502,11 @@ class HearthHub:
         # What the TV ran of its commands leaves the queue (its answer no longer carries them)
         if status.get("commands_done"):
             self.commands.take_done(device_id, status["commands_done"])
+        # A TV that couldn't pause for a voice assistant is muted instead (tv_duck.py)
+        if status.get("voice_pause") is not None and self.kind(device_id) == KIND_TV:
+            from .tv_duck import on_report
+
+            on_report(self.hass, device_id, status["voice_pause"])
         self._store.async_delay_save(self._data_to_save, 30)
         async_dispatcher_send(self.hass, SIGNAL_STATUS.format(device_id))
         # A TV paired after it had rules of its own: they're the kids' first budgets

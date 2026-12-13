@@ -485,7 +485,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     act_as.async_register_service(hass)
     # hearth.glint_ask: an administrator reads a Glint phone through its agent mailbox (glint_ask.py)
     glint_ask.async_register_service(hass)
-    # hearth.tv_duck / tv_duck_end: mute a TV for a few seconds while a voice assistant listens, for Mantel
+    # hearth.tv_duck / tv_duck_end: pause or mute a TV for a few seconds while a voice assistant listens, for Mantel
     tv_duck.async_register_services(hass)
     # A game on a kid's Switch's allow list, through Hearth (the page's allow list makes the same call)
     panel.async_register_switch_allow_service(hass)
@@ -2018,7 +2018,7 @@ async def _async_entry_updated(hass: HomeAssistant, entry: HearthConfigEntry) ->
 async def async_unload_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> bool:
     # Work under way (a Family Link write, a store write) finishes first, so the flush saves what it did
     await async_wait_for_entry_tasks(hass, entry.entry_id)
-    # TVs Hearth muted for a voice assistant get their sound back (tv_duck.py)
+    # TVs Hearth paused or muted for a voice assistant play again or get their sound back (tv_duck.py)
     tv_duck.end_all(hass)
     await entry.runtime_data.async_flush()
     platforms = [*PLATFORMS, *PANEL_PLATFORMS] if hass.data.pop(_PANEL_PLATFORMS_LOADED, False) else PLATFORMS

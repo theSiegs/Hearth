@@ -37,9 +37,13 @@
   cable: list the phones, answer a read from the phone's last published state, or ask the phone (marked read only)
   and fetch a queued answer later. Only for phones whose "agents in home assistant" switch is on; an administrator
   may read another adult's phone but never change it.
-- `hearth.tv_duck` and `hearth.tv_duck_end` (administrators and calls with no user): mute the TVs in an area for a few
-  seconds (8 by default, 30 at most) while a voice assistant listens, then unmute them. Only TVs that are on and not
-  muted, through their media player; Hearth unmutes only what it muted, and only if it's still muted.
+- `hearth.tv_duck` and `hearth.tv_duck_end` (administrators and calls with no user): pause or mute the TVs in an
+  area for a few seconds (8 by default, 30 at most) while a voice assistant listens, then play or unmute them. `how`:
+  `auto` (the default) pauses a TV that can pause (Hearth TV with cap `voice_pause`, playing) and mutes the others;
+  `pause` or `mute` do only that. Muting goes only to TVs that are on and not muted, through their media player;
+  Hearth unmutes only what it muted, only if it's still muted, and not when someone asked to mute it during the duck.
+  A pause reaches the TV through its long poll at once; the TV plays again only what it paused. Hearth TV's side is
+  still to build; until then every TV is muted as before.
 
 ## 2026.12.07
 

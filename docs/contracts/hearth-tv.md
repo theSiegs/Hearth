@@ -37,7 +37,7 @@ screens).
 ```text
 contract: 3
 always: profiles youtube_blocks commands people version contract
-optional: adult_phones notices parent_pins_version parent_pins client_settings bluetooth_proxy
+optional: adult_phones notices parent_pins_version parent_pins client_settings bluetooth_proxy voice_pause
 ```
 <!-- /hearth-tv-contract:state-document -->
 
@@ -59,6 +59,7 @@ A TV gets its state document as `state` in every status answer (`POST .../status
 | `parent_pins_version` | some adult has a Parent PIN | hash of the list below (household.py:2110-2121) | yes, and sent back in the status |
 | `parent_pins` | as above, and the TV's `parent_pins_version` differs | `[{person, name, hash, profiles}]`, salted hashes, never a PIN (household.py:2111-2123) | yes (TV: HaParentPins.java:47-73) |
 | `bluetooth_proxy` | the TV declared cap `bluetooth_proxy` | `{on, rev, area}`: whether the TV shares its Bluetooth with Home Assistant, the setting's revision, and the TV's Home Assistant area name or null ([Bluetooth sharing](#bluetooth-sharing); bt_proxy.py) | yes (TV: BtProxy.java) |
+| `voice_pause` | the TV declared cap `voice_pause` and `hearth.tv_duck` paused it, or ended that pause under 2 minutes ago | `{id, hold, until}` or `{id, hold: false, resume}` ([Pause for voice](#pause-for-voice-voice_pause-home-assistant-side-built); tv_duck.py) | not yet (to build) |
 | `client_settings` | the TV paired with a `client` (contract 3) | `{"<scope>/<name>": etag}` ([client-settings.md](client-settings.md); household.py:2128-2129) | no |
 | `version` | always | 16 hex characters of the document's hash; the long poll compares it (household.py:2130) | yes (TV: HaStatusReporter.java:630) |
 | `contract` | always | `const.CONTRACT`, now 3 (household.py:2131; const.py:11) | **no**, never checked |
@@ -168,7 +169,7 @@ The settings (`.../settings/<scope>/<name>`) and `end_grant` endpoints exist for
 ## Capabilities
 
 The TV declares `caps: ["events", "notices", "bluetooth_proxy", "notices.v2"]` (TV: HaStatusReporter.java, CAPS; `notices.v2` since Hearth TV 2bf9bc42, unreleased). Home Assistant
-knows `commands.play`, `events`, `push`, `notices`, `bluetooth_proxy`, `notices.v2` and drops others (HA: const.py:67-71; status.py:179-184). A device that never sent `caps`
+knows `commands.play`, `events`, `push`, `notices`, `bluetooth_proxy`, `notices.v2`, `voice_pause` ([Pause for voice](#pause-for-voice-voice_pause-home-assistant-side-built)) and drops others (HA: const.py:67-71; status.py:179-184). A device that never sent `caps`
 gets its kind's defaults, for a TV `commands.play` and `events` (const.py:74-82; hub.py:318-324). The TV leaves out
 `commands.play` on purpose: it doesn't run `commands`, so `hearth.play_on_tv` is refused for it instead of expiring.
 
@@ -224,7 +225,8 @@ host, port, MAC, name and `noise_psk` for ESPHome's own setup.
 ## Home Assistant -> TV
 
 Home Assistant never calls the TV. Everything reaches it through the state document of a status answer, woken by the
-long poll.
+long poll. The one exception is `voice_pause`, which also rides in the long poll's answer
+([Pause for voice](#pause-for-voice-voice_pause-home-assistant-side-built)).
 
 The TV's local port 7676 (TV: HaNotificationServer.java:20-34, 128-160: `msg`, `title`, `duration`, `camera`,
 `actions`, `for`, `tag`; local network only, no secret) is **not part of this contract**: the integration never calls
@@ -333,3 +335,50 @@ Built on the TV side in Hearth TV 2bf9bc42 (HaNotices, HaIntegration.answerNotic
 - **Pause.** A notice with `pause: true` pauses what's playing when the TV shows it in that kid's profile, once.
 - Without the cap, nothing changes: a TV gets adults' notices only, without answer buttons or `pause`.
 
+## Pause for voice (`voice_pause`, Home Assistant side built)
+
+Built in Home Assistant only (Hearth 2026-12-13, `tv_duck.py`, `ha_tests/test_tv_duck.py`); the TV side is still to
+build. Additive within contract 3: a TV without the cap is muted through its media player, as before.
+
+`hearth.tv_duck` (Mantel, while a voice assistant listens) pauses a TV instead of muting it when it can. `how`:
+`auto` (the default) pauses when it can and mutes when it can't; `pause` or `mute` do only that. The answer says what
+it did per TV (`how: {tv: "pause" | "mute"}`).
+
+**When Home Assistant asks for a pause.** The TV declared cap `voice_pause`, its last status says `state: "playing"`
+with the screen on, and it didn't say `media_can_pause: false`. Otherwise `auto` mutes (when the media player can)
+and `pause` skips the TV with `why`: `no_voice_pause`, `not_playing` or `cannot_pause`.
+
+**What the TV is sent.** `voice_pause` in its state document and in a changed long poll answer
+(`{"changed": true, "voice_pause": {...}}`). A pause wakes the TV's held wait at once, without the usual one-second
+debounce.
+
+| `voice_pause` | Meaning |
+| --- | --- |
+| `{id, hold: true, until}` | Pause now, if playing. `id`: 16 hex characters, new for each duck. `until`: epoch milliseconds; a second duck moves it later (same `id`). |
+| `{id, hold: false, resume: true}` | The duck ended: play again what this `id` paused. Kept for 2 minutes, then gone. |
+| `{id, hold: false, resume: false}` | The duck ended, but someone asked for a pause or stop meanwhile (`media_player.media_pause` or `media_stop` on the TV's player): leave it paused. |
+| absent | Nothing held. A TV that paused for an `id` and no longer sees it resumes as for `resume: true`. |
+
+**What the TV does (to build).**
+
+1. On `hold: true` with an `id` it hasn't acted on: if the front app's media session is playing and takes a pause,
+   pause it (through the profile's agent in a kids profile, as a notice's `pause`) and remember the `id`, the app and
+   the session. Act on the long poll's copy at once; don't wait for the status round trip.
+2. Say what it did in its next status, `voice_pause: {id, result}`, and post that status at once. `result`: `paused`,
+   `not_playing`, `cannot_pause` (no media session, live TV, a session without pause), `resumed`, `left_paused` or
+   `failed`. Home Assistant mutes a TV that answered `not_playing`, `cannot_pause` or `failed` instead, for the rest of
+   the duck, and takes `voice_pause` out of its document.
+3. Play it again on `hold: false, resume: true`, on the `id` leaving the document, or by itself at `until` (Home
+   Assistant gone quiet), but only when all of these hold: the TV paused it for this `id`, the same app is in front,
+   its session is still paused, and no remote key was pressed since. Otherwise leave it (`left_paused`). Never hold a
+   pause more than 60 seconds past the last `until` it saw.
+4. Status: send `media_can_pause` (bool: the front app's session takes a pause; false for live TV) with the other
+   `media_*` fields, so Home Assistant mutes such a TV at once instead of asking for a pause first.
+5. Declare `voice_pause` in `caps` once 1 to 4 are built.
+
+**Without Home Assistant** the TV pauses nothing for voice; with Home Assistant gone during a duck it resumes by
+itself at `until` (rule 3). A TV whose long poll isn't held (screen off) isn't playing, so it isn't sent a pause.
+
+**Mute, the gap closed.** A mute duck now leaves the TV muted when someone else asked to mute it during the duck
+(`media_player.volume_mute` with `is_volume_muted: true` naming its player, by entity, device, area, floor or label;
+Hearth's own calls don't count). A mute by the TV's own remote can't be seen and is still undone.

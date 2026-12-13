@@ -30,6 +30,7 @@ from .attention import CHOSEN_PHONE, NOTICE, Action, Item
 from .const import (
     CAP_BT_PROXY,
     CAP_NOTICES,
+    CAP_VOICE_PAUSE,
     CONF_KIND,
     CONF_LOCKS,
     CONF_MEDIA_PLAYERS,
@@ -2368,6 +2369,12 @@ class Household:
             # says it shows them; it shows each in its adult profiles only ("for" names one person, else every adult)
             if self.hub.has_cap(device_id, CAP_NOTICES):
                 body["notices"] = self.hub.attention.tv_notices({p for p in profiles.values() if p}, device_id)
+            # A pause while a voice assistant listens (hearth.tv_duck), for a TV that says it pauses for one
+            if self.hub.has_cap(device_id, CAP_VOICE_PAUSE):
+                from .tv_duck import voice_document
+
+                if (voice := voice_document(self.hass, device_id)) is not None:
+                    body["voice_pause"] = voice
             # The adults' parent PINs (hashes, never a PIN): a paired TV asks verify_pin, and keeps these (sealed) to
             # check PINs with Home Assistant down. Sent only when they changed since the TV's copy (its
             # parent_pins_version); the version alone says its copy is current. Each says the TV profiles of its adult.

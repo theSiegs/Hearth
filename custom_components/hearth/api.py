@@ -32,6 +32,7 @@ from .const import (
     CAP_EVENTS,
     CAP_NOTICES_V2,
     CAP_PUSH,
+    CAP_VOICE_PAUSE,
     CONF_PUSH_SERVER,
     CONF_ROLES,
     CONTRACT,
@@ -911,7 +912,8 @@ class SwitchApprovalRequestView(HomeAssistantView):
 
 class WaitView(HomeAssistantView):
     """GET /api/hearth/device/{device_id}/wait?version=<v>&timeout=<s> (header X-Hearth-Secret): {"changed": bool}
-    once the device's state document isn't <v>, or after <s> seconds (wait.py)."""
+    once the device's state document isn't <v>, or after <s> seconds (wait.py). With cap voice_pause, a changed answer
+    also carries the TV's voice_pause when it has one (tv_duck.py)."""
 
     url = "/api/hearth/device/{device_id}/wait"
     name = "api:hearth:device:wait"
@@ -941,7 +943,14 @@ class WaitView(HomeAssistantView):
         # Ended by the household's unload: a removal answers "removed" here, a reload "not changed" as before
         if not changed and hub.waits.stopped and await _removed_meanwhile(hass):
             return _no_hub(hass)
-        return web.json_response({"changed": changed})
+        answer: dict[str, Any] = {"changed": changed}
+        # A pause for a voice assistant rides along, so the TV pauses before its status round trip (tv_duck.py)
+        if changed and hub.has_cap(device_id, CAP_VOICE_PAUSE):
+            from .tv_duck import voice_document
+
+            if (voice := voice_document(hass, device_id)) is not None:
+                answer["voice_pause"] = voice
+        return web.json_response(answer)
 
 
 HEADER_GRANT = "X-Hearth-Grant"

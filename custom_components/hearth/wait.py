@@ -3,7 +3,9 @@
 GET /api/hearth/device/<id>/wait?version=<v>&timeout=<s> (the device's secret in X-Hearth-Secret) answers
 {"changed": true} as soon as the device's state document has another version than <v> (at once when it already has,
 or when <v> is missing), else {"changed": false} after <s> seconds (at most WAIT_MAX). It never carries the
-document: the device then posts its status and reads the state from that answer, as after a push ping.
+document: the device then posts its status and reads the state from that answer, as after a push ping. The one
+exception is a TV's voice_pause (tv_duck.py), which rides along so the TV pauses before that round trip; a pause also
+wakes the TV's wait at once (wake), without the debounce.
 
 A TV holds one while it is paired and its screen is on, so a pause, a lock or an answered ask reaches it within
 seconds instead of at its next two-minute status post. A phone holds one only while its ask waits. Nothing here
@@ -100,6 +102,14 @@ class DeviceWaits:
         for device_id, (version, future) in list(self._waiting.items()):
             if not future.done() and self._signature(device_id) != version:
                 future.set_result(True)
+
+    @callback
+    def wake(self, device_id: str) -> None:
+        """Answers [device_id]'s held wait now, without the debounce, when its document changed (a pause for a voice
+        assistant can't wait a second)."""
+        held = self._waiting.get(device_id)
+        if held is not None and not held[1].done() and self._signature(device_id) != held[0]:
+            held[1].set_result(True)
 
     def _document(self, device_id: str) -> dict[str, Any] | None:
         if device_id not in self.hub.devices:

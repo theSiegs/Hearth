@@ -11,6 +11,7 @@
     "parent_pins": [{"person": "person.alex", "name": "Alex", "hash": "v2$10000$00$00", "profiles": ["user:0"]}],
     "client_settings": {},
     "bluetooth_proxy": {"on": false, "rev": 0, "area": null},
+    "voice_pause": {"id": "0123456789abcdef", "hold": true, "until": 1765000000000},
     "version": "fedcba9876543210",
     "contract": 3
   },
