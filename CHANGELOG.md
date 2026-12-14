@@ -3,6 +3,13 @@
 > **Draft.** Hearth is in early development and this document is a draft: features, settings and
 > setup steps may change or be incomplete.
 
+## 2026.12.16
+
+### Home Assistant integration
+
+- **A bedtime change made in one app stays in that app.** When a parent changes tonight's bedtime in Family Link or in Family Safety (an Xbox's hours, say), only that app follows it tonight; Hearth's schedule doesn't move, so the other apps and Hearth's own devices keep Hearth's bedtime. An Xbox change no longer moves the phones' bedtime. Hearth's own Sleep hold waits for the app's bedtime only there. `hearth.explain` says which ("Xbox bedtime 10:30 PM tonight · changed in Family Safety"). The offer to keep it every week, for every app, is unchanged.
+- **A kid's bedtime sync left waiting is told.** Keeping a kid's bedtime in step with Family Link and Family Safety starts only when an adult starts it. A kid still waiting a day later now gets a notice on the adults' phones ("<name>'s bedtime isn't synced") with a Start button, and the Bedtime card shows "Not synced" until then.
+
 ## 2026.12.15
 
 ### Home Assistant integration
