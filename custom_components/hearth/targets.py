@@ -194,7 +194,7 @@ def with_time_left(household: Household, person: str, view: dict[str, Any]) -> l
             continue
         if enforcer.kind == FAMILY_SAFETY:
             for platform in ("xbox", "windows"):
-                enforced[f"fs:{platform}"] = enforcer.groups
+                enforced[f"fs:{platform}"] = enforcer.groups_on(platform.capitalize())
         elif enforcer.kind == NINTENDO:
             enforced[f"nintendo:{enforcer.entity_id}"] = enforcer.groups
     out = []

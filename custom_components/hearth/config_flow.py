@@ -579,15 +579,22 @@ class HearthOptionsFlow(OptionsFlow):
                     }
                 )
             if user_input.get("family_safety"):
-                kept.append(
-                    {
-                        "kind": FAMILY_SAFETY,
-                        "person": person,
-                        "entity_id": user_input["family_safety"],
-                        "platforms": list(user_input.get("platforms") or ["Xbox"]),
-                        "groups": list(user_input.get("groups") or DEFAULT_FS_GROUPS),
-                    }
+                platforms = list(user_input.get("platforms") or ["Xbox"])
+                row = {
+                    "kind": FAMILY_SAFETY,
+                    "person": person,
+                    "entity_id": user_input["family_safety"],
+                    "platforms": platforms,
+                    "groups": list(user_input.get("groups") or DEFAULT_FS_GROUPS),
+                }
+                # A platform's own groups (set on Hearth's page) stay while that platform is still chosen
+                before = next(
+                    (e for e in enforce if e.get("person") == person and e.get("kind") == FAMILY_SAFETY), {}
                 )
+                own = {k: v for k, v in (before.get("platform_groups") or {}).items() if k in platforms}
+                if own:
+                    row["platform_groups"] = own
+                kept.append(row)
             if user_input.get("nintendo"):
                 player = list(user_input.get("nintendo_player") or [])
                 if not player and not user_input.get("nintendo_playing"):

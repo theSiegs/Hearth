@@ -424,6 +424,14 @@ class Enforcer:
     player: tuple[str, ...] = ()
     # Minutes that grew this many minutes ago still say "playing" (None: switch_play.WINDOW)
     window: int | None = None
+    # Family Safety: a platform's own groups, instead of [groups] ((("Windows", ("games",)),): the PC is locked
+    # whole only for Games, so homework never runs out with All screen time). Sleep, School and a family pause close
+    # All screen time, which still locks every platform
+    platform_groups: tuple[tuple[str, tuple[str, ...]], ...] = ()
+
+    def groups_on(self, platform: str | None) -> tuple[str, ...]:
+        """The groups that hold [platform] (a Family Safety platform's own, else the enforcer's)."""
+        return next((g for p, g in self.platform_groups if p == platform), self.groups)
 
     @property
     def shared(self) -> bool:
@@ -465,7 +473,16 @@ def enforcers_from_options(options: dict[str, Any]) -> list[Enforcer]:
             if kind == FAMILY_LINK
             else ()
         )
-        found.append(Enforcer(kind, person, entity_id, groups, platforms, playing, school_apps, player, window))
+        platform_groups: tuple[tuple[str, tuple[str, ...]], ...] = ()
+        if kind == FAMILY_SAFETY and isinstance(raw.get("platform_groups"), dict):
+            platform_groups = tuple(
+                (p, tuple(g for g in given if isinstance(g, str)))
+                for p, given in sorted(raw["platform_groups"].items())
+                if p in platforms and isinstance(given, list) and given
+            )
+        found.append(
+            Enforcer(kind, person, entity_id, groups, platforms, playing, school_apps, player, window, platform_groups)
+        )
     return found
 
 
@@ -496,7 +513,8 @@ def wanted(
     What an allow lifts ([lifted]; an app's groups from [groups_of_app]) isn't held."""
     closed = out_of_time(day, enforcer.groups, lifted)
     if enforcer.kind == FAMILY_SAFETY:
-        platforms = set(enforcer.platforms) if closed else set()
+        # Each platform locked whole when one of its own groups is out of time
+        platforms = {p for p in enforcer.platforms if out_of_time(day, enforcer.groups_on(p), lifted)}
         # The Xbox and Windows apps of any group out of time, on the chosen platforms that aren't locked whole
         apps: set[str] = set()
         for group_id in out_of_time(day, (), lifted):
@@ -597,8 +615,7 @@ def schedule_wanted(
         return paused_switch(enforcer, groups, now, playing)
     found: set[str] = set()
     if enforcer.kind == FAMILY_SAFETY:
-        if ALL in groups or groups & set(enforcer.groups):
-            found |= set(enforcer.platforms)
+        found |= {p for p in enforcer.platforms if ALL in groups or groups & set(enforcer.groups_on(p))}
         if fs_pauses_apps:
             for group_id in groups - {ALL}:
                 found |= {
@@ -992,8 +1009,10 @@ class Enforcement:
                 # Family Safety's platforms the same way, as Sleep does
                 paused_groups = set(paused_groups_of(e.person))
                 paused |= paused_switch(e, paused_groups, now, playing)
-                if e.kind == FAMILY_SAFETY and (ALL in paused_groups or paused_groups & set(e.groups)):
-                    paused |= set(e.platforms)
+                if e.kind == FAMILY_SAFETY:
+                    paused |= {
+                        p for p in e.platforms if ALL in paused_groups or paused_groups & set(e.groups_on(p))
+                    }
                 # A family pause locks a Family Link child's devices whole, as daily time running out does (a
                 # phone or tablet without a Hearth app has nothing else holding it); let go before midnight
                 if e.kind == FAMILY_LINK and ALL in paused_groups and not near_midnight(now):

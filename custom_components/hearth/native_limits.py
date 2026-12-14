@@ -360,9 +360,9 @@ class NativeLimits:
                             via=FAMILY_SAFETY,
                             entity_id=enforcer.entity_id,
                             people=[person],
-                            groups=enforcer.groups,
+                            groups=enforcer.groups_on(platform),
                             natives=self._family_safety(enforcer, platform, week),
-                            budgets=budgets(person, enforcer.groups),
+                            budgets=budgets(person, enforcer.groups_on(platform)),
                             covered_by=BY_FOLLOW_FS if follows else None,
                         )
                     )

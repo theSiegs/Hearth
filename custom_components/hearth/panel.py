@@ -527,6 +527,8 @@ OPTION_SCHEMAS: dict[str, Any] = {
                 vol.Required("entity_id"): cv.entity_id,
                 vol.Optional("groups"): [_ID],
                 vol.Optional("platforms"): [vol.In(PLATFORMS)],
+                # Family Safety: a platform's own groups ({"Windows": ["games"]}), instead of groups
+                vol.Optional("platform_groups"): vol.Schema({vol.In(PLATFORMS): vol.All([_ID], vol.Length(min=1))}),
                 vol.Optional("playing"): [cv.entity_id],
                 # A shared Switch: the person's player's minutes (switch_play.py), and how long growth says "playing"
                 vol.Optional("player"): [cv.entity_id],

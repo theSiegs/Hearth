@@ -822,6 +822,10 @@ until the group has time again (a bonus, a higher budget, a new day):
     Hearth's own or Family Link's.
   - **Microsoft Family Safety** locks the chosen platforms (Xbox by default) until midnight while one of the chosen
     groups (Games and All screen time by default) is out of time (`lock_platform`), and unlocks them when none is.
+    A platform can have its own groups instead (`platform_groups` on the enforcer, e.g. `{"Windows": ["games"]}`): a
+    PC held only for Games stays open when All screen time runs out, so homework never runs out with it, while the
+    Xbox keeps the enforcer's groups. Sleep, School time and a family pause close All screen time, which still locks
+    every platform. The daily limit Hearth raises in Family Safety follows that platform's groups too.
     The child is named by the chosen entity (`entity_id`: any of the child's Family Safety entities, or a typed-in
     account id as `account_id`), and the lock runs `until` the next local midnight. A Family Safety that takes
     neither (the released one, upstream's 2.3.0) gets the account sensor's `user_id` and `duration_hours`: whole hours,
