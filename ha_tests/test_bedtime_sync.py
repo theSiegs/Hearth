@@ -75,6 +75,8 @@ class Apps:
         # Writes that never show (an app that doesn't take them)
         self.drop = False
         self.today_only = today_only
+        # Xbox weekdays whose hours show only on that day
+        self.hidden: dict[str, bool] = {}
 
     def register(self) -> None:
         hass = self.hass
@@ -203,6 +205,8 @@ class Apps:
             for weekday in FS_WEEKDAYS:
                 begin, end = self._fs_now(platform, weekday)
                 if platform == "Xbox":
+                    if self.hidden.get(weekday) and weekday != FS_WEEKDAYS[(today.weekday() + 1) % 7]:
+                        continue  # not shown on other days
                     policy[f"xbox_{weekday}_allowed_intervals"] = [{"begin": begin, "end": end}]
                 else:
                     b, e = bs.mins(begin) // 30, bs.mins(end) // 30
@@ -887,6 +891,48 @@ async def test_extra_time_s_moved_end_left_after_it_ended_early_is_not_a_parent_
     assert _sync(hass).offers == []
     assert _said_changed_in_an_app(hass) == []
     assert _household(hass).week.data.today.get(SAM) is None
+
+
+def _at(day: date, hour: int, minute: int = 0) -> datetime:
+    return datetime.combine(day, datetime.min.time().replace(hour=hour, minute=minute), dt_util.get_default_time_zone())
+
+
+@pytest.mark.parametrize("seen_tuesday", [True, False])
+async def test_one_late_night_of_extra_time_never_becomes_every_monday_s_bedtime(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer, seen_tuesday: bool
+) -> None:
+    """Extra time on a Monday night moved the Xbox's end, and the move landed in Monday's weekly hours and was never put
+    back (owner, 2026-12-14). Hearth restarts. It's Hearth's own, never a parent's change: no offer, Monday's hours go
+    back to the schedule's, and the next Monday's bedtime is 21:00. [seen_tuesday]: Hearth reads Monday's weekly
+    hours the next day, or only when Monday comes again."""
+    apps = await _started(hass, hass_client_no_auth, freezer, at=(20, 40))
+    await _tick(hass, freezer, apps, 5)
+    await _extra_time_on_the_xbox(hass, 90)
+    await _tick(hass, freezer, apps)
+    assert apps.fs_today["Xbox"][1] == ["07:00", "22:30"]
+    # Microsoft never puts it back: it shows in Monday's weekly hours from now on
+    apps.fs_today.pop("Xbox")
+    apps.fs_weekly["Xbox"]["monday"] = ["07:00", "22:30"]
+    apps.publish()
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    # Without it, Monday's weekly hours can't be read on other days: nothing is known till Monday comes again
+    apps.hidden["monday"] = not seen_tuesday
+    freezer.move_to(_at(MONDAY + timedelta(days=1), 9))
+    for _ in range(3):
+        await _tick(hass, freezer, apps)
+    assert apps.fs_weekly["Xbox"]["monday"] == (["07:00", "21:00"] if seen_tuesday else ["07:00", "22:30"])
+    freezer.move_to(_at(MONDAY + timedelta(days=7), 9))
+    for _ in range(3):
+        await _tick(hass, freezer, apps)
+    assert apps.fs_weekly["Xbox"]["monday"] == ["07:00", "21:00"]
+    assert _sync(hass).offers == []
+    assert _said_changed_in_an_app(hass) == []
+    assert _household(hass).week.data.today.get(SAM) is None
+    from custom_components.hearth.weekly_ws import bedtime_view
+
+    assert bedtime_view(_household(hass), SAM)["tonight"]["bedtime"] == "21:00"
 
 
 async def test_a_parent_s_family_safety_change_is_still_told_after_hearth_moved_the_end(

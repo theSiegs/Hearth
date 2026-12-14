@@ -628,9 +628,26 @@ class BedtimeSync:
                     ) == weekday:
                         own.add((hm(window["target_begin"]), hm(window["target"])))
                 reading = self._fs_weekly(entity_id, platform, weekday, now)
+                target = Target(FAMILY_SAFETY, platform, WEEKLY, weekday)
+                # A move of Hearth's for extra time on an earlier day that still shows (Microsoft's today_only or
+                # Hearth's own put back didn't happen): Hearth's, never a parent's change, and the schedule's window
+                # goes back now (owner, 2026-12-14: one late night on the PC became every Monday's Xbox bedtime)
+                leftover = reading is not None and any(
+                    m["weekday"] == weekday and m["day"] < day and tuple(reading) == (hm(m["begin"]), hm(m["end"]))
+                    for m in moved
+                )
+                if not leftover:
+                    self.household.sync.settle_moves(person, platform, weekday, reading, now)
+                elif plan[weekday] is not None and not follows:
+                    self._drop_offers(person, target)
+                    entry.update(theirs=None, theirs_want=None, seen=None)
+                    _LOGGER.info("%s's %s %s still showed extra time's end: the schedule's window goes back",
+                                 person, platform, weekday)
+                    await self._write(person, target, entry, plan[weekday], now)
+                    continue
                 before = entry.get("written")
                 await self._step(
-                    person, Target(FAMILY_SAFETY, platform, WEEKLY, weekday), entry, plan[weekday], windows[key],
+                    person, target, entry, plan[weekday], windows[key],
                     reading, now, quiet=FS_QUIET, own=own, detect_only=follows,
                 )
                 if weekday == today_name and entry.get("written") != before and entry.get("written") is not None:
@@ -651,7 +668,8 @@ class BedtimeSync:
                 window if not isinstance(window, tuple) else None, self._fs_today(entity_id, platform), now,
                 quiet=FS_QUIET, base=_app_value(slot), base_confirmed=bool(slot.get("confirmed_at")),
                 base_written_at=slot.get("written_at"), blocked=blocked,
-                own={(hm(m["begin"]), hm(m["end"])) for m in moved if m["day"] == day},
+                # Today's moves, and an earlier one of today's weekday still showing (written back above)
+                own={(hm(m["begin"]), hm(m["end"])) for m in moved if m["day"] == day or m["weekday"] == today_name},
             )
             if today.get("written"):
                 slot.update(today_value=today["written"], today_date=day)
