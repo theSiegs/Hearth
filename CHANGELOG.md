@@ -3,6 +3,12 @@
 > **Draft.** Hearth is in early development and this document is a draft: features, settings and
 > setup steps may change or be incomplete.
 
+## 2026.12.17
+
+### Home Assistant integration
+
+- **A PC held only for games.** A kid's Family Safety enforcer can give a platform its own groups (`platform_groups`, e.g. `{"Windows": ["games"]}`). Then the PC is locked whole only when Games runs out, so homework apps keep working when All screen time runs out, while the Xbox keeps the enforcer's groups. Sleep, School time and a family pause still lock every platform. The daily limit Hearth raises in Family Safety follows the platform's own groups. Configure keeps the setting when the enforcer is edited there.
+
 ## 2026.12.16
 
 ### Home Assistant integration
