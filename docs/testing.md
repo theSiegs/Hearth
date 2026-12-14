@@ -139,7 +139,8 @@ What the scenarios cover:
 ## Running it
 
 - **Unit tests:** `python -m testing.unit`, from the Hearth venv (ha_tests' requirements plus
-  `testing/requirements.txt`). Only the fakes' tests: `pytest testing/tests -p no:homeassistant -p
+  `testing/requirements.txt`). It runs ha_tests on every core (`-n auto`) when pytest-xdist is installed: one after
+  another, they take longer than the lab gives the layer. Only the fakes' tests: `pytest testing/tests -p no:homeassistant -p
   no:pytest_homeassistant_custom_component -o addopts=`. Home Assistant's pytest plugin would otherwise hang
   async fixtures on them.
 - **Scenarios:** in the shared lab only (`HomeAssistant/lab/run-nightly --only hearth`, see its README). The lab

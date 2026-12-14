@@ -1,3 +1,5 @@
 # The harness: fakes, the scenario runner and the stubs' fake household (docs/testing.md)
 aiohttp>=3.9
 PyYAML>=6
+# The unit layer runs ha_tests on every core (testing/unit.py)
+pytest-xdist>=3.6
