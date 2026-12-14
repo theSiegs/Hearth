@@ -90,6 +90,7 @@ from .limits import (
     without_app,
 )
 from .enforce import (
+    EVERY_SCHEDULE_HOLD,
     FAMILY_LINK,
     FAMILY_SAFETY,
     NINTENDO,
@@ -731,6 +732,9 @@ class Household:
         sensor names a window but none is on once the schedule's Sleep has been on for SLEEP_GAP_GRACE: Family Link
         didn't follow tonight (a sync that didn't take, a day off learned that morning), and Hearth covers the gap."""
         if self.schedule_lock(person) != "bedtime" or self.bedtime_lift.until(person) is not None:
+            return False
+        if (FAMILY_LINK, None) in self.bedtime_sync.follows_tonight(person):
+            # A parent's later bedtime in Family Link tonight, followed there only: its own bedtime locks the devices
             return False
         child = self.family_link_child(person)
         if child is None:
@@ -2999,6 +3003,13 @@ class Household:
         if self.schedule_lock(enforcer.person) != "bedtime":
             return set()
         lifted: set[str] = set()
+        # A parent's later bedtime tonight in that app, followed there only (bedtime_sync.follows_tonight): Hearth's
+        # Sleep waits for it there, and holds everything else at Hearth's bedtime
+        follows = self.bedtime_sync.follows_tonight(enforcer.person)
+        if enforcer.kind == FAMILY_SAFETY:
+            lifted |= {p for p in enforcer.platforms if (FAMILY_SAFETY, p) in follows}
+        elif enforcer.kind == FAMILY_LINK and (FAMILY_LINK, None) in follows:
+            lifted.add(EVERY_SCHEDULE_HOLD)
         for extra in self.device_extras.of(enforcer.person):
             if extra.kind != EXTRA_BEDTIME:
                 continue

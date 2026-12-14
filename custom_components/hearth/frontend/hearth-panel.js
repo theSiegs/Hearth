@@ -2387,7 +2387,9 @@ class HearthPanel extends HTMLElement {
           <button class="b sm ghost" data-action="sch-offer" data-offer="${esc(o.id)}" data-accept="0">Put ${at(o.was?.bedtime)} back</button></div>`;
       })
       .join("");
-    return `<div class="card s-bed"><div class="s-bedh"><h2 class="s-grow">Bedtime</h2>${pills}</div>${detail}
+    // Not kept in step with the apps yet (the review below waits for an adult): said up front, not only in the review
+    const notSynced = sync && sync.state !== "on" ? `<span class="s-pill bad" title="Family Link and Family Safety keep their own bedtimes until this is started">Not synced</span>` : "";
+    return `<div class="card s-bed"><div class="s-bedh"><h2 class="s-grow">Bedtime</h2>${notSynced}${pills}</div>${detail}
       <div class="s-tonight"><span class="s-t">Tonight</span><span class="s-grow">${tonight}</span><button class="b sm" data-action="sch-bed-open" data-scope="today">Change tonight</button></div>
       ${banner}<div class="s-bchips">${chips}</div>${this._schLate(kid)}${offers}${this._schReview(kid)}</div>`;
   }

@@ -1962,7 +1962,10 @@ Assistant was off, an unconfirmed one is written again. The sync runs each minut
 time at bedtime ends.
 
 **The first sync**, only after an adult confirms a preview. Every kid with a Family Link or Family Safety enforcer
-starts in `review`: nothing is written to the apps, and Home Assistant's bell says "Bedtimes can now be kept in step".
+starts in `review`: nothing is written to the apps, Home Assistant's bell says "Bedtimes can now be kept in step", and
+the Bedtime card shows a "Not synced" pill. A kid still waiting a day later gets a notice on the adults' phones
+("<name>'s bedtime isn't synced", `hearth_bedtime_sync_waiting_<person>`) with a Start button; it goes when the sync
+starts or there's nothing to sync.
 The Bedtime card shows, per weekday, the bedtime and wake each kid would get and how many nights and days each app
 gets; one button starts it (`hearth.sync_bedtimes`). The direction is chosen per kid and can be flipped:
 
@@ -1980,18 +1983,21 @@ sync writes the seven weekly slots and then switches it on (`familylink.enable_b
 Hearth's whole-device lock stays only as the cover for the gaps.
 
 **A change made in a parents' app** is an adult's: the latest change wins, Hearth never writes over it unasked, and it
-shows on the "?" ("Bedtime 10 PM tonight · changed in Family Link · 8:05 PM", `note_origin` kind `bedtime`).
+shows on the "?" ("Phone and tablet bedtime 10 PM tonight · changed in Family Link · 8:05 PM", or "Xbox bedtime …",
+`note_origin` kind `bedtime`). It's followed **in that app only**: Hearth's schedule doesn't move, so every other app
+and Hearth's own devices keep Hearth's bedtime (an Xbox change never moves the phones'). Hearth's own Sleep hold of
+what that app covers waits for the app's bedtime tonight (`BedtimeSync.follows_tonight`): that Family Safety
+platform, or for Family Link the schedule's app pauses and the whole-device gap cover.
 
 - A value is a parent's only when it was confirmed before, no write is pending, the last write is older than the
   quiet time (Family Link 3 minutes, Family Safety 1), the reading isn't Hearth's other writers' (a bedtime lift's
   moved start, extra time's moved end, Hearth's own today window of that weekday), and two readings a minute apart
   agree.
-- **Today's weekday changed** (Family Link's slot, or a Family Safety platform's day): tonight follows it
-  (`Week.change_today`, by the app; Family Link's end becomes tomorrow's wake), so every other service follows too,
-  and the app it came from isn't written tonight. Plus an **offer**: make it every week.
+- **Today's weekday changed** (Family Link's slot, or a Family Safety platform's day): tonight that app follows
+  it (it isn't written back tonight). Plus an **offer**: make it every week, for every app.
 - **Another weekday changed**: the offer only; still unanswered when that weekday comes, that night follows it.
-- **Tonight only in the app** (Family Link's window tonight changed, its weekly slot not): tonight follows it, no
-  offer.
+- **Tonight only in the app** (Family Link's window tonight changed, its weekly slot not): that app follows it
+  tonight, no offer.
 - **Family Link's bedtime switched off**: tonight's bedtime is lifted (as extra time at bedtime does, until the
   wake), and Hearth doesn't switch it back on. The Bedtime card says "Bedtime is switched off in Family Link" with
   "Turn it back on" (`hearth.sync_bedtimes` with `family_link_bedtime_on`). From the next night Hearth's own Sleep
@@ -2000,8 +2006,7 @@ shows on the "?" ("Bedtime 10 PM tonight · changed in Family Link · 8:05 PM", 
 
 An **offer** is `{id, person, via, platform, day, bedtime, wake, was {bedtime, wake}, adoptable, at}`, told once to
 the adults' phones with both answers as buttons. Accepting (`hearth.bedtime_offer`, `accept: true`) sets that weekday
-in Hearth's schedule (every other service follows); declining writes Hearth's back to that app. Either drops tonight's
-change the app's change made, and declining ends its `hearth.explain` origin line ("Bedtime 10:30 PM tonight ·
+in Hearth's schedule (every other service follows); declining writes Hearth's back to that app. Declining declining ends its `hearth.explain` origin line ("Bedtime 10:30 PM tonight ·
 changed in Family Safety · 12 AM · put back"). An adult changing that weekday in Hearth meanwhile answers it too
 (Hearth's wins). **Nobody answers:** 7 days after it was made (calendar days, so when its weekday comes again) the
 adults get a reminder with the same buttons (`hearth_bedtime_offer_<id>_reminder`), and 13 days after it's declined

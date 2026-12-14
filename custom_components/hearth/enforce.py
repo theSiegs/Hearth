@@ -119,6 +119,8 @@ FS_DOMAIN = "microsoft_family_safety"
 # What unlock_platform answers when Hearth's lock is gone without undoing anything: all fine
 UNLOCK_DONE = ("hold_expired", "left_parent_override", "not_locked", "bonus_kept")
 # What a Nintendo enforcer holds: the person's Switch (its entity is the Switch's Max screentime today)
+# What device_bedtime_of names to lift every one of an enforcer's schedule holds
+EVERY_SCHEDULE_HOLD = "*schedule"
 SWITCH = "Switch"
 # What a Family Link enforcer holds for All screen time: the child's devices, locked by a daily limit of 0 (never a
 # package name: those have dots)
@@ -1026,7 +1028,9 @@ class Enforcement:
                 if sleep_locks_devices_of and sleep_locks_devices_of(e.person):
                     scheduled.add(DEVICES)
             if device_bedtime_of:
-                scheduled -= device_bedtime_of(e)
+                lifted_here = device_bedtime_of(e)
+                # A Family Link bedtime followed tonight lifts all of the schedule's Sleep holds there
+                scheduled = set() if EVERY_SCHEDULE_HOLD in lifted_here else scheduled - lifted_here
             device_lifted = device_lifted_of(e) if device_lifted_of else set()
             if e.kind == FAMILY_SAFETY:
                 # An allow of Xbox apps while daily time locks the Xbox whole: every other Xbox app paused instead

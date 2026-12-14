@@ -370,6 +370,29 @@ async def test_nothing_is_written_before_an_adult_starts_it(
     assert apps.calls == []
 
 
+async def test_a_sync_left_waiting_a_day_is_told_on_the_adults_phones_until_it_starts(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """Owner, 2026-12-14: two kids' bedtimes were never kept in step because the review waited unseen."""
+    apps = await _set_up(hass, hass_client_no_auth, freezer, fl_slots={i: ("21:30", "07:00") for i in range(1, 8)})
+    key = f"{bs.WAITING_KEY}{SAM}"
+    await _tick(hass, freezer, apps)
+    attention = _household(hass).hub.attention
+    assert attention.item(key) is None
+    await _tick(hass, freezer, apps, 23 * 60)
+    assert attention.item(key) is None
+    await _tick(hass, freezer, apps, 61)
+    item = attention.item(key)
+    assert item is not None and item.phone and "isn't synced" in item.title
+    assert [(a.label, a.service, a.data) for a in item.actions] == [("Start", "hearth.sync_bedtimes", {"people": [SAM]})]
+    assert apps.calls == []
+    # Started: the notice goes, and the waiting clock with it
+    await _call(hass, "sync_bedtimes", {"people": [SAM]})
+    await _tick(hass, freezer, apps)
+    assert attention.item(key) is None
+    assert "waiting_since" not in _sync(hass).people[SAM]
+
+
 async def test_first_sync_writes_seven_slots_then_switches_family_link_s_bedtime_on(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:
@@ -564,14 +587,15 @@ async def test_a_parent_s_family_link_change_today_follows_tonight_with_an_offer
     await _tick(hass, freezer, apps, 5)
     await _parent_moves_monday(hass, freezer, apps)
     household = _household(hass)
-    today = household.week.data.today[SAM]
-    assert today["by"] == "family_link" and today["changes"][-1] == ["22:00", "sleep"]
+    # Followed in Family Link only: Hearth's schedule stays, so the Xbox, Windows and Hearth's TVs keep 21:00
+    assert household.week.data.today.get(SAM) is None
+    assert list(_sync(hass).follows_tonight(SAM)) == [("family_link", None)]
     offers = _sync(hass).offers
     assert len(offers) == 1 and offers[0]["day"] == "mon" and offers[0]["bedtime"] == "22:00"
     assert offers[0]["was"] == {"bedtime": "21:00", "wake": "07:00"}
-    # Family Link isn't written back; Family Safety follows tonight
+    # Family Link isn't written back; Family Safety isn't moved
     assert apps.fl() == []
-    assert [(d["end_hour"], d.get("today_only")) for d in apps.fs()] == [(22, True), (22, True)]
+    assert apps.fs() == []
     origins = household.origins_of(SAM)
     assert origins[0]["kind"] == "bedtime" and "changed in Family Link" in origins[0]["text"]
     for _ in range(10):
@@ -622,8 +646,8 @@ async def test_another_weekday_changed_is_an_offer_then_followed_on_that_day(
     freezer.move_to(datetime.combine(MONDAY + timedelta(days=2), datetime.min.time().replace(hour=9),
                                      dt_util.get_default_time_zone()))
     await _tick(hass, freezer, apps, 0)
-    today = _household(hass).week.data.today[SAM]
-    assert today["by"] == "family_link" and today["changes"][-1] == ["22:15", "sleep"]
+    assert _household(hass).week.data.today.get(SAM) is None
+    assert dt_util.as_local(_sync(hass).follows_tonight(SAM)[("family_link", None)]).strftime("%H:%M") == "22:15"
     assert apps.fl() == []
 
 
@@ -648,7 +672,7 @@ async def test_an_offer_nobody_answers_is_reminded_after_a_week_then_hearth_s_go
     assert [o["id"] for o in _sync(hass).offers] == [offer["id"]]
     reminder = _offer_notices(hass)[f"hearth_bedtime_offer_{offer['id']}_reminder"]
     assert "Still open" in reminder.text and "Put Hearth's back" in [a.label for a in reminder.actions]
-    assert _household(hass).week.data.today[SAM]["by"] == "family_link"
+    assert ("family_link", None) in _sync(hass).follows_tonight(SAM)
 
     # Before the third Monday: Hearth's goes back in Family Link, and the adults are told
     freezer.move_to(datetime.combine(MONDAY + timedelta(days=13), datetime.min.time().replace(hour=9),
@@ -664,7 +688,7 @@ async def test_an_offer_nobody_answers_is_reminded_after_a_week_then_hearth_s_go
     freezer.move_to(datetime.combine(MONDAY + timedelta(days=14), datetime.min.time().replace(hour=9),
                                      dt_util.get_default_time_zone()))
     await _tick(hass, freezer, apps, 0)
-    assert _household(hass).week.data.today.get(SAM) is None
+    assert _sync(hass).follows_tonight(SAM) == {}
 
 
 async def test_a_tonight_only_change_in_the_app_is_followed_without_an_offer(
@@ -676,7 +700,8 @@ async def test_a_tonight_only_change_in_the_app_is_followed_without_an_offer(
     apps.publish()
     await _tick(hass, freezer, apps)
     await _tick(hass, freezer, apps)
-    assert _household(hass).week.data.today[SAM]["changes"][-1] == ["21:45", "sleep"]
+    assert _household(hass).week.data.today.get(SAM) is None
+    assert dt_util.as_local(_sync(hass).follows_tonight(SAM)[("family_link", None)]).strftime("%H:%M") == "21:45"
     assert _sync(hass).offers == []
     assert apps.fl() == []
 
@@ -956,7 +981,7 @@ async def test_a_parent_s_family_safety_change_is_still_told_after_hearth_moved_
         ("family_safety", "Xbox", "mon", "23:00")
     ]
     said = _said_changed_in_an_app(hass)
-    assert len(said) == 1 and said[0].startswith("Bedtime 11 PM tonight · changed in Family Safety")
+    assert len(said) == 1 and said[0].startswith("Xbox bedtime 11 PM tonight · changed in Family Safety")
 
 
 async def test_a_parent_s_family_safety_change_follows_tonight_with_an_offer(
@@ -969,11 +994,27 @@ async def test_a_parent_s_family_safety_change_follows_tonight_with_an_offer(
     await _tick(hass, freezer, apps)
     await _tick(hass, freezer, apps)
     household = _household(hass)
-    today = household.week.data.today[SAM]
-    assert today["by"] == "family_safety" and today["changes"][-1] == ["22:30", "sleep"]
     assert [(o["platform"], o["bedtime"]) for o in _sync(hass).offers] == [("Xbox", "22:30")]
     said = _said_changed_in_an_app(hass)
-    assert len(said) == 1 and said[0].startswith("Bedtime 10:30 PM tonight · changed in Family Safety")
+    assert len(said) == 1 and said[0].startswith("Xbox bedtime 10:30 PM tonight · changed in Family Safety")
+    # Followed on the Xbox only (owner, 2026-12-14: an Xbox change used to move the phones' bedtime too). Hearth's
+    # schedule stays, so the phones (Family Link) and Windows keep 21:00, and Hearth's TVs keep their Sleep
+    assert household.week.data.today.get(SAM) is None
+    assert list(_sync(hass).follows_tonight(SAM)) == [("family_safety", "Xbox")]
+    assert not [c for c in apps.fl() if c.get("start_time", "").startswith("22")]
+    assert apps.fl_weekly[1] == ["21:00", "07:00"] and not apps.fl_override
+    assert apps.fs_weekly["Windows"]["monday"] == ["07:00", "21:00"]
+    # In Sleep (21:15): Hearth's Sleep hold lets the Xbox alone go on until 22:30; Windows is held
+    freezer.move_to(_at(MONDAY, 21, 15))
+    await _tick(hass, freezer, apps, 0)
+    [fs] = [e for e in enforce.enforcers_from_options(household.options) if e.kind == "family_safety"]
+    assert household._device_bedtime(fs) == {"Xbox"}
+    [fl_enforcer] = [e for e in enforce.enforcers_from_options(household.options) if e.kind == "family_link"]
+    assert household._device_bedtime(fl_enforcer) == set()
+    # After the Xbox's own bedtime, nothing is lifted
+    freezer.move_to(_at(MONDAY, 22, 31))
+    await _tick(hass, freezer, apps, 0)
+    assert household._device_bedtime(fs) == set()
 
 
 # The device lock as the gap cover (household.sleep_locks_devices)
