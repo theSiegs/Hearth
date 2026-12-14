@@ -62,6 +62,8 @@ PARENT_KEYS = {
     "suggest_push",
     "ask_notify_off",
     "ask_deep_link",
+    # A kid's YouTube band (youtube_band.py)
+    "youtube_band",
 }
 
 

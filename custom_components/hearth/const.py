@@ -108,6 +108,12 @@ CONF_SHARE_APP_DATA_OLD = "tile_exchange_share"
 CONF_VOICE_ASSISTANTS = "voice_assistants"
 # Options: {person: "kid" | "adult"}, set on Hearth's page
 CONF_ROLES = "roles"
+# Options: {person: "younger" | "older"}, set on Hearth's page: how strict HearthTube filters for a kid
+# (docs/contracts/youtube-band.md). Not set: younger. Adults have none
+CONF_YOUTUBE_BAND = "youtube_band"
+YOUTUBE_YOUNGER = "younger"
+YOUTUBE_OLDER = "older"
+YOUTUBE_BANDS = (YOUTUBE_YOUNGER, YOUTUBE_OLDER)
 # Options: {device_id: media_player entity}: a TV's own media player (the androidtv or cast one), for apps' tiles
 CONF_MEDIA_PLAYERS = "media_players"
 # Options: [{"entity_id", "person"}]: the person is locked while any of their lock entities is on

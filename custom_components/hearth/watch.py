@@ -109,6 +109,57 @@ def _readable(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# The summary's "New channels" line names this many, then counts the rest
+NEW_CHANNELS_NAMED = 5
+
+
+def _local_iso(ms: int) -> str:
+    return dt_util.as_local(dt_util.utc_from_timestamp(ms / 1000)).isoformat()
+
+
+def new_channels(entries: list[dict[str, Any]], since_ms: int) -> list[dict[str, Any]] | None:
+    """The channels first seen from [since_ms] on, in a person's log (oldest first): [{channel, channel_id, videos,
+    first}], oldest first. A channel is known when an earlier entry has its id or, when either has no id, its name.
+    None when the log doesn't reach back before [since_ms]: nothing to compare against
+    (docs/contracts/youtube-band.md)."""
+    if not entries or entries[0]["t"] >= since_ms:
+        return None
+    ids: set[str] = set()
+    names: set[str] = set()
+    names_without_id: set[str] = set()
+    found: dict[str, dict[str, Any]] = {}
+    for entry in entries:
+        cid = entry.get("cid") or ""
+        name = (entry.get("ch") or "").strip()
+        if entry["t"] < since_ms:
+            if cid:
+                ids.add(cid)
+            if name:
+                names.add(name)
+                if not cid:
+                    names_without_id.add(name)
+            continue
+        if not cid and not name:
+            continue
+        if (cid and cid in ids) or (name and (name in names_without_id or (not cid and name in names))):
+            continue
+        key = cid or f"name:{name}"
+        if key in found:
+            found[key]["videos"] += 1
+        else:
+            found[key] = {"channel": name, "channel_id": cid, "videos": 1, "first": _local_iso(entry["t"])}
+    return list(found.values())
+
+
+def new_channels_line(found: list[dict[str, Any]] | None) -> str | None:
+    """The summary's line for new channels; None when there are none."""
+    if not found:
+        return None
+    named = ", ".join(f"{c['channel'] or 'unknown'} ({c['videos']})" for c in found[:NEW_CHANNELS_NAMED])
+    more = len(found) - NEW_CHANNELS_NAMED
+    return f"New channels: {named}{f' and {more} more' if more > 0 else ''}."
+
+
 class WatchLog:
     """Every person's started videos and blocked lists, kept across restarts."""
 
@@ -263,6 +314,8 @@ class WatchLog:
             kind: [b for b in items if (b.get("blocked_at") or "") >= since.astimezone(dt_util.UTC).isoformat()]
             for kind, items in self.blocked(person).items()
         }
+        log = self.logs.get(person, [])
+        found = new_channels(log, int(since.timestamp() * 1000))
         return {
             "person": person,
             "name": name,
@@ -273,7 +326,10 @@ class WatchLog:
             "per_channel": channels,
             "per_day": dict(sorted(per_day.items())),
             "blocked_in_period": blocked_since,
-            "summary": _summary(name, days, entries, channels, blocked_since),
+            # Channels watched for the first time in the window, for the parents to see; null: the log is too short
+            "new_channels": found,
+            "log_since": _local_iso(log[0]["t"]) if log else None,
+            "summary": _summary(name, days, entries, channels, blocked_since, found),
         }
 
 
@@ -283,6 +339,7 @@ def _summary(
     entries: list[dict[str, Any]],
     channels: list[dict[str, Any]],
     blocked: dict[str, list[dict[str, Any]]],
+    found: list[dict[str, Any]] | None = None,
 ) -> str:
     """A few plain lines for a phone notification."""
     if not entries:
@@ -294,6 +351,8 @@ def _summary(
             f"from {len(channels)} channel{'s' if len(channels) != 1 else ''}.",
             f"Most: {top}.",
         ]
+    if line := new_channels_line(found):
+        lines.append(line)
     count = sum(len(items) for items in blocked.values())
     if count:
         lines.append(f"Blocked in that time: {count}.")

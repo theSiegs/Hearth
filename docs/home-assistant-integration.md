@@ -152,7 +152,11 @@ past the limit with a Parent PIN"), and an automation on the event can tell the 
 - **Read**: the person's **Last video started** sensor (its attributes hold the newest 50 and the blocked lists, kept
   out of history); `hearth.get_watch_log` (person, days, limit) answers the entries and lists; `hearth.watch_digest`
   (person or everyone, days, default 7) answers one document per kid: every entry, counts per channel and per day,
-  what was blocked in that time, and a readable `summary`.
+  what was blocked in that time, `new_channels` (channels watched for the first time in that window; `null` when the
+  log doesn't reach back before it) with `log_since`, and a readable `summary` (with a "New channels: ..." line when
+  there are any). See [youtube-band.md](contracts/youtube-band.md).
+- **YouTube band**: each kid is `younger` (the default) or `older` on Hearth's page (Family, Who's who). It only says
+  how strict HearthTube's filtering is, and it goes to the kid's devices in their person document.
 - **Weekly digest**: the blueprint `blueprints/automation/hearth/weekly_watch_digest.yaml` sends the summary (to the
   parents' phones, say) and hands the whole document, as JSON, to a reviewer (a conversation agent, say).
 - **Down**: `hearth.block_video` (an id or a YouTube link), `hearth.block_channel` (a `UC...` id or a `/channel/` link;

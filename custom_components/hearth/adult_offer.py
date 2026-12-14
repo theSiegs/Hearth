@@ -44,6 +44,7 @@ from homeassistant.util import dt as dt_util
 
 from .attention import ADMINS, NOTICE, Action, Item, async_note_admins
 from .const import CONF_KIND, CONF_LOCKS, CONF_ROLES, DOMAIN, KIND_MOBILE
+from . import youtube_band
 from .enforce import CONF_ENFORCE
 from .phones import user_apps
 from .sources import CONF_SOURCES
@@ -323,7 +324,9 @@ class AdultOffers:
         roles = {**entry.options.get(CONF_ROLES, {}), person: "adult"}
         self._mark(person, MADE)
         self.hub.attention.clear(offer_key(person), audience=ADMINS, phone=True)
-        self.hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_ROLES: roles})
+        self.hass.config_entries.async_update_entry(
+            entry, options=youtube_band.prune({**entry.options, CONF_ROLES: roles})
+        )
 
 
 def _hub(hass: HomeAssistant):

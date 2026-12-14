@@ -1,6 +1,6 @@
-# A kid's YouTube band and new channels watched (contract, proposed)
+# A kid's YouTube band and new channels watched (contract)
 
-Status: **proposed, not built**. It waits for the owner's yes on the boundary change. Owner and only writer: Hearth
+Status: built, not released yet (owner's yes, 2026-12-14). Owner and only writer: Hearth
 (rules about a person, [person-roles.md](person-roles.md)). Reader: HearthTube, through Hearth TV's provider and
 Glint. Vectors: [vectors/youtube-band.json](vectors/youtube-band.json).
 
@@ -14,7 +14,8 @@ parents' override.
 enforces nothing with it. What each band filters (card rules, channel score bars, the rabbit-hole brake numbers) is
 HearthTube's, in its own docs.
 
-**Set.** Per kid, in Configure > People (people options key `youtube_band`). It isn't set means `younger`. Adults
+**Set.** Per kid, on Hearth's page (Family, Who's who: the YouTube buttons beside a kid). It's stored in the options
+key `youtube_band`, `{person: "older"}`, through `hearth/config/set`. Not set means `younger`. Adults
 have none. A person who becomes an adult drops theirs. A person who becomes a kid starts at `younger`.
 
 **Sent.** Each kid's person document carries `youtube_band`, on every device that gets person documents:
@@ -58,6 +59,9 @@ as new again. It's about what a kid started in HearthTube, not what they watched
 asks, blocks or notifies on a new channel.
 
 ## Withdrawn (2026-12-14)
+
+Code: `household.py` (`youtube_band`), `youtube_band.py` (dropped for anyone not a kid), `watch.py`
+(`new_channels`). Tests: `ha_tests/test_youtube_band.py`, which runs the vectors.
 
 `youtube_allowed`, stored channel requests, and `answer_request`'s `allow` and `block` were withdrawn when the owner
 dropped channel gating. Carrying anything else to devices (Hearth TV's provider, Glint) is up to those projects:

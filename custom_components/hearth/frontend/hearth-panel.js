@@ -1367,6 +1367,13 @@ class HearthPanel extends HTMLElement {
         await this._setOption("roles", roles, `${this._personName(d.person)}: ${d.role || "not in Hearth"}`);
         return;
       }
+      case "youtube-band": {
+        const bands = { ...(cfg.youtube_band || {}) };
+        if (d.band === "older") bands[d.person] = "older";
+        else delete bands[d.person];
+        await this._setOption("youtube_band", bands, `${this._personName(d.person)}: YouTube ${d.band}`);
+        return;
+      }
       case "adult-offer": {
         // Make adult sets the role (the entry reloads with it); Not now: never asked again
         await this._service(
@@ -4915,6 +4922,16 @@ class HearthPanel extends HTMLElement {
     return Boolean(s && ((s.tv_profiles || []).length || (s.all?.used_minutes || 0) > 0));
   }
 
+  // A kid's YouTube band (docs/contracts/youtube-band.md): how strict HearthTube filters. Not set: younger
+  _youtubeBand(p) {
+    const band = (this._config.youtube_band || {})[p.id] === "older" ? "older" : "younger";
+    return `<div class="segmented" role="group" aria-label="${esc(p.name)}: YouTube filtering" title="How strict YouTube filtering is">
+        ${[["younger", "YouTube: younger"], ["older", "Older"]]
+          .map(([v, label]) => `<button class="${band === v ? "on" : ""}" data-action="youtube-band" data-person="${esc(p.id)}" data-band="${v}">${label}</button>`)
+          .join("")}
+      </div>`;
+  }
+
   _familyTab() {
     const cfg = this._config;
     const roles = cfg.roles || {};
@@ -4923,7 +4940,7 @@ class HearthPanel extends HTMLElement {
               ${[["kid", "Kid"], ["adult", "Adult"], ["", "Not in Hearth"]]
                 .map(([v, label]) => `<button class="${(roles[p.id] || "") === v ? "on" : ""}" data-action="role" data-person="${esc(p.id)}" data-role="${v}">${label}</button>`)
                 .join("")}
-            </div></li>`;
+            </div>${roles[p.id] === "kid" ? this._youtubeBand(p) : ""}</li>`;
     const persons = cfg.persons || [];
     const shown = persons.filter((p) => this._inHearth(p));
     const others = persons.filter((p) => !this._inHearth(p));

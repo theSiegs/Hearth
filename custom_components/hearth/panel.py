@@ -45,6 +45,8 @@ from .const import (
     CONF_PROFILES,
     CONF_PUSH_SERVER,
     CONF_ROLES,
+    CONF_YOUTUBE_BAND,
+    YOUTUBE_BANDS,
     CONF_CLIENT,
     CONF_VOICE_ASSISTANTS,
     DOMAIN,
@@ -70,7 +72,7 @@ from .limits import (
     slug,
 )
 from .notifications import clear_pairing
-from . import outside_apps
+from . import outside_apps, youtube_band
 from .client import locked
 from .play_area import CONF_PLAY_AREAS, KEYS as PLAY_AREA_KEYS, PLAY_AREAS_SCHEMA, is_puck, play_areas
 from .places import CONF_PLACES, FAVORITES, MAX_FAVORITES, MAX_NAME, RESERVED, SCHOOLS, TRACKERS
@@ -335,6 +337,7 @@ def config_document(hass: HomeAssistant, hub) -> dict[str, Any]:
         "title": hub.entry.title,
         "persons": persons,
         "roles": roles,
+        "youtube_band": dict(options.get(CONF_YOUTUBE_BAND, {})),
         "profiles": dict(options.get(CONF_PROFILES, {})),
         "seen_profiles": household.seen_profiles(),
         "devices": devices,
@@ -466,6 +469,8 @@ _PERSON = cv.entity_domain("person")
 _ID = vol.All(cv.string, vol.Match(r"^[a-z0-9_]{1,64}$"))
 OPTION_SCHEMAS: dict[str, Any] = {
     CONF_ROLES: vol.Schema({_PERSON: vol.In(ROLES)}),
+    # A kid's YouTube band (youtube_band.py): an adult's, or anyone not a kid, is dropped on saving
+    CONF_YOUTUBE_BAND: vol.Schema({_PERSON: vol.In(YOUTUBE_BANDS)}),
     CONF_PROFILES: vol.Schema({vol.Match(OPTION_KEY): _PERSON}),
     CONF_GROUPS: [
         vol.Schema({vol.Required("id"): _ID, vol.Required("name"): cv.string, "apps": [cv.string], "category": cv.string})
@@ -631,6 +636,8 @@ def ws_config_set(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     if key == CONF_SUGGEST_PUSH:
         # The older offer_more (moved into suggest_push when the household loads) mustn't come back with it
         options.pop(CONF_OFFER_MORE, None)
+    if key in (CONF_ROLES, CONF_YOUTUBE_BAND):
+        options = youtube_band.prune(options)
     hass.config_entries.async_update_entry(hub.entry, options=options)
     connection.send_result(msg["id"])
 

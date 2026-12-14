@@ -38,6 +38,7 @@ from .const import (
     CONF_PERSON,
     CONF_PROFILES,
     CONF_ROLES,
+    CONF_YOUTUBE_BAND,
     CONTRACT,
     DOMAIN,
     EVENT_BUDGET_REACHED,
@@ -45,6 +46,8 @@ from .const import (
     KIND_MOBILE,
     KIND_TV,
     SIGNAL_PEOPLE,
+    YOUTUBE_OLDER,
+    YOUTUBE_YOUNGER,
 )
 from .apps import (
     CONF_APP_WATCH,
@@ -546,6 +549,13 @@ class Household:
     def youtube_people(self) -> list[str]:
         """The people with a TV profile: whose videos started can come up, and who can have YouTube blocks."""
         return sorted({p for p in self.profile_people().values() if p})
+
+    def youtube_band(self, person: str) -> str | None:
+        """How strict HearthTube filters for the person (docs/contracts/youtube-band.md): "older" only when set so,
+        else "younger"; None for an adult."""
+        if self.options.get(CONF_ROLES, {}).get(person) == "adult":
+            return None
+        return YOUTUBE_OLDER if self.options.get(CONF_YOUTUBE_BAND, {}).get(person) == YOUTUBE_OLDER else YOUTUBE_YOUNGER
 
     def device_person(self, device_id: str) -> str | None:
         return self.hub.devices.get(device_id, {}).get(CONF_PERSON)
@@ -2210,6 +2220,8 @@ class Household:
             **({"request": ask.device_view()} if (ask := self.hub.asks.latest_for(person)) else {}),
             # What a parent blocked here, for HearthTube in the person's kids profiles (a TV's Hearth passes it on)
             "youtube_blocks": self.watch.blocks_document(person),
+            # How strict HearthTube filters for a kid: "younger" or "older" (docs/contracts/youtube-band.md)
+            **({"youtube_band": band} if (band := self.youtube_band(person)) else {}),
             # Their own allows that end on a place: "ends when you get home". Never where they are
             **({"allow_ends": ends} if (ends := self._allow_ends(person)) else {}),
             # School time an adult took off, today and later (the TV's "No School time today")
