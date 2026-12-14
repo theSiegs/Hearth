@@ -115,6 +115,10 @@ SEVERAL = "several"
 # A parent's change only after Hearth's last write is this old (Family Link's poll is one to five minutes)
 FL_QUIET = timedelta(minutes=3)
 FS_QUIET = QUIET_AFTER_CALL
+# An offer nobody answered: a reminder after a week, and Hearth's own value back in the app before its weekday comes a
+# third time (so it follows the app twice at most)
+OFFER_REMIND_DAYS = 7
+OFFER_EXPIRE_DAYS = 13
 # Two readings this far apart must agree before a differing value is a parent's change
 AGREE = timedelta(minutes=1)
 # A written value no reading shows after this long didn't take
@@ -481,6 +485,7 @@ class BedtimeSync:
             self.reconcile()
 
     async def _sync_person(self, person: str, record: dict[str, Any], now: datetime) -> None:
+        self._offers_aging(person, now)
         self._offers_due(person, now)
         days = self._days(person)
         nights, windows = baseline(days, self.household.week.data.modes)
@@ -952,6 +957,51 @@ class BedtimeSync:
             self.offers.remove(offer)
             self._clear(f"hearth_bedtime_offer_{offer['id']}")
 
+    def _offers_aging(self, person: str, now: datetime) -> None:
+        """An offer nobody answered doesn't follow the app week after week: a reminder OFFER_REMIND_DAYS days after it
+        was made (calendar days, so on its weekday), and OFFER_EXPIRE_DAYS days after Hearth's own value goes back in
+        the app, as "Put Hearth's back" does, and the adults are told."""
+        for offer in [o for o in self.offers if o["person"] == person]:
+            made = dt_util.parse_datetime(offer.get("at") or "")
+            if made is None:
+                # An offer from before "at" was kept: counted from now
+                offer["at"] = now.isoformat()
+                continue
+            age = (now.date() - dt_util.as_local(made).date()).days
+            name, day = self.household.person_name(person), _long(offer["day"])
+            app = VIA_NAMES[offer["via"]] + (f" ({offer['platform']})" if offer.get("platform") else "")
+            if age >= OFFER_EXPIRE_DAYS and not offer.get("expiring"):
+                offer["expiring"] = True
+                self.hass.loop.call_soon(self._expire_offer, offer["id"], f"{name}'s {day} bedtime: nobody answered "
+                                         f"the change made in {app}, so Hearth's schedule is back there.")
+            elif age >= OFFER_REMIND_DAYS and not offer.get("reminded"):
+                offer["reminded"] = now.isoformat()
+                ends = dt_util.as_local(made) + timedelta(days=OFFER_EXPIRE_DAYS)
+                text = (f"Still open: {name}'s {day} bedtime was changed in {app} ({_say(offer.get('bedtime'))}). "
+                        f"Unless you choose, Hearth's schedule goes back there on {ends.strftime('%A')}.")
+                actions = (
+                    (Action("keep", f"Every {day}", "hearth.bedtime_offer", {"id": offer["id"], "accept": True}),)
+                    if offer.get("adoptable") else ()
+                ) + (Action("back", "Put Hearth's back", "hearth.bedtime_offer", {"id": offer["id"], "accept": False}),)
+                self._notify(Item(f"hearth_bedtime_offer_{offer['id']}_reminder", text, title="Bedtime changed in an app",
+                                  audience=ADULTS, actions=actions, about={"person": person}, once=True))
+
+    @callback
+    def _expire_offer(self, offer_id: str, text: str) -> None:
+        if not any(o["id"] == offer_id for o in self.offers):
+            return
+        try:
+            answer = self.answer(offer_id, False)
+        except Exception:  # noqa: BLE001 - tried again at the next sync
+            _LOGGER.exception("An unanswered bedtime offer couldn't be put back")
+            for offer in self.offers:
+                if offer["id"] == offer_id:
+                    offer.pop("expiring", None)
+            return
+        self._clear(f"hearth_bedtime_offer_{offer_id}_reminder")
+        self._notify(Item(f"hearth_bedtime_offer_{offer_id}_expired", text, title="Bedtime changed in an app",
+                          audience=ADULTS, about={"person": answer["person"]}, once=True))
+
     def _offers_due(self, person: str, now: datetime) -> None:
         """An offer still open when its weekday comes: that night follows the app's change."""
         today = now.date().isoformat()
@@ -1003,9 +1053,13 @@ class BedtimeSync:
         today = week.data.today.get(person)
         if today and today.get("by") == offer["via"]:
             week.resume([person])
+        if not accept:
+            # Its line in hearth.explain ("Bedtime 10:30 PM tonight · changed in Family Safety") is over
+            self.household.end_origins(person, "bedtime", offer["via"])
         self._unhold_tonight(person, target)
         self.offers.remove(offer)
         self._clear(f"hearth_bedtime_offer_{offer['id']}")
+        self._clear(f"hearth_bedtime_offer_{offer['id']}_reminder")
         self._fire(person, "offer_answered", offer["via"], offer.get("platform"), WEEKLY, offer.get("slot"), None,
                    "accepted" if accept else "declined")
         self.hass.bus.async_fire(

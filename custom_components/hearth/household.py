@@ -135,6 +135,7 @@ from .native_limits import NativeLimits
 from . import family_link as fl
 from .todos import ChoreBook
 from .schedule import Scheduler
+from . import late_devices
 from .weekly import EVENT_MODE, Now, Week, mode_closed, mode_lock
 from .watch import WatchLog
 from .pause import (
@@ -339,6 +340,8 @@ class Household:
         self.allows = Allows(hass, hub.entry.entry_id)
         self.grants = Grants(hass, hub.entry.entry_id)
         self.device_extras = DeviceExtras(hass, hub.entry.entry_id)
+        self._late_pending = False
+        self._late_checked: datetime | None = None
         self.history = History(hass, hub.entry.entry_id)
         self.sync = NativeSync(hass, self, hub.entry.entry_id)
         # Family Link's daily limit kept as a backstop above Hearth's own numbers (backstop.py)
@@ -1523,6 +1526,7 @@ class Household:
         self.allows.prune()
         self.grants.prune()
         self._prune_device_extras()
+        self._schedule_late_devices(now)
         # A parent's changes in their own apps first: they lift what they came from
         self.sync.detect()
         # Hearth's own app limits used up today (app_limits.py), held with the rest below
@@ -3084,6 +3088,34 @@ class Household:
             self.sync.give_device(person, extra.id, until, None, None, switch=target.removeprefix("nintendo:"))
         return extra
 
+    def _schedule_late_devices(self, now: datetime) -> None:
+        """Tonight's late devices (late_devices.py) due now and not yet given: given just after this recompute, as
+        hearth.allow would, once a minute at most."""
+        if not late_devices.rules(self.options) or self._late_pending:
+            return
+        minute = now.replace(second=0, microsecond=0)
+        if self._late_checked == minute:
+            return
+        self._late_checked = minute
+        if late_devices.due(self, now, self.device_extras.given):
+            self._late_pending = True
+            self.hass.loop.call_soon(self._give_late_devices)
+
+    @callback
+    def _give_late_devices(self) -> None:
+        self._late_pending = False
+        for item in late_devices.due(self, dt_util.now(), self.device_extras.given):
+            # Marked first: an error or an adult's allow_end doesn't give it again tonight
+            self.device_extras.mark_given(item.key)
+            until = dt_util.as_local(item.until)
+            try:
+                self.add_device_extra(
+                    item.person, item.target, EXTRA_BEDTIME, ALL, until=until,
+                    reason=f"Every night until {until.strftime('%H:%M')}",
+                )
+            except Exception as err:  # noqa: BLE001 - one device that can't take it doesn't stop the others
+                _LOGGER.warning("Late device %s for %s not given tonight: %s", item.target, item.person, err)
+
     def end_device_extras(self, extra_id: str | None, people: list[str] | None, target: str | None) -> list[str]:
         ended = self.device_extras.end(extra_id, people, target)
         for extra in ended:
@@ -3314,6 +3346,13 @@ class Household:
         self.limits.add_origin(person, record)
         return record
 
+    def end_origins(self, person: str, kind: str, source: str, by: str | None = None) -> None:
+        """Today's origins of [kind] from [source] are over (a bedtime changed in an app that Hearth's schedule took back):
+        a client strikes them, and a bedtime's text says it was put back."""
+        for record in list(self.limits.data.origins.get(person, [])):
+            if record.get("kind") == kind and record.get("source") == source and record.get("id"):
+                self.limits.end_origin(person, record["id"], by)
+
     def origins_of(self, person: str) -> list[dict[str, Any]]:
         """Today's origins of the person's statuses, newest first, each with its text, and whether it can be ended:
         {endable, end: {service: hearth.end_grant, data: {origin_id}} | None}: ending one ends exactly that grant
@@ -3333,7 +3372,8 @@ class Household:
                         record.get("detail") or "", record.get("source") or "hearth", record.get("by"),
                         say_clock(local.hour, local.minute) if local else None,
                         verb="changed" if record.get("kind") == "bedtime" else "added",
-                    ),
+                    )
+                    + (" · put back" if record.get("kind") == "bedtime" and ended_at else ""),
                     "endable": endable,
                     "end": {"service": "hearth.end_grant", "data": {"origin_id": origin_id}} if endable else None,
                     # Ended (ISO; by: the adult's name when known): a client drops or strikes it. A bonus that was

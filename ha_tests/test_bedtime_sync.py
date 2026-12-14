@@ -594,6 +594,9 @@ async def test_putting_hearth_s_back_writes_the_slot_again(
     await _tick(hass, freezer, apps)
     assert apps.fl("weekly") == [{"child_id": CHILD, "start_time": "21:00", "end_time": "07:00", "day": "1"}]
     assert _household(hass).week.data.today.get(SAM) is None
+    # hearth.explain's line for the app's change says it's over, not "Bedtime 10 PM tonight" as if it held
+    [origin] = [o for o in _household(hass).origins_of(SAM) if o["kind"] == "bedtime"]
+    assert origin["ended_at"] is not None and origin["text"].endswith("· put back")
     for _ in range(5):
         await _tick(hass, freezer, apps)
     assert len(apps.fl("weekly")) == 1
@@ -618,6 +621,46 @@ async def test_another_weekday_changed_is_an_offer_then_followed_on_that_day(
     today = _household(hass).week.data.today[SAM]
     assert today["by"] == "family_link" and today["changes"][-1] == ["22:15", "sleep"]
     assert apps.fl() == []
+
+
+def _offer_notices(hass) -> dict:
+    return {i.key: i for i in _household(hass).hub.attention.items() if i.key.startswith("hearth_bedtime_offer_")}
+
+
+async def test_an_offer_nobody_answers_is_reminded_after_a_week_then_hearth_s_goes_back(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """An unanswered offer used to follow the app every week without a word (owner, 2026-12-14)."""
+    apps = await _started(hass, hass_client_no_auth, freezer)
+    await _tick(hass, freezer, apps, 5)
+    await _parent_moves_monday(hass, freezer, apps)
+    [offer] = _sync(hass).offers
+    assert set(_offer_notices(hass)) == {f"hearth_bedtime_offer_{offer['id']}"}
+
+    # The next Monday: still open, followed tonight, and a reminder
+    freezer.move_to(datetime.combine(MONDAY + timedelta(days=7), datetime.min.time().replace(hour=9),
+                                     dt_util.get_default_time_zone()))
+    await _tick(hass, freezer, apps, 0)
+    assert [o["id"] for o in _sync(hass).offers] == [offer["id"]]
+    reminder = _offer_notices(hass)[f"hearth_bedtime_offer_{offer['id']}_reminder"]
+    assert "Still open" in reminder.text and "Put Hearth's back" in [a.label for a in reminder.actions]
+    assert _household(hass).week.data.today[SAM]["by"] == "family_link"
+
+    # Before the third Monday: Hearth's goes back in Family Link, and the adults are told
+    freezer.move_to(datetime.combine(MONDAY + timedelta(days=13), datetime.min.time().replace(hour=9),
+                                     dt_util.get_default_time_zone()))
+    await _tick(hass, freezer, apps, 0)
+    await _tick(hass, freezer, apps)
+    assert _sync(hass).offers == []
+    notices = _offer_notices(hass)
+    assert set(notices) == {f"hearth_bedtime_offer_{offer['id']}_expired"}
+    assert "Hearth's schedule is back" in notices[f"hearth_bedtime_offer_{offer['id']}_expired"].text
+    assert apps.fl("weekly")[-1] == {"child_id": CHILD, "start_time": "21:00", "end_time": "07:00", "day": "1"}
+    # The third Monday is Hearth's own
+    freezer.move_to(datetime.combine(MONDAY + timedelta(days=14), datetime.min.time().replace(hour=9),
+                                     dt_util.get_default_time_zone()))
+    await _tick(hass, freezer, apps, 0)
+    assert _household(hass).week.data.today.get(SAM) is None
 
 
 async def test_a_tonight_only_change_in_the_app_is_followed_without_an_offer(

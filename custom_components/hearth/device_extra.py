@@ -90,16 +90,19 @@ class DeviceExtras:
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"hearth.device_extra.{entry_id}")
         self.extras: dict[str, DeviceExtra] = {}
         self.day: str | None = None
+        # Late devices given today (late_devices.py), so each is given once a night even when an adult ends it
+        self.given: set[str] = set()
 
     async def async_load(self) -> None:
         stored = await self._store.async_load() or {}
         self.day = stored.get("day")
+        self.given = set(stored.get("given") or [])
         for raw in stored.get("extras", []):
             if (extra := DeviceExtra.from_dict(raw)) is not None:
                 self.extras[extra.id] = extra
 
     def _data(self) -> dict[str, Any]:
-        return {"day": self.day, "extras": [e.to_dict() for e in self.extras.values()]}
+        return {"day": self.day, "extras": [e.to_dict() for e in self.extras.values()], "given": sorted(self.given)}
 
     def _save(self) -> None:
         self._store.async_delay_save(self._data, 5)
@@ -131,6 +134,10 @@ class DeviceExtras:
         now = now or dt_util.now()
         today = now.date().isoformat()
         gone = [k for k, e in self.extras.items() if e.until <= now or self.day != today]
+        new_day = self.day != today
+        if new_day and self.given:
+            self.given = set()
+            self._save()
         self.day = today
         for key in gone:
             del self.extras[key]
@@ -159,3 +166,7 @@ class DeviceExtras:
         if ended:
             self._save()
         return ended
+
+    def mark_given(self, key: str) -> None:
+        self.given.add(key)
+        self._save()

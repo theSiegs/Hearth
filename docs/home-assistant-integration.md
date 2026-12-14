@@ -1059,9 +1059,19 @@ An adult lets someone use an app or a group for a while, whatever would hold it:
     nothing else".
   - a Switch: the schedule's Sleep hold of the Switch is let go (a budget's or a pause's hold stays). No extra
     playing time, and the Switch's own bedtime alarm (set in the Nintendo app) isn't moved.
-  Example: bedtime at 9 PM, and an automation that lifts it on a kid's TVs until 10 PM each night. `kind` is
-  `bedtime` in `device_extras`; `hearth.allow_end` with the `device` (or the id) ends it.
+  Example: bedtime at 9 PM, and the kid's TVs open until 10 PM: Late devices (next) does that every night. `kind`
+  is `bedtime` in `device_extras`; `hearth.allow_end` with the `device` (or the id) ends it.
   Each shows in the summary's `device_extras`, in `hearth.explain` (`device_extras`) and as a contract 2 line.
+- **Late devices.** A kid's devices kept open past bedtime every night until a time, e.g. every Hearth TV until
+  22:00 while the kid's phones and tablets stop at bedtime. The option `late_devices` (the Bedtime card's "After
+  bedtime" row, or `hearth/config/set`): `{person: {devices: [target id, or "hearth:tvs" for each Hearth TV of
+  theirs that night], until: "HH:MM", days: ["mon".."sun"] (every day when left out)}}`. Each night each device gets
+  the bedtime lift above (`hearth.allow` with `device` and `bedtime: true`, reason "Every night until 22:00"):
+  - from an hour before tonight's bedtime in Hearth's schedule (noon when the schedule has none tonight), so the
+    early-morning Sleep is never lifted; not at all when tonight's bedtime is at or after the until time;
+  - once a night: an adult who ends it (`hearth.allow_end`) ends it for that night, and it's given again the next;
+  - until that evening's time at most: it never runs past midnight;
+  - a device that isn't the kid's (any more) is skipped. An adult in `roles` gets none.
 - Bedtime, School time itself and a family pause still lock the person. An allow lifts Hearth's holds, not those
   locks: a TV can't open one app through a lock without a change on the TV, and Family Link's own bedtime still locks
   the phone. To lift School time, take it off (`hearth.school_time_off`).
@@ -1991,7 +2001,12 @@ shows on the "?" ("Bedtime 10 PM tonight · changed in Family Link · 8:05 PM", 
 An **offer** is `{id, person, via, platform, day, bedtime, wake, was {bedtime, wake}, adoptable, at}`, told once to
 the adults' phones with both answers as buttons. Accepting (`hearth.bedtime_offer`, `accept: true`) sets that weekday
 in Hearth's schedule (every other service follows); declining writes Hearth's back to that app. Either drops tonight's
-change the app's change made. An adult changing that weekday in Hearth meanwhile answers it too (Hearth's wins).
+change the app's change made, and declining ends its `hearth.explain` origin line ("Bedtime 10:30 PM tonight ·
+changed in Family Safety · 12 AM · put back"). An adult changing that weekday in Hearth meanwhile answers it too
+(Hearth's wins). **Nobody answers:** 7 days after it was made (calendar days, so when its weekday comes again) the
+adults get a reminder with the same buttons (`hearth_bedtime_offer_<id>_reminder`), and 13 days after it's declined
+for them, which puts Hearth's back in that app, and they're told (`hearth_bedtime_offer_<id>_expired`). So an
+unanswered offer follows the app twice at most, never week after week.
 
 **Extra time at bedtime and other writers.** While extra time lifts a kid's bedtime, sync doesn't write Family Link's
 tonight entry for them (weekly slots are still written); when the lift ends, it writes tonight's only if what the lift
