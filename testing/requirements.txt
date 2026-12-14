@@ -1,0 +1,3 @@
+# The harness: fakes, the scenario runner and the stubs' fake household (docs/testing.md)
+aiohttp>=3.9
+PyYAML>=6

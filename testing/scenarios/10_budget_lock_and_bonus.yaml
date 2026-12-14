@@ -1,0 +1,31 @@
+name: budget_lock_and_bonus
+description: Sam's daily time runs out, Hearth locks the phone through Family Link's daily limit, and a bonus opens it again
+timeout: 420
+steps:
+  - use: kids_family_link
+  - fake: {path: /control/familylink/usage, json: {child_id: "100000000000000000002", device_id: samphone01, package: com.example.blocks, minutes: 40}}
+  - call: {service: homeassistant.update_entity, data: {entity_id: sensor.sam_family_link_daily_screen_time}}
+  - call: {service: hearth.set_budget, data: {person: person.lab_hearth_sam, group: all, minutes: 10}}
+  - eventually:
+      timeout: 180
+      steps:
+        - call: {service: hearth.explain, data: {person: person.lab_hearth_sam, group: all}, response: true, save: ex}
+        - expect: {value: $ex.allowed, equals: false}
+  # Hearth's lock: today's limit 0 on every device that takes one (the TV doesn't)
+  - eventually:
+      timeout: 120
+      steps:
+        - call: {service: homeassistant.update_entity, data: {entity_id: sensor.sam_phone_daily_limit}}
+        - state: {entity: sensor.sam_phone_daily_limit, save: limit}
+        - expect: {value: $limit.state, equals: "0"}
+        - state: {entity: binary_sensor.sam_phone_daily_limit_reached, save: reached}
+        - expect: {value: $reached.state, equals: "on"}
+  - call: {service: hearth.add_bonus, data: {person: person.lab_hearth_sam, minutes: 60}}
+  - eventually:
+      timeout: 180
+      steps:
+        - call: {service: hearth.explain, data: {person: person.lab_hearth_sam, group: all}, response: true, save: ex2}
+        - expect: {value: $ex2.allowed, equals: true}
+        - call: {service: homeassistant.update_entity, data: {entity_id: sensor.sam_phone_daily_limit}}
+        - state: {entity: sensor.sam_phone_daily_limit, save: limit2}
+        - expect: {value: $limit2.state, not_equals: "0"}

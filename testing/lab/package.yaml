@@ -1,0 +1,9 @@
+# Hearth's lab package (docs/testing.md): the people the scenarios use. Everything is lab_hearth_ prefixed, as the
+# lab asks, and made up: Alex is the adult, Sam and Robin the kids (Robin's Family Link tablet is newly supervised).
+person:
+  - name: Alex
+    id: lab_hearth_alex
+  - name: Sam
+    id: lab_hearth_sam
+  - name: Robin
+    id: lab_hearth_robin

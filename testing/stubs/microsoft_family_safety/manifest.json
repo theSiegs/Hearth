@@ -1,0 +1,11 @@
+{
+  "domain": "microsoft_family_safety",
+  "name": "Microsoft Family Safety (lab stub)",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/theSiegs/Hearth/blob/master/docs/testing.md",
+  "iot_class": "local_polling",
+  "requirements": [],
+  "version": "2.3.0"
+}

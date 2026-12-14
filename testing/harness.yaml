@@ -1,0 +1,70 @@
+# Hearth's harness for the overnight lab (schema 1: HomeAssistant/lab/README.md; docs/testing.md here).
+schema: 1
+name: hearth
+description: Hearth (screen time, schedules, approvals) with stub parental-control integrations and a fake household
+
+integrations:
+  - domain: hearth
+    path: custom_components/hearth
+  # Stubs of the public parental-control integrations Hearth sits on: same domains, services and entities as Hearth
+  # uses them, backed by the household fake below. The real ones are never in the lab.
+  - domain: familylink
+    path: testing/stubs/familylink
+  - domain: microsoft_family_safety
+    path: testing/stubs/microsoft_family_safety
+  - domain: nintendo_parental_controls
+    path: testing/stubs/nintendo_parental_controls
+
+depends_on: []
+ha_versions: ["2026.12"]
+budget_minutes: 30
+
+fakes:
+  # The household: supervised kids, their devices, apps, usage, limits, School time, bedtime, pauses and overrides,
+  # Xbox and Switch; one state for the three stubs, with Family Link's quirks (testing/fakes/household/)
+  - name: hearth-household
+    port: 18100
+    command: python -m testing.fakes.household --port 18100 --seed $LAB_SEED
+    requirements: testing/requirements.txt
+    ready: /health
+  # ntfy, for push.py's "changed" pings to phones
+  - name: hearth-ntfy
+    port: 18101
+    command: python -m testing.fakes.ntfy --port 18101
+    requirements: testing/requirements.txt
+    ready: /health
+
+config_entries:
+  # The stubs first, so Hearth finds them when it loads
+  - domain: familylink
+    title: Lab Family Link
+    flow:
+      # Polls every 15 s and keeps a failed poll's data 60 s (the real one: 60 s and 15 min), so scenarios run quick
+      - base_url: http://127.0.0.1:18100
+        scan_seconds: 15
+        cache_seconds: 60
+  - domain: microsoft_family_safety
+    title: Lab Family Safety
+    flow:
+      - base_url: http://127.0.0.1:18100
+  - domain: nintendo_parental_controls
+    title: Lab Nintendo
+    flow:
+      - base_url: http://127.0.0.1:18100
+  - domain: hearth
+    title: Lab home
+    flow:
+      - name: Lab home
+
+lab_config: testing/lab/package.yaml
+
+unit:
+  python: "3.14"
+  setup: pip install -r ha_tests/requirements.txt -r testing/requirements.txt
+  run: python -m testing.unit
+  timeout_minutes: 20
+
+scenarios:
+  setup: pip install -r testing/requirements.txt
+  run: python -m testing.scenarios --junit $RESULTS/scenarios.xml
+  timeout_minutes: 20

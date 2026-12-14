@@ -1,0 +1,23 @@
+# Sam and Robin as kids on Family Link (the stub), each counted from Family Link's own screen time, with room to
+# spare: a scenario lowers what it tests. Home Assistant keeps Hearth's settings between scenarios; this puts them
+# back each time.
+steps:
+  - wait: {entity: sensor.sam_family_link_daily_screen_time, not_null: true, timeout: 90}
+  - ws: {msg: {type: hearth/config/set, key: roles, value: {person.lab_hearth_alex: adult, person.lab_hearth_sam: kid, person.lab_hearth_robin: kid}}}
+  - ws:
+      msg:
+        type: hearth/config/set
+        key: enforce
+        value:
+          - {kind: family_link, person: person.lab_hearth_sam, entity_id: sensor.sam_family_link_daily_screen_time}
+          - {kind: family_link, person: person.lab_hearth_robin, entity_id: sensor.robin_family_link_daily_screen_time}
+  - ws:
+      msg:
+        type: hearth/config/set
+        key: sources
+        value:
+          - {id: lab_sam_fl, entity_id: sensor.sam_family_link_daily_screen_time, person: person.lab_hearth_sam}
+          - {id: lab_robin_fl, entity_id: sensor.robin_family_link_daily_screen_time, person: person.lab_hearth_robin}
+  - call: {service: hearth.set_budget, data: {person: person.lab_hearth_sam, group: all, minutes: 600}}
+  - call: {service: hearth.set_budget, data: {person: person.lab_hearth_robin, group: all, minutes: 600}}
+  - call: {service: hearth.set_budget, data: {person: person.lab_hearth_sam, group: youtube, no_limit: true}}

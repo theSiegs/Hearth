@@ -1,0 +1,15 @@
+name: tv_pair_status_ask
+description: A Hearth TV pairs (approved as the lab's administrator), posts its status, and a kid's ask for more time is answered
+timeout: 300
+steps:
+  - use: kids_family_link
+  - tv: {device: labtv1, name: Lab TV, do: pair}
+  - tv:
+      device: labtv1
+      do: status
+      profiles: {p1: {name: Sam, kids: true, apps: {com.thesiegs.hearthtube: 600}}}
+      playing: com.thesiegs.hearthtube
+      save: doc
+  - expect: {value: $doc, not_null: true}
+  - tv: {device: labtv1, do: ask, profile: p1, group: all, minutes: 15, save: asked}
+  - expect: {value: $asked, not_null: true}

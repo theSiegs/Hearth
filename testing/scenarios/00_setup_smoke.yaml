@@ -1,0 +1,28 @@
+name: setup_smoke
+description: The stubs load with the household's kids, and Hearth takes roles, an enforcer and a budget
+timeout: 180
+steps:
+  - wait: {entity: sensor.sam_family_link_daily_screen_time, not_null: true, timeout: 60}
+  - state: {entity: switch.sam_family_link_school_time, save: school}
+  - expect: {value: $school.state, in: ["on", "off"]}
+  - state: {entity: sensor.sam_phone_daily_limit, save: limit}
+  - expect: {value: $limit.attributes.device_id, equals: samphone01}
+  # Robin's tablet is newly supervised: no time data yet, so its limit reads unknown with no `enabled`
+  - state: {entity: sensor.robin_tablet_daily_limit, save: robin_tab}
+  - expect: {value: $robin_tab.state, equals: unknown}
+  - expect: {value: $robin_tab.attributes.enabled, is_null: true}
+  # The Google TV has no lock: no device switch
+  - state: {entity: switch.sam_tv, save: tv_switch}
+  - expect: {value: $tv_switch, is_null: true}
+  - ws: {msg: {type: hearth/config/set, key: roles, value: {person.lab_hearth_alex: adult, person.lab_hearth_sam: kid, person.lab_hearth_robin: kid}}}
+  - ws:
+      msg:
+        type: hearth/config/set
+        key: enforce
+        value:
+          - {kind: family_link, person: person.lab_hearth_sam, entity_id: sensor.sam_family_link_daily_screen_time}
+          - {kind: family_link, person: person.lab_hearth_robin, entity_id: sensor.robin_family_link_daily_screen_time}
+  - call: {service: hearth.set_budget, data: {person: person.lab_hearth_sam, group: all, minutes: 600}}
+  - call: {service: hearth.explain, data: {person: person.lab_hearth_sam, group: all}, response: true, save: ex}
+  - expect: {value: $ex.person, equals: person.lab_hearth_sam}
+  - expect: {value: $ex.today_left, at_least: 1}

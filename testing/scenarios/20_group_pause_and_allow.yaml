@@ -1,0 +1,29 @@
+name: group_pause_and_allow
+description: Sam's YouTube time runs out, Hearth pauses YouTube in Family Link (one setting per app), and an allow gives the saved setting back
+timeout: 420
+steps:
+  - use: kids_family_link
+  - call: {service: hearth.set_budget, data: {person: person.lab_hearth_sam, group: youtube, minutes: 5}}
+  - fake: {path: /control/familylink/usage, json: {child_id: "100000000000000000002", device_id: samphone01, package: com.google.android.youtube, minutes: 20}}
+  - call: {service: homeassistant.update_entity, data: {entity_id: sensor.sam_family_link_daily_screen_time}}
+  - eventually:
+      timeout: 180
+      steps:
+        - call: {service: hearth.explain, data: {person: person.lab_hearth_sam, app: com.google.android.youtube}, response: true, save: ex}
+        - expect: {value: $ex.allowed, equals: false}
+        - call: {service: homeassistant.update_entity, data: {entity_id: sensor.sam_family_link_apps_with_time_limits}}
+        - state: {entity: sensor.sam_family_link_apps_with_time_limits, save: limited}
+        - expect: {value: $limited.attributes.paused_apps, json_contains: '"package": "com.google.android.youtube"'}
+  # Other apps keep going: the daily time isn't out
+  - call: {service: hearth.explain, data: {person: person.lab_hearth_sam, app: com.example.drawing}, response: true, save: other}
+  - expect: {value: $other.allowed, equals: true}
+  - call: {service: hearth.allow, data: {people: [person.lab_hearth_sam], group: youtube, reason: lab}, response: true, save: allowed}
+  - eventually:
+      timeout: 180
+      steps:
+        - call: {service: hearth.explain, data: {person: person.lab_hearth_sam, app: com.google.android.youtube}, response: true, save: ex2}
+        - expect: {value: $ex2.allowed, equals: true}
+        - call: {service: homeassistant.update_entity, data: {entity_id: sensor.sam_family_link_apps_with_time_limits}}
+        - state: {entity: sensor.sam_family_link_apps_with_time_limits, save: limited2}
+        - expect: {value: $limited2.attributes, json_lacks: '"package": "com.google.android.youtube", "pause_intact"'}
+  - call: {service: hearth.allow_end, data: {people: [person.lab_hearth_sam], group: youtube}}

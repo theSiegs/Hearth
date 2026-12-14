@@ -1,0 +1,23 @@
+name: read_outage_recovery
+description: Family Link stops answering; its entities go unavailable after the cache, Hearth keeps answering, and everything comes back by itself
+timeout: 420
+steps:
+  - use: kids_family_link
+  - fake: {path: /control/fail, json: {scope: familylink.read, mode: outage}}
+  - eventually:
+      timeout: 180
+      every: 10
+      steps:
+        - call: {service: homeassistant.update_entity, data: {entity_id: sensor.sam_family_link_daily_screen_time}}
+        - state: {entity: sensor.sam_family_link_daily_screen_time, save: down}
+        - expect: {value: $down.state, equals: unavailable}
+  - call: {service: hearth.explain, data: {person: person.lab_hearth_sam, group: all}, response: true, save: ex}
+  - expect: {value: $ex.person, equals: person.lab_hearth_sam}
+  - fake: {path: /control/fail, json: {scope: familylink.read, mode: none}}
+  - eventually:
+      timeout: 120
+      every: 10
+      steps:
+        - call: {service: homeassistant.update_entity, data: {entity_id: sensor.sam_family_link_daily_screen_time}}
+        - state: {entity: sensor.sam_family_link_daily_screen_time, save: up}
+        - expect: {value: $up.state, not_equals: unavailable}

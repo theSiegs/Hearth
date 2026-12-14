@@ -1,0 +1,19 @@
+name: newly_supervised_device
+description: Robin runs out of time; Family Link refuses the daily limit on a newly supervised tablet, and Hearth counts the lock done on the phone (it steps down, no error loop)
+timeout: 420
+steps:
+  - use: kids_family_link
+  - fake: {path: /control/familylink/usage, json: {child_id: "100000000000000000003", device_id: robinphone01, package: com.example.blocks, minutes: 40}}
+  - call: {service: homeassistant.update_entity, data: {entity_id: sensor.robin_family_link_daily_screen_time}}
+  - call: {service: hearth.set_budget, data: {person: person.lab_hearth_robin, group: all, minutes: 10}}
+  - eventually:
+      timeout: 180
+      steps:
+        - call: {service: homeassistant.update_entity, data: {entity_id: sensor.robin_phone_daily_limit}}
+        - state: {entity: binary_sensor.robin_phone_daily_limit_reached, save: reached}
+        - expect: {value: $reached.state, equals: "on"}
+  - state: {entity: sensor.robin_tablet_daily_limit, save: tablet}
+  - expect: {value: $tablet.state, equals: unknown}
+  - call: {service: hearth.explain, data: {person: person.lab_hearth_robin, group: all}, response: true, save: ex}
+  - expect: {value: $ex.allowed, equals: false}
+  - call: {service: hearth.set_budget, data: {person: person.lab_hearth_robin, group: all, minutes: 600}}

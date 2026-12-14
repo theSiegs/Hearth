@@ -1,0 +1,11 @@
+{
+  "domain": "familylink",
+  "name": "Family Link (lab stub)",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/theSiegs/Hearth/blob/master/docs/testing.md",
+  "iot_class": "local_polling",
+  "requirements": [],
+  "version": "0.1.0"
+}
