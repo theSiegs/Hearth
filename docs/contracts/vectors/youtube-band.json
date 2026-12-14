@@ -1,0 +1,86 @@
+{
+  "contract": "youtube-band.md",
+  "status": "proposed",
+  "band_sent": [
+    {"name": "kid not set", "role": "kid", "option": null, "person_document": {"youtube_band": "younger"}},
+    {"name": "kid younger", "role": "kid", "option": "younger", "person_document": {"youtube_band": "younger"}},
+    {"name": "kid older", "role": "kid", "option": "older", "person_document": {"youtube_band": "older"}},
+    {"name": "adult, stale option ignored", "role": "adult", "option": "older", "person_document": {}}
+  ],
+  "band_read_by_device": [
+    {"name": "older", "person_document": {"youtube_band": "older"}, "band": "older"},
+    {"name": "younger", "person_document": {"youtube_band": "younger"}, "band": "younger"},
+    {"name": "missing (older Hearth)", "person_document": {}, "band": "younger"},
+    {"name": "null", "person_document": {"youtube_band": null}, "band": "younger"},
+    {"name": "unknown value", "person_document": {"youtube_band": "teen"}, "band": "younger"},
+    {"name": "wrong case", "person_document": {"youtube_band": "Older"}, "band": "younger"}
+  ],
+  "new_channels": [
+    {
+      "name": "one new, one known",
+      "now": "2026-12-14T18:00:00-05:00",
+      "days": 7,
+      "log": [
+        {"t": "2026-11-30T16:00:00-05:00", "ch": "Paper Planes Lab", "cid": "UCaaaaaaaaaaaaaaaaaaaaaa"},
+        {"t": "2026-12-09T16:00:00-05:00", "ch": "Paper Planes Lab", "cid": "UCaaaaaaaaaaaaaaaaaaaaaa"},
+        {"t": "2026-12-10T16:00:00-05:00", "ch": "Cardboard Engineering", "cid": "UCbbbbbbbbbbbbbbbbbbbbbb"},
+        {"t": "2026-12-12T16:00:00-05:00", "ch": "Cardboard Engineering", "cid": "UCbbbbbbbbbbbbbbbbbbbbbb"}
+      ],
+      "log_since": "2026-11-30T16:00:00-05:00",
+      "new_channels": [
+        {"channel": "Cardboard Engineering", "channel_id": "UCbbbbbbbbbbbbbbbbbbbbbb", "videos": 2, "first": "2026-12-10T16:00:00-05:00"}
+      ],
+      "summary_line": "New channels: Cardboard Engineering (2)."
+    },
+    {
+      "name": "known by name only (no channel id on the old entry) is still known",
+      "now": "2026-12-14T18:00:00-05:00",
+      "days": 7,
+      "log": [
+        {"t": "2026-12-01T16:00:00-05:00", "ch": "Ocean Animals", "cid": ""},
+        {"t": "2026-12-11T16:00:00-05:00", "ch": "Ocean Animals", "cid": ""}
+      ],
+      "log_since": "2026-12-01T16:00:00-05:00",
+      "new_channels": [],
+      "summary_line": null
+    },
+    {
+      "name": "log starts inside the window: nothing to compare against",
+      "now": "2026-12-14T18:00:00-05:00",
+      "days": 7,
+      "log": [
+        {"t": "2026-12-10T16:00:00-05:00", "ch": "Easy Piano", "cid": "UCcccccccccccccccccccccc"}
+      ],
+      "log_since": "2026-12-10T16:00:00-05:00",
+      "new_channels": null,
+      "summary_line": null
+    },
+    {
+      "name": "empty log",
+      "now": "2026-12-14T18:00:00-05:00",
+      "days": 7,
+      "log": [],
+      "log_since": null,
+      "new_channels": null,
+      "summary_line": null
+    },
+    {
+      "name": "more than five new: five names, then the rest counted, oldest first",
+      "now": "2026-12-14T18:00:00-05:00",
+      "days": 7,
+      "log": [
+        {"t": "2026-12-01T10:00:00-05:00", "ch": "Known", "cid": "UCdddddddddddddddddddddd"},
+        {"t": "2026-12-08T10:00:00-05:00", "ch": "C1", "cid": "UC1111111111111111111111"},
+        {"t": "2026-12-09T10:00:00-05:00", "ch": "C2", "cid": "UC2222222222222222222222"},
+        {"t": "2026-12-10T10:00:00-05:00", "ch": "C3", "cid": "UC3333333333333333333333"},
+        {"t": "2026-12-11T10:00:00-05:00", "ch": "C4", "cid": "UC4444444444444444444444"},
+        {"t": "2026-12-12T10:00:00-05:00", "ch": "C5", "cid": "UC5555555555555555555555"},
+        {"t": "2026-12-13T10:00:00-05:00", "ch": "C6", "cid": "UC6666666666666666666666"},
+        {"t": "2026-12-14T10:00:00-05:00", "ch": "C7", "cid": "UC7777777777777777777777"}
+      ],
+      "log_since": "2026-12-01T10:00:00-05:00",
+      "new_channels_count": 7,
+      "summary_line": "New channels: C1 (1), C2 (1), C3 (1), C4 (1), C5 (1) and 2 more."
+    }
+  ]
+}
