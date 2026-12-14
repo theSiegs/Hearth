@@ -22,9 +22,13 @@ def main(argv: list[str]) -> int:
     # ~1700 tests that each start a Home Assistant: one after another they take longer than the lab gives the layer,
     # so they run on every core when pytest-xdist is there (testing/requirements.txt)
     parallel = ["-n", "auto"] if importlib.util.find_spec("xdist") is not None and "-n" not in argv else []
+    # A test that hangs (a real timer, the network) fails alone with its traceback after this long, instead of
+    # the whole run being killed with no name
+    timeout = (["--timeout", "120"] if importlib.util.find_spec("pytest_timeout") is not None
+               and not any(a.startswith("--timeout") for a in argv) else [])
     # ha_tests import each other by name, so they run from their own folder
     code = subprocess.call(
-        [*base, *parallel, f"--junitxml={results / 'unit.xml'}", *argv], cwd=ROOT / "ha_tests"
+        [*base, *parallel, *timeout, f"--junitxml={results / 'unit.xml'}", *argv], cwd=ROOT / "ha_tests"
     )
     code |= subprocess.call(
         # The harness's tests are plain pytest: Home Assistant's plugin (autouse async fixtures) stays out

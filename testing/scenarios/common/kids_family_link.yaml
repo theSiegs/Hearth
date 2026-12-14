@@ -4,6 +4,8 @@
 steps:
   - wait: {entity: sensor.sam_family_link_daily_screen_time, not_null: true, timeout: 90}
   - ws: {msg: {type: hearth/config/set, key: roles, value: {person.lab_hearth_alex: adult, person.lab_hearth_sam: kid, person.lab_hearth_robin: kid}}}
+  # YouTube is a household's own pool, not a built-in one: a fresh Hearth has none
+  - ws: {msg: {type: hearth/config/set, key: groups, value: [{id: youtube, name: YouTube, apps: [com.google.android.youtube]}]}}
   - ws:
       msg:
         type: hearth/config/set
