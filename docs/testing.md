@@ -84,7 +84,8 @@ Hearth works around each of these, so the fake reproduces them:
   bonus succeeds even when it never shows.
 - **Lists** are cut to Home Assistant's attribute budget (`truncated: true`). The empty Always-allowed and
   without-limits lists have no attributes.
-- **Polling.** The stub polls every `scan_seconds` (60 in real use, 15 in the lab). It keeps the last data for
+- **Polling.** The stub polls every `scan_seconds` (60 in real use, 15 in the lab; Family Safety's 300, also 15 in
+  the lab). It keeps the last data for
   `cache_seconds` after a failed poll (15 minutes in real use, 60 s in the lab), and after that its entities go
   unavailable.
 
@@ -133,6 +134,7 @@ What the scenarios cover:
 | `50_write_failure_recovery` | A refused write (500): Hearth retries by itself |
 | `60_read_outage_recovery` | The service is down: entities go unavailable, Hearth keeps answering, and everything comes back |
 | `70_tv_pair_status_ask` | A Hearth TV pairs, posts its status and asks for time |
+| `80_xbox_games_lock_and_bonus` | Games run out → Family Safety locks the Xbox → a games bonus gives it back |
 
 ## Running it
 

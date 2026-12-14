@@ -47,10 +47,12 @@ config_entries:
     title: Lab Family Safety
     flow:
       - base_url: http://127.0.0.1:18100
+        scan_seconds: 15
   - domain: nintendo_parental_controls
     title: Lab Nintendo
     flow:
       - base_url: http://127.0.0.1:18100
+        scan_seconds: 15
   - domain: hearth
     title: Lab home
     flow:

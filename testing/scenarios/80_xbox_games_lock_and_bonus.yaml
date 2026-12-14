@@ -1,0 +1,43 @@
+name: xbox_games_lock_and_bonus
+description: Sam's games run out, Hearth locks the Xbox through Family Safety, and a games bonus gives it back
+timeout: 420
+steps:
+  - use: kids_family_link
+  - wait: {entity: sensor.sam_account_info, not_null: true, timeout: 90}
+  - ws:
+      msg:
+        type: hearth/config/set
+        key: enforce
+        value:
+          - {kind: family_link, person: person.lab_hearth_sam, entity_id: sensor.sam_family_link_daily_screen_time}
+          - {kind: family_link, person: person.lab_hearth_robin, entity_id: sensor.robin_family_link_daily_screen_time}
+          - {kind: family_safety, person: person.lab_hearth_sam, entity_id: sensor.sam_account_info, platforms: [Xbox]}
+  - ws:
+      msg:
+        type: hearth/config/set
+        key: sources
+        value:
+          - {id: lab_sam_fl, entity_id: sensor.sam_family_link_daily_screen_time, person: person.lab_hearth_sam}
+          - {id: lab_robin_fl, entity_id: sensor.robin_family_link_daily_screen_time, person: person.lab_hearth_robin}
+          - {id: lab_sam_xbox, entity_id: sensor.sam_xbox_screen_time, person: person.lab_hearth_sam, group: games}
+  - call: {service: hearth.set_budget, data: {person: person.lab_hearth_sam, group: games, minutes: 5}}
+  - fake: {path: /control/microsoft_family_safety/usage, json: {account_id: "1000000000000002", platform: Xbox, minutes: 20}}
+  - call: {service: homeassistant.update_entity, data: {entity_id: sensor.sam_xbox_screen_time}}
+  - eventually:
+      timeout: 240
+      every: 10
+      steps:
+        - call: {service: hearth.explain, data: {person: person.lab_hearth_sam, group: games}, response: true, save: ex}
+        - expect: {value: $ex.allowed, equals: false}
+        - call: {service: homeassistant.update_entity, data: {entity_id: binary_sensor.sam_xbox_allowed_now}}
+        - state: {entity: binary_sensor.sam_xbox_allowed_now, save: xbox}
+        - expect: {value: $xbox.state, equals: "off"}
+  - call: {service: hearth.add_bonus, data: {person: person.lab_hearth_sam, minutes: 60, group: games}}
+  - eventually:
+      timeout: 240
+      every: 10
+      steps:
+        - call: {service: homeassistant.update_entity, data: {entity_id: binary_sensor.sam_xbox_allowed_now}}
+        - state: {entity: binary_sensor.sam_xbox_allowed_now, save: xbox2}
+        - expect: {value: $xbox2.state, equals: "on"}
+  - call: {service: hearth.set_budget, data: {person: person.lab_hearth_sam, group: games, no_limit: true}}
