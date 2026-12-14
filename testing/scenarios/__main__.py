@@ -110,7 +110,12 @@ def check(actual: Any, spec: dict[str, Any], saved: dict[str, Any], what: str) -
         if ok is None:
             raise StepFailed(f"unknown test {test}")
         if not ok():
-            raise StepFailed(f"{what}: {test} {wanted!r}, got {actual!r}")
+            # The whole saved answer it came from (hearth.explain's blocked_by, say), so a failure says why
+            ref = spec.get("value")
+            whole = ""
+            if isinstance(ref, str) and ref.startswith("$") and (name := ref[1:].split(".")[0]) in saved:
+                whole = f" (${name}: {json.dumps(saved[name], default=str)[:1500]})"
+            raise StepFailed(f"{what}: {test} {wanted!r}, got {actual!r}{whole}")
 
 
 class Runner:
