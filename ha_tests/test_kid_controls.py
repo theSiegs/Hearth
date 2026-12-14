@@ -286,7 +286,9 @@ async def test_any_user_may_ask_and_nothing_changes(hass: HomeAssistant, hass_re
     assert {s.entity_id: s.state for s in hass.states.async_all()} == before
 
 
-async def test_a_change_is_announced_once_with_a_new_version(hass: HomeAssistant) -> None:
+async def test_a_change_is_announced_once_with_a_new_version(hass: HomeAssistant, monkeypatch) -> None:
+    # A delay that only the test's own clock reaches: a busy machine's real second mustn't announce it early
+    monkeypatch.setattr(kid_controls, "CHANGE_DELAY", 60.0)
     await _house(hass)
     events = async_capture_events(hass, kid_controls.EVENT_KID_CONTROLS_CHANGED)
     first = (await _ask(hass, ["light.kitchen"]))["version"]
@@ -295,7 +297,7 @@ async def test_a_change_is_announced_once_with_a_new_version(hass: HomeAssistant
     entities.async_update_entity("lock.front_door", labels={LABEL})
     await hass.async_block_till_done()
     assert events == []
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=2))
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=61))
     await hass.async_block_till_done()
     assert len(events) == 1 and events[0].data["version"] > first
     answer = await _ask(hass, ["light.kitchen"])
@@ -304,7 +306,7 @@ async def test_a_change_is_announced_once_with_a_new_version(hass: HomeAssistant
     # A scene's members changing is a change; its state alone isn't
     hass.states.async_set("scene.movie", "unknown", {"entity_id": ["light.kitchen"]})
     await hass.async_block_till_done()
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=4))
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=61))
     await hass.async_block_till_done()
     assert len(events) == 2
     hass.states.async_set("scene.movie", "2026-12-13T08:00:00", {"entity_id": ["light.kitchen"]})
