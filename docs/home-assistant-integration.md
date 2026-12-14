@@ -2168,7 +2168,10 @@ Family Link's time entities, and kept when it was turned off in case they read u
 half day), and at once pins today's window to those hours (`set_school_time`, scope `today`). Each minute it checks
 the devices' `schooltime_end` and pins again until they say the pinned end; then it's done. A kid whose window has
 ended is left for the next school day. Switched on or pinned, it waits two minutes before doing either again (Family
-Link is read once a minute).
+Link is read once a minute). Because the switch goes on before the pin, the devices' sensors can show now-23:59 for
+up to about 15 seconds after a put-back, until the next Family Link refresh (Google itself has it for a fraction of a
+second): read `schooltime_end` a minute later. Family Link's restore path (weekly on, today's overrides deleted, no
+now-23:59) would avoid it, but no familylink service exposes it; not worth one for a cosmetic gap (decided 2026-12-14).
 
 **Checks.** At 06:00 a School time that should be off and isn't is turned off again, and the adults are told what
 didn't apply (a limit not raised to the day's budget, too, Family Safety's by platform). At the watchdog time (10:00 by default) on a school
