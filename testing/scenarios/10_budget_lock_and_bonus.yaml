@@ -3,6 +3,7 @@ description: Sam's daily time runs out, Hearth locks the phone through Family Li
 timeout: 420
 steps:
   - use: kids_family_link
+  - set: {name: given, value: 0}
   - fake: {path: /control/familylink/usage, json: {child_id: "100000000000000000002", device_id: samphone01, package: com.example.blocks, minutes: 40}}
   - call: {service: homeassistant.update_entity, data: {entity_id: sensor.sam_family_link_daily_screen_time}}
   - call: {service: hearth.set_budget, data: {person: person.lab_hearth_sam, group: all, minutes: 10}}
@@ -20,7 +21,9 @@ steps:
         - expect: {value: $limit.state, equals: "0"}
         - state: {entity: binary_sensor.sam_phone_daily_limit_reached, save: reached}
         - expect: {value: $reached.state, equals: "on"}
-  - call: {service: hearth.add_bonus, data: {person: person.lab_hearth_sam, minutes: 60}}
+  # Big: the lab's Home Assistant keeps the day's counted minutes from earlier runs, so a small bonus can be used up already
+  - call: {service: hearth.add_bonus, data: {person: person.lab_hearth_sam, minutes: 600}}
+  - set: {name: given, value: -600}
   - eventually:
       timeout: 180
       steps:
@@ -29,3 +32,6 @@ steps:
         - call: {service: homeassistant.update_entity, data: {entity_id: sensor.sam_phone_daily_limit}}
         - state: {entity: sensor.sam_phone_daily_limit, save: limit2}
         - expect: {value: $limit2.state, not_equals: "0"}
+# The bonus is the day's: taken back so the next scenarios start without it (0 when it was never given)
+cleanup:
+  - call: {service: hearth.add_bonus, data: {person: person.lab_hearth_sam, minutes: $given}}

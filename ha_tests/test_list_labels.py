@@ -28,6 +28,8 @@ async def test_a_hand_edit_is_put_back_and_other_labels_stay(hass: HomeAssistant
     await _kids(hass, hass_client_no_auth)
     labels = lr.async_get(hass)
     other = labels.async_create("location_lake")
+    # Home Assistant 2026.12 on takes only labels that exist: the hand edit's other list kind is made first
+    labels.async_create("list_private")
     registry = er.async_get(hass)
     registry.async_update_entity(SAM_LIST, labels={"list_owner_robin", "list_private", "owner_robin", other.label_id})
     await hass.async_block_till_done()

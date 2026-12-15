@@ -12,7 +12,7 @@ from typing import Any
 
 from testing.lab_client import Lab, LabError
 
-CLIENT = {"id": "hearth_tv", "version": "2026.12.06", "contract": 3}
+CLIENT = {"id": "com.thesiegs.hearth", "version": "2026.12.06", "contract": 3}
 
 
 class FakeTV:

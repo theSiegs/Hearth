@@ -30,3 +30,5 @@ steps:
         - expect: {value: $on_again.state, equals: "on"}
         - state: {entity: binary_sensor.sam_phone_school_time_active, save: pinned}
         - expect: {value: $pinned.attributes.schooltime_end, contains: $end}
+cleanup:
+  - call: {service: hearth.school_time_off_cancel, data: {people: [person.lab_hearth_sam], date: $today.date}}

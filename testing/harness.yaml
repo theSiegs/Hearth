@@ -62,7 +62,8 @@ lab_config: testing/lab/package.yaml
 
 unit:
   python: "3.14"
-  setup: pip install -r ha_tests/requirements.txt -r testing/requirements.txt
+  # Home Assistant 2026.12.2, as the house runs (testing/requirements_unit.txt); the lab's compat shim fits the plugin
+  setup: pip install -q --no-deps -r testing/requirements_unit.txt && pip install -q -r testing/requirements.txt
   run: python -m testing.unit
   timeout_minutes: 20
 

@@ -11,7 +11,7 @@ A scenario is YAML: name, description, and steps. Each step is one key:
     wait:   {entity: sensor.x, state: "on", attribute: name, equals: value, timeout: 120}
     expect: {value: $ex.allowed, equals: false}   # or not_equals, in, contains, is_null, not_null, truthy, falsy
     fake:   {path: /control/fail, json: {...}, save: name}       # the household fake; get: true for a GET
-    tv:     {device: tv1, do: pair|status|video|ask, ...}        # a fake Hearth TV (testing/fakes/hearth_tv.py)
+    tv:     {device: labtv001, do: pair|status|video|ask, ...}        # a fake Hearth TV (testing/fakes/hearth_tv.py)
     sleep:  3
     set:    {name: end, value: "@now+120"}                      # saves a value (worked out once)
     skip_if: {value: $today.iso, in: [6, 7]}                    # the rest is skipped (JUnit skipped) when it holds
@@ -151,7 +151,16 @@ class Runner:
         }
         self.tvs = {}
         await self.fake("/control/reset", {"seed": self.seed, "tz": str(tz)})
-        await self.steps(scenario.get("steps", []), saved)
+        try:
+            await self.steps(scenario.get("steps", []), saved)
+        finally:
+            # What the scenario changed in Home Assistant for the day (a bonus, a pause) is taken back even when it
+            # failed, so it can't leak into the next scenario; a cleanup that fails is only logged
+            for index, step in enumerate(scenario.get("cleanup", []), 1):
+                try:
+                    await self.steps([step], saved, f"cleanup{index}.")
+                except Exception as err:  # noqa: BLE001
+                    print(f"  cleanup {index} failed: {err}")
 
     async def steps(self, steps: list[dict[str, Any]], saved: dict[str, Any], where: str = "") -> None:
         for index, step in enumerate(steps, 1):

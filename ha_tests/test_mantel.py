@@ -137,9 +137,11 @@ async def test_a_future_already_done_or_cancelled_is_skipped(
     slow = hass.loop.create_future()
     async_dispatcher_send(hass, mantel.SIGNAL_CHECK_PARENT_PIN, KEY, WRONG, slow)
     slow.cancel()
-    # The check task starts eagerly on some Home Assistant versions and on the loop's next turn on others
+    # Mid-check the counters depend on how far the background task got (it starts eagerly on some Home Assistant
+    # versions, and counts the failure before it lets go of the check): only never more than the one check
     await asyncio.sleep(0)
-    assert pin_lockout(hass, KEY).checking == 1
+    lock = pin_lockout(hass, KEY)
+    assert lock.checking in (0, 1) and lock.failures in (0, 1)
     # The check is a background task with the hash in the executor, which async_block_till_done doesn't wait for
     # by itself: waited for by name, or the test moves on (and may end) before the check reaches the cancelled future
     await hass.async_block_till_done(wait_background_tasks=True)

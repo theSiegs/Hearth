@@ -27,3 +27,5 @@ steps:
         - state: {entity: sensor.sam_family_link_apps_with_time_limits, save: limited2}
         - expect: {value: $limited2.attributes, json_lacks: '"package": "com.google.android.youtube", "pause_intact"'}
   - call: {service: hearth.allow_end, data: {people: [person.lab_hearth_sam], group: youtube}}
+cleanup:
+  - call: {service: hearth.allow_end, data: {people: [person.lab_hearth_sam], group: youtube}}

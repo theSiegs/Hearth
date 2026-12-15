@@ -3,6 +3,7 @@ description: Sam's games run out, Hearth locks the Xbox through Family Safety, a
 timeout: 420
 steps:
   - use: kids_family_link
+  - set: {name: given, value: 0}
   - wait: {entity: sensor.sam_account_info, not_null: true, timeout: 90}
   - ws:
       msg:
@@ -32,7 +33,8 @@ steps:
         - call: {service: homeassistant.update_entity, data: {entity_id: binary_sensor.sam_xbox_allowed_now}}
         - state: {entity: binary_sensor.sam_xbox_allowed_now, save: xbox}
         - expect: {value: $xbox.state, equals: "off"}
-  - call: {service: hearth.add_bonus, data: {person: person.lab_hearth_sam, minutes: 60, group: games}}
+  - call: {service: hearth.add_bonus, data: {person: person.lab_hearth_sam, minutes: 600, group: games}}
+  - set: {name: given, value: -600}
   - eventually:
       timeout: 240
       every: 10
@@ -41,3 +43,5 @@ steps:
         - state: {entity: binary_sensor.sam_xbox_allowed_now, save: xbox2}
         - expect: {value: $xbox2.state, equals: "on"}
   - call: {service: hearth.set_budget, data: {person: person.lab_hearth_sam, group: games, no_limit: true}}
+cleanup:
+  - call: {service: hearth.add_bonus, data: {person: person.lab_hearth_sam, minutes: $given, group: games}}
