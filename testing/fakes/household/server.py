@@ -15,6 +15,8 @@ Scenarios and tests:
 from __future__ import annotations
 
 from datetime import datetime
+import json
+import sys
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -25,6 +27,14 @@ from testing.fakes.household import data
 from testing.fakes.household.familylink import FamilyLink, FamilyLinkError
 
 DOMAINS = ("familylink", "microsoft_family_safety", "nintendo_parental_controls")
+
+
+def trace(what: str, body: Any, outcome: Any) -> None:
+    """One line on stdout for every write and control call (the lab keeps it as fake-hearth-household.log), so a
+    failed scenario shows who changed what and when. Reads aren't logged: the stubs poll every 15 s."""
+    stamp = datetime.now().astimezone().isoformat(timespec="milliseconds")
+    print(f"{stamp} {what} {json.dumps(body, default=str)[:600]} -> {json.dumps(outcome, default=str)[:300]}",
+          file=sys.stdout, flush=True)
 
 
 class Household:
@@ -78,19 +88,24 @@ def make_app(seed: int) -> web.Application:
 
     async def call(request: web.Request) -> web.Response:
         domain, found = model(request)
+        what = f"{domain}.{request.match_info['service']}"
         if mode := failures.take(f"{domain}.write", domain):
+            trace(what, None, f"scripted failure {mode}")
             return await fail_response(mode)
         body = await request.json()
         household.use_tz(body.pop("tz", None))
         try:
             result = found.call(request.match_info["service"], body)
         except FamilyLinkError as err:
+            trace(what, body, {"error": str(err)})
             return web.json_response({"error": str(err), "kind": err.kind}, status=400)
         except Exception as err:  # noqa: BLE001 - other models raise their own kinds the same way
             kind = getattr(err, "kind", None)
             if kind is None:
                 raise
+            trace(what, body, {"error": str(err)})
             return web.json_response({"error": str(err), "kind": kind}, status=400)
+        trace(what, body, result)
         return web.json_response({"result": result})
 
     async def reset(request: web.Request) -> web.Response:
@@ -98,6 +113,7 @@ def make_app(seed: int) -> web.Application:
         household.use_tz(body.get("tz"))
         household.reset(int(body.get("seed", household.seed)))
         failures.clear()
+        trace("control.reset", body, household.seed)
         return web.json_response({"ok": True, "seed": household.seed})
 
     async def knob(request: web.Request) -> web.Response:
@@ -112,10 +128,14 @@ def make_app(seed: int) -> web.Application:
         domain, found = model(request)
         body = await _json(request)
         household.use_tz(body.pop("tz", None))
+        what = f"control.{domain}.{request.match_info['action']}"
         try:
-            return web.json_response(found.parent(request.match_info["action"], body))
+            result = found.parent(request.match_info["action"], body)
         except Exception as err:  # noqa: BLE001
+            trace(what, body, {"error": str(err)})
             return web.json_response({"error": str(err)}, status=400)
+        trace(what, body, result)
+        return web.json_response(result)
 
     async def state(_request: web.Request) -> web.Response:
         return web.json_response(household.data)

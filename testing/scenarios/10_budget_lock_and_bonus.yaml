@@ -1,6 +1,6 @@
 name: budget_lock_and_bonus
 description: Sam's daily time runs out, Hearth locks the phone through Family Link's daily limit, and a bonus opens it again
-timeout: 420
+timeout: 720
 steps:
   - use: kids_family_link
   - set: {name: given, value: 0}
@@ -24,8 +24,10 @@ steps:
   # Big: the lab's Home Assistant keeps the day's counted minutes from earlier runs, so a small bonus can be used up already
   - call: {service: hearth.add_bonus, data: {person: person.lab_hearth_sam, minutes: 600}}
   - set: {name: given, value: -600}
+  # Hearth lets go of no hold in its first 5 minutes after Home Assistant starts (enforce.SETTLE), and this scenario
+  # runs about a minute after the lab's start: the phone opens again once that's over
   - eventually:
-      timeout: 180
+      timeout: 420
       steps:
         - call: {service: hearth.explain, data: {person: person.lab_hearth_sam, group: all}, response: true, save: ex2}
         - expect: {value: $ex2.allowed, equals: true}

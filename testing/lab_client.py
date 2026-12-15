@@ -108,10 +108,8 @@ class Lab:
     # Config flows (pairing a fake TV is approved this way, as an administrator would)
 
     async def flows(self) -> list[dict[str, Any]]:
-        status, body = await self.rest("GET", "/api/config/config_entries/flow")
-        if status != 200:
-            raise LabError(f"flows: {status} {body}")
-        return body
+        # The flows in progress: over the WebSocket (Home Assistant 2026.12 answers a GET of the REST path with 405)
+        return await self.command({"type": "config_entries/flow/progress"})
 
     async def flow_step(self, flow_id: str, data: dict[str, Any]) -> dict[str, Any]:
         status, body = await self.rest("POST", f"/api/config/config_entries/flow/{flow_id}", json=data)

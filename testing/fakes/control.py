@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from aiohttp import web
@@ -77,6 +78,7 @@ def add_control(app: web.Application, failures: Failures) -> None:
             failures.set(str(body.get("scope", "*")), str(body.get("mode", "none")), body.get("count"))
         except ValueError as err:
             return web.json_response({"error": str(err)}, status=400)
+        print(f"{datetime.now().astimezone().isoformat(timespec='milliseconds')} control.fail {body}", flush=True)
         return web.json_response({"failures": failures.view()})
 
     async def health(_request: web.Request) -> web.Response:
