@@ -9,6 +9,7 @@ from datetime import datetime
 import secrets
 import time
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from testing.lab_client import Lab, LabError
 
@@ -16,8 +17,12 @@ CLIENT = {"id": "com.thesiegs.hearth", "version": "2026.12.06", "contract": 3}
 
 
 class FakeTV:
-    def __init__(self, lab: Lab, device_id: str, name: str = "Lab TV", caps: list[str] | None = None) -> None:
+    def __init__(
+        self, lab: Lab, device_id: str, name: str = "Lab TV", caps: list[str] | None = None, tz: ZoneInfo | None = None
+    ) -> None:
         self.lab = lab
+        # Home Assistant's time zone: a TV's "day" is the household's, never the sidecar's (UTC) clock
+        self.tz = tz or ZoneInfo("UTC")
         self.device_id = device_id
         self.name = name
         self.caps = caps or []
@@ -104,7 +109,7 @@ class FakeTV:
             "profile_id": current,
             "profile_ref": front.get("ref", f"name:{str(front.get('name', '')).lower()}"),
             "kids_profile": bool(front.get("kids")),
-            "day": datetime.now().date().isoformat(),
+            "day": datetime.now(self.tz).date().isoformat(),
             "seconds_today": sum(u["seconds"] for u in usage.values()),
             "usage_today": usage,
             "caps": self.caps,
@@ -113,9 +118,12 @@ class FakeTV:
         status, answer = await self._post("status", body)
         if status != 200:
             raise LabError(f"status: {status} {answer}")
-        self.last = answer.get("state")
-        self.version = (self.last or {}).get("version")
-        return self.last or {}
+        # A status answered without the state document is a broken contract, never an empty one
+        if not isinstance(answer.get("state"), dict) or not answer["state"]:
+            raise LabError(f"status: no state document in {answer}")
+        self.last = answer["state"]
+        self.version = self.last.get("version")
+        return self.last
 
     async def video_started(self, profile_id: str, video: str, title: str, channel: str, channel_id: str) -> int:
         status, answer = await self._post(

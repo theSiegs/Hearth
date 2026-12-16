@@ -3,13 +3,28 @@ description: A Hearth TV pairs (approved as the lab's administrator), posts its 
 timeout: 300
 steps:
   - use: kids_family_link
+  # The TV's Sam profile is Sam (by its household ref), so the state document and the ask are Sam's
+  - ws: {msg: {type: hearth/config/set, key: profiles, value: {"name:sam": person.lab_hearth_sam}}}
   - tv: {device: labtv001, name: Lab TV, do: pair}
   - tv:
       device: labtv001
       do: status
-      profiles: {p1: {name: Sam, kids: true, apps: {com.thesiegs.hearthtube: 600}}}
+      profiles: {p1: {name: Sam, ref: "name:sam", kids: true, apps: {com.thesiegs.hearthtube: 600}}}
       playing: com.thesiegs.hearthtube
       save: doc
-  - expect: {value: $doc, not_null: true}
+  - expect: {value: $doc.version, truthy: true}
+  - expect: {value: $doc.profiles.p1.locked, in: [true, false]}
   - tv: {device: labtv001, do: ask, profile: p1, group: all, minutes: 15, save: asked}
-  - expect: {value: $asked, not_null: true}
+  - expect: {value: $asked.ok, equals: true}
+  - expect: {value: $asked.request.status, equals: pending}
+  - expect: {value: $asked.request.asked_minutes, equals: 15}
+  # An adult gives 20: the TV hears it with its next status
+  - call: {service: hearth.answer_request, data: {request_id: $asked.request.id, minutes: 20}}
+  - tv:
+      device: labtv001
+      do: status
+      profiles: {p1: {name: Sam, ref: "name:sam", kids: true, apps: {com.thesiegs.hearthtube: 600}}}
+      save: doc2
+  - expect: {value: $doc2.profiles.p1.request.id, equals: $asked.request.id}
+  - expect: {value: $doc2.profiles.p1.request.status, equals: approved}
+  - expect: {value: $doc2.profiles.p1.request.minutes, equals: 20}

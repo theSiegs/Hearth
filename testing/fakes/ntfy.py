@@ -19,7 +19,7 @@ from testing.fakes.control import Failures, add_control, fail_response
 
 def make_app() -> web.Application:
     app = web.Application()
-    failures = Failures()
+    failures = Failures(("ntfy",))
     messages: list[dict] = []
     ids = itertools.count(1)
 

@@ -9,6 +9,8 @@ Scenarios and tests:
     POST /control/knob {domain, name, value}
     POST /control/<domain>/<action> {...}    the parent in the app, or the device (familylink.py's parent())
     GET  /control/state                      the raw household
+    GET  /control/fail                       the scripted failures still to come
+    GET  /control/log                        {"calls"}: every write and control call since the reset, as traced
     GET  /health
 """
 
@@ -29,10 +31,16 @@ from testing.fakes.household.familylink import FamilyLink, FamilyLinkError
 DOMAINS = ("familylink", "microsoft_family_safety", "nintendo_parental_controls")
 
 
+# What trace() saw since the last reset, for scenarios to check (GET /control/log); the newest 2000
+CALLS: list[dict[str, Any]] = []
+
+
 def trace(what: str, body: Any, outcome: Any) -> None:
     """One line on stdout for every write and control call (the lab keeps it as fake-hearth-household.log), so a
     failed scenario shows who changed what and when. Reads aren't logged: the stubs poll every 15 s."""
     stamp = datetime.now().astimezone().isoformat(timespec="milliseconds")
+    CALLS.append({"at": stamp, "what": what, "body": body, "outcome": outcome})
+    del CALLS[:-2000]
     print(f"{stamp} {what} {json.dumps(body, default=str)[:600]} -> {json.dumps(outcome, default=str)[:300]}",
           file=sys.stdout, flush=True)
 
@@ -68,7 +76,7 @@ class Household:
 
 def make_app(seed: int) -> web.Application:
     app = web.Application()
-    failures = Failures()
+    failures = Failures(tuple(s for d in DOMAINS for s in (d, f"{d}.read", f"{d}.write")))
     household = Household(seed)
     app["household"] = household
 
@@ -113,6 +121,7 @@ def make_app(seed: int) -> web.Application:
         household.use_tz(body.get("tz"))
         household.reset(int(body.get("seed", household.seed)))
         failures.clear()
+        CALLS.clear()
         trace("control.reset", body, household.seed)
         return web.json_response({"ok": True, "seed": household.seed})
 
@@ -140,10 +149,14 @@ def make_app(seed: int) -> web.Application:
     async def state(_request: web.Request) -> web.Response:
         return web.json_response(household.data)
 
+    async def log(_request: web.Request) -> web.Response:
+        return web.json_response({"calls": CALLS}, dumps=lambda o: json.dumps(o, default=str))
+
     add_control(app, failures)
     app.router.add_post("/control/reset", reset)
     app.router.add_post("/control/knob", knob)
     app.router.add_get("/control/state", state)
+    app.router.add_get("/control/log", log)
     app.router.add_post("/control/{domain}/{action}", parent)
     app.router.add_get("/{domain}/snapshot", snapshot)
     app.router.add_post("/{domain}/call/{service}", call)

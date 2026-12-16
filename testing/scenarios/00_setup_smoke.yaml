@@ -11,7 +11,9 @@ steps:
   - state: {entity: sensor.robin_tablet_daily_limit, save: robin_tab}
   - expect: {value: $robin_tab.state, equals: unknown}
   - expect: {value: $robin_tab.attributes.enabled, is_null: true}
-  # The Google TV has no lock: no device switch
+  # The Google TV has no lock: no device switch (the phone's, named the same way, is there: not a typo)
+  - state: {entity: switch.sam_phone, save: phone_switch}
+  - expect: {value: $phone_switch.attributes.device_id, equals: samphone01}
   - state: {entity: switch.sam_tv, save: tv_switch}
   - expect: {value: $tv_switch, is_null: true}
   - ws: {msg: {type: hearth/config/set, key: roles, value: {person.lab_hearth_alex: adult, person.lab_hearth_sam: kid, person.lab_hearth_robin: kid}}}

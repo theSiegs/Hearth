@@ -9,7 +9,8 @@ A scenario is YAML: name, description, and steps. Each step is one key:
     ws:     {msg: {type: hearth/config/set, ...}, save: name, error: false}   # retried while Hearth reloads
     state:  {entity: sensor.x, save: name}
     wait:   {entity: sensor.x, state: "on", attribute: name, equals: value, timeout: 120}
-    expect: {value: $ex.allowed, equals: false}   # or not_equals, in, contains, is_null, not_null, truthy, falsy
+    expect: {value: $ex.allowed, equals: false}   # or not_equals, in, contains, is_null, not_null, truthy, falsy,
+                                                  # at_least, at_most, json_contains, json_lacks, exists
     fake:   {path: /control/fail, json: {...}, save: name}       # the household fake; get: true for a GET
     tv:     {device: labtv001, do: pair|status|video|ask, ...}        # a fake Hearth TV (testing/fakes/hearth_tv.py)
     sleep:  3
@@ -21,7 +22,10 @@ A scenario is YAML: name, description, and steps. Each step is one key:
 Saved from the start: $seed, and Home Assistant's own clock: $today.iso (1 Monday .. 7), $today.date, $now.hm.
 "@now+90" / "@now-30" in any string is the time that many minutes from now, HH:MM, on Home Assistant's clock.
 
-`$name.path.0.key` reads a saved value. Steps run in order; the first that fails fails the scenario. The fake
+`$name.path.0.key` reads a saved value. A path that isn't there (a typo, a key gone) fails every test but
+`exists: false`, so not_equals, is_null or json_lacks never pass on nothing; elsewhere (a call's data) it fails the
+step. "@now+N" stays within today (00:00 to 23:59), never wrapping past midnight. Steps run in order; the first that
+fails fails the scenario. The fake
 household is reset to LAB_SEED once, before the first scenario: Home Assistant keeps Hearth's state between scenarios,
 and a reset under a hold Hearth still has reads to Hearth as a parent's change in the app. Each scenario takes back
 what it changed (cleanup).
@@ -62,11 +66,18 @@ class Skipped(Exception):  # noqa: N818 - a scenario that doesn't apply now, not
     pass
 
 
-def resolve(value: Any, saved: dict[str, Any]) -> Any:
-    """A `$name.path` reference, or the value itself (lists and dicts resolved inside; "@now+N" made a time)."""
+def clock(now: datetime, minutes: int) -> str:
+    """HH:MM [minutes] from [now], kept within today: a window around now never wraps past midnight."""
+    at = max(0, min(23 * 60 + 59, now.hour * 60 + now.minute + minutes))
+    return f"{at // 60:02d}:{at % 60:02d}"
+
+
+def resolve(value: Any, saved: dict[str, Any], missing_ok: bool = False) -> Any:
+    """A `$name.path` reference, or the value itself (lists and dicts resolved inside; "@now+N" made a time). A path
+    that isn't there is MISSING with [missing_ok] (what `expect` tests), else the step fails."""
     if isinstance(value, str) and "@now" in value and "tz" in saved:
         now = datetime.now(saved["tz"])
-        value = CLOCK.sub(lambda m: (now + timedelta(minutes=int(m.group(1)))).strftime("%H:%M"), value)
+        value = CLOCK.sub(lambda m: clock(now, int(m.group(1))), value)
     if isinstance(value, str) and value.startswith("$"):
         name, *path = value[1:].split(".")
         if name not in saved:
@@ -81,7 +92,9 @@ def resolve(value: Any, saved: dict[str, Any]) -> Any:
             else:
                 found = MISSING
             if found is MISSING:
-                return None
+                if missing_ok:
+                    return MISSING
+                raise StepFailed(f"{value}: nothing there")
         return found
     if isinstance(value, list):
         return [resolve(v, saved) for v in value]
@@ -95,6 +108,12 @@ def check(actual: Any, spec: dict[str, Any], saved: dict[str, Any], what: str) -
         if test in ("value", "entity", "state", "attribute", "timeout", "save", "why"):
             continue
         wanted = resolve(raw, saved)
+        if test == "exists":
+            if (actual is not MISSING) != bool(wanted):
+                raise StepFailed(f"{what}: exists {wanted!r}, got {'nothing' if actual is MISSING else repr(actual)}")
+            continue
+        if actual is MISSING:
+            raise StepFailed(f"{what}: nothing there (a typo, or it's gone) for {test} {wanted!r}")
         ok = {
             "equals": lambda: actual == wanted,
             "not_equals": lambda: actual != wanted,
@@ -230,7 +249,7 @@ class Runner:
         elif kind == "wait":
             await self.wait(spec, saved)
         elif kind == "expect":
-            check(resolve(spec["value"], saved), spec, saved, str(spec["value"]))
+            check(resolve(spec["value"], saved, missing_ok=True), spec, saved, str(spec["value"]))
         elif kind == "fake":
             answer = await self.fake(spec["path"], spec.get("json"), bool(spec.get("get")))
             if "save" in spec:
@@ -271,7 +290,7 @@ class Runner:
         while True:
             state = await self.lab.state(spec["entity"])
             if state is not None:
-                last = state["attributes"].get(spec["attribute"]) if "attribute" in spec else state["state"]
+                last = state["attributes"].get(spec["attribute"], MISSING) if "attribute" in spec else state["state"]
                 wanted = spec.get("state", spec.get("equals", MISSING))
                 try:
                     if wanted is not MISSING:
@@ -283,14 +302,17 @@ class Runner:
                 except StepFailed:
                     pass
             if time.monotonic() > deadline:
-                raise StepFailed(f"{spec['entity']} never matched {spec}; last {last!r}")
+                shown = "nothing" if last is MISSING else repr(last)
+                raise StepFailed(f"{spec['entity']} never matched {spec}; last {shown}")
             await asyncio.sleep(2)
 
     async def tv(self, spec: dict[str, Any], saved: dict[str, Any]) -> None:
         device = spec["device"]
         tv = self.tvs.get(device)
         if tv is None:
-            tv = self.tvs[device] = FakeTV(self.lab, device, spec.get("name", device), spec.get("caps"))
+            tv = self.tvs[device] = FakeTV(
+                self.lab, device, spec.get("name", device), spec.get("caps"), saved.get("tz")
+            )
         action = spec["do"]
         if action == "pair":
             await tv.pair(spec.get("person"))

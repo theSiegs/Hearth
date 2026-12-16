@@ -1,8 +1,9 @@
 """What every Hearth fake server shares: scripted failures and a health check (docs/testing.md, "Failing on purpose").
 
 POST /control/fail {"scope": "familylink" | "*" | ..., "mode": "timeout" | "401" | "429" | "500" | "outage" | "none",
-"count": n (optional: only the next n calls; default every call until cleared)}. GET /health answers 200 unless the
-fake was told "outage" for scope "*".
+"count": n (optional: only the next n calls; default every call until cleared)}: a scope the fake doesn't have is
+refused (400), so a typo can't script nothing. GET /control/fail -> {"failures"}: what's still to come (a counted one
+used up is gone). GET /health answers 200 unless the fake was told "outage" for scope "*".
 """
 
 from __future__ import annotations
@@ -26,12 +27,16 @@ class Failure:
 
 
 class Failures:
-    def __init__(self) -> None:
+    def __init__(self, scopes: tuple[str, ...] | None = None) -> None:
         self.by_scope: dict[str, Failure] = {}
+        # The scopes this fake takes ("*" always); None: any
+        self.scopes = None if scopes is None else ("*", *scopes)
 
     def set(self, scope: str, mode: str, count: int | None = None) -> None:
         if mode not in MODES:
             raise ValueError(f"mode must be one of {MODES}")
+        if self.scopes is not None and scope not in self.scopes:
+            raise ValueError(f"scope must be one of {self.scopes}")
         if mode == "none":
             self.by_scope.pop(scope, None)
         else:
@@ -81,10 +86,14 @@ def add_control(app: web.Application, failures: Failures) -> None:
         print(f"{datetime.now().astimezone().isoformat(timespec='milliseconds')} control.fail {body}", flush=True)
         return web.json_response({"failures": failures.view()})
 
+    async def pending(_request: web.Request) -> web.Response:
+        return web.json_response({"failures": failures.view()})
+
     async def health(_request: web.Request) -> web.Response:
         if failures.by_scope.get("*") and failures.by_scope["*"].mode == "outage":
             return web.json_response({"ok": False}, status=503)
         return web.json_response({"ok": True})
 
     app.router.add_post("/control/fail", fail)
+    app.router.add_get("/control/fail", pending)
     app.router.add_get("/health", health)
