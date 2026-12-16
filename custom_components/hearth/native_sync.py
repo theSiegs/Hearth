@@ -107,6 +107,9 @@ class NativeSync:
         # whose call failed with anything but a refusal, or was cut off, is kept for POSSIBLY_GIVEN_WINDOW: confirmed
         # by the device's bonus rising by the minutes asked (then it's simply Hearth's), else taken out again
         self.fl_pending: list[dict[str, Any]] = []
+        # Family Link bonuses of Hearth's given (the call answered) that the device may not show yet: {person,
+        # device_id, minutes, base, at}; dropped once shown or after POSSIBLY_GIVEN_WINDOW (own_unshown)
+        self.fl_unshown: list[dict[str, Any]] = []
         # One retry of waiting Family Link extra time at a time (the minute tick and a hold let go): never given twice
         self._retrying = False
         # Nintendo extra playing time Hearth itself added today, by Switch (its Max screentime entity): {"day",
@@ -115,14 +118,17 @@ class NativeSync:
         self.sw_added: dict[str, dict[str, Any]] = {}
         household.enforcement.cancel_own_switch_extra = self.cancel_own_switch_extra
         household.enforcement.own_fl_bonus = self.own_bonus
+        household.enforcement.own_fl_unshown = self.own_unshown
 
     async def async_load(self) -> None:
         stored = await self._store.async_load() or {}
         today = dt_util.now().date().isoformat()
+        # Yesterday's too: own_bonus counts it on a device that still shows it after midnight
+        yesterday = (dt_util.now().date() - timedelta(days=1)).isoformat()
         self.fl_added = {
             person: record
             for person, record in (stored.get("fl_added") or {}).items()
-            if isinstance(record, dict) and record.get("day") == today
+            if isinstance(record, dict) and record.get("day") in (today, yesterday)
         }
         given = {}
         for key, record in (stored.get("given") or {}).items():
@@ -158,6 +164,13 @@ class NativeSync:
         ]
         for entry in self.fl_pending:
             entry.pop("pending", None)
+        self.fl_unshown = [
+            entry
+            for entry in stored.get("fl_unshown") or []
+            if isinstance(entry, dict)
+            and all(isinstance(entry.get(f), str) for f in ("person", "device_id", "at"))
+            and isinstance(entry.get("minutes"), int)
+        ]
         self.sw_added = {
             str(entity): record
             for entity, record in (stored.get("sw_added") or {}).items()
@@ -173,6 +186,7 @@ class NativeSync:
             "possibly_given": self.possibly_given,
             "sw_added": self.sw_added,
             "fl_pending": self.fl_pending,
+            "fl_unshown": self.fl_unshown,
         }
 
     def _save(self) -> None:
@@ -182,13 +196,47 @@ class NativeSync:
         await self._store.async_save(self._data())
 
     def own_bonus(self) -> dict[str, float]:
-        """The Family Link bonus minutes Hearth itself added today, by device id."""
-        today = dt_util.now().date().isoformat()
+        """The Family Link bonus minutes Hearth itself added today, by device id; and yesterday's on a device that
+        still shows them past midnight (a bedtime lift's given late in the evening), never a parent's meanwhile."""
+        from . import family_link as fl
+
+        now = dt_util.now()
+        today = now.date().isoformat()
+        yesterday = (now.date() - timedelta(days=1)).isoformat()
         found: dict[str, float] = {}
-        for record in self.fl_added.values():
+        for person, record in self.fl_added.items():
             if record.get("day") == today:
                 for device_id, minutes in record.get("devices", {}).items():
                     found[device_id] = found.get(device_id, 0) + minutes
+            earlier = record if record.get("day") == yesterday else record.get("before") or {}
+            if earlier.get("day") != yesterday or not earlier.get("devices"):
+                continue
+            child = self.household.family_link_child(person)
+            for device in fl.devices(self.hass, child) if child else []:
+                device_id = str(device.attributes.get("device_id"))
+                minutes = earlier["devices"].get(device_id)
+                if minutes and (_number(device.attributes.get("bonus_minutes")) or 0) >= minutes:
+                    found[device_id] = found.get(device_id, 0) + minutes
+        return found
+
+    def own_unshown(self, person: str) -> dict[str, float]:
+        """Hearth's own Family Link bonus minutes a device doesn't show yet, by device id: a call under way, or given
+        since the device's last poll (its bonus_minutes not up by them yet). A hold starting meanwhile counts them in
+        what the devices show (enforce.py lock_bonus), so they're never a parent's once they show."""
+        from . import family_link as fl
+
+        child = self.household.family_link_child(person)
+        devices = {str(d.attributes.get("device_id")): d for d in (fl.devices(self.hass, child) if child else [])}
+        found: dict[str, float] = {}
+        for entry in [*self.fl_pending, *self.fl_unshown]:
+            device = devices.get(entry["device_id"]) if entry["person"] == person else None
+            if device is None:
+                continue
+            showing = _number(device.attributes.get("bonus_minutes"))
+            minutes, base = int(entry["minutes"]), float(entry.get("base") or 0)
+            if showing is not None and (showing >= base + minutes or (showing == minutes and showing != base)):
+                continue  # shown
+            found[entry["device_id"]] = found.get(entry["device_id"], 0) + minutes
         return found
 
     @callback
@@ -198,14 +246,17 @@ class NativeSync:
         today = dt_util.now().date().isoformat()
         mine = self.fl_added.setdefault(person, {"day": today, "devices": {}})
         if mine.get("day") != today:
-            mine.update({"day": today, "devices": {}})
+            _new_day(mine, today)
         mine["devices"][device_id] = mine["devices"].get(device_id, 0) + minutes
         self._save()
 
     @callback
     def forget_own_bonus(self, person: str, device_id: str) -> None:
         """The day's bonus on a device was reset: none of it is Hearth's any more."""
-        if self.fl_added.get(person, {}).get("devices", {}).pop(device_id, None) is not None:
+        mine = self.fl_added.get(person, {})
+        gone = mine.get("devices", {}).pop(device_id, None) is not None
+        gone = (mine.get("before") or {}).get("devices", {}).pop(device_id, None) is not None or gone
+        if gone:
             self._save()
         self._drop_fl_pending(person, device_id)
 
@@ -222,7 +273,7 @@ class NativeSync:
         day = record["day"] if record is not None else dt_util.now().date().isoformat()
         mine = self.fl_added.setdefault(person, {"day": day, "devices": {}})
         if mine.get("day") != day:
-            mine.update({"day": day, "devices": {}})
+            _new_day(mine, day)
         mine["devices"][device_id] = mine["devices"].get(device_id, 0) + minutes
         if record is not None:
             record["devices"][device_id] = record["devices"].get(device_id, 0) + minutes
@@ -241,6 +292,8 @@ class NativeSync:
         out."""
         if err is None:
             self.fl_pending = [e for e in self.fl_pending if e is not entry]
+            # Given: Hearth's until the device shows it (own_unshown), for a hold that starts meanwhile
+            self.fl_unshown.append({k: entry[k] for k in ("person", "device_id", "minutes", "base", "at")})
         elif refused_before_sent(err):
             self.fl_pending = [e for e in self.fl_pending if e is not entry]
             self._take_out_fl_bonus(entry)
@@ -268,6 +321,24 @@ class NativeSync:
         kept = [e for e in self.fl_pending if e.get("pending") or (e["person"], e["device_id"]) != (person, device_id)]
         if len(kept) != len(self.fl_pending):
             self.fl_pending = kept
+            self._save()
+
+    def _drop_shown_fl_bonuses(self) -> None:
+        """Each minute: Hearth's given bonuses a device shows now, or that it never showed within
+        POSSIBLY_GIVEN_WINDOW, are no longer waiting to show."""
+        if not self.fl_unshown:
+            return
+        now = dt_util.utcnow()
+        waiting = {
+            p: self.own_unshown(p) for p in {e["person"] for e in self.fl_unshown}
+        }
+        kept = [
+            e for e in self.fl_unshown
+            if waiting[e["person"]].get(e["device_id"])
+            and (at := _when(e.get("at"))) is not None and now - at < POSSIBLY_GIVEN_WINDOW
+        ]
+        if len(kept) != len(self.fl_unshown):
+            self.fl_unshown = kept
             self._save()
 
     def _confirm_fl_bonuses(self) -> None:
@@ -534,6 +605,7 @@ class NativeSync:
         await self._retry_family_link()
         # Family Link bonuses whose call failed or was cut off: confirmed by the device, or taken out
         self._confirm_fl_bonuses()
+        self._drop_shown_fl_bonuses()
         if not self.possibly_given:
             return
         now = dt_util.utcnow()
@@ -1839,6 +1911,14 @@ def _fs_window_data(
         "end_hour": end // 60,
         "end_minute": end % 60,
     }
+
+
+def _new_day(mine: dict[str, Any], day: str) -> None:
+    """A person's fl_added record starts a new day: the day before is kept as "before" (own_bonus counts it on a
+    device that still shows it after midnight)."""
+    before = {"day": mine.get("day"), "devices": dict(mine.get("devices") or {})}
+    mine.clear()
+    mine.update({"day": day, "devices": {}, "before": before})
 
 
 def _recent_moves(moved: Any) -> list[dict[str, Any]]:

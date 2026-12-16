@@ -664,8 +664,12 @@ class Enforcement:
             entry_id, dt_util.utcnow()
         )
         self._wanted: dict[str, set[str]] = {}
+        # The pass that brings holds in step: Family Link and Nintendo here; Family Safety in a lane of its own
+        # (_fs_task), so Microsoft slow or down (its calls may wait minutes) never holds up another platform's hold
         self._task: asyncio.Task | None = None
         self._again = False
+        self._fs_task: asyncio.Task | None = None
+        self._fs_again = False
         # What Hearth last did through each parental control, by enforcer key: {at, held, let_go, outcomes, error}
         self.last: dict[str, dict[str, Any]] = {}
         # Enforcers whose calls are under way, and when changes they cause have surely shown (not a parent's)
@@ -704,6 +708,8 @@ class Enforcement:
         self.cancel_own_switch_extra = None
         # native_sync: the Family Link bonus minutes Hearth itself added today, by device id (() -> dict)
         self.own_fl_bonus = None
+        # ... and those of a person's a device doesn't show yet (person -> dict)
+        self.own_fl_unshown = None
         # The values Hearth's Family Link backstop wrote today (backstop.py sets it): never put back as a weekday's limit
         self.backstop_values = None
         # The action log (activity.py; the household sets it): each hold started and ended
@@ -863,12 +869,12 @@ class Enforcement:
         for cancel in self._refresh.values():
             cancel()
         self._refresh.clear()
-        task = self._task
-        if task is not None and not task.done():
-            task.cancel()
-            # Wait for it to stop, so nothing of this instance saves after the store below (a reload's new
-            # instance loads from it)
-            await asyncio.gather(task, return_exceptions=True)
+        for task in (self._task, self._fs_task):
+            if task is not None and not task.done():
+                task.cancel()
+                # Wait for it to stop, so nothing of this instance saves after the store below (a reload's new
+                # instance loads from it)
+                await asyncio.gather(task, return_exceptions=True)
         await self._store.async_save(self._data())
 
     def held_for(self, person: str) -> dict[str, Any]:
@@ -1427,14 +1433,32 @@ class Enforcement:
             return
         if self._task is not None and not self._task.done():
             self._again = True
+        else:
+            self._task = entry_task(self.hass, self._entry_id, self._async_apply(), "hearth enforcement")
+        if not any(key.startswith(f"{FAMILY_SAFETY}|") for key in (*self._wanted, *self.held)):
             return
-        self._task = entry_task(self.hass, self._entry_id, self._async_apply(), "hearth enforcement")
+        if self._fs_task is not None and not self._fs_task.done():
+            self._fs_again = True
+        else:
+            self._fs_task = entry_task(
+                self.hass, self._entry_id, self._async_apply(FAMILY_SAFETY), "hearth enforcement (Family Safety)"
+            )
 
-    async def _async_apply(self) -> None:
-        self._again = False
+    def _applying(self) -> bool:
+        return any(t is not None and not t.done() for t in (self._task, self._fs_task))
+
+    async def _async_apply(self, lane: str | None = None) -> None:
+        """One pass over what's wanted: [lane] FAMILY_SAFETY does the Family Safety holds only, None the others."""
+        fs_lane = lane == FAMILY_SAFETY
+        if fs_lane:
+            self._fs_again = False
+        else:
+            self._again = False
         now = dt_util.utcnow()
         by_key = {e.key: e for e in self.enforcers}
         for key, want in list(self._wanted.items()):
+            if key.startswith(f"{FAMILY_SAFETY}|") != fs_lane:
+                continue
             held = self.held.setdefault(key, Held())
             # Backed off only while the same is wanted: a new hold (a pause, Sleep) is tried after RETRY as ever
             same = held.failed_for == frozenset(want)
@@ -1521,7 +1545,7 @@ class Enforcement:
             if not _holding(held) and not held.error and enforcer is None:
                 self.held.pop(key, None)
             self._save()
-        if self._again:
+        if self._fs_again if fs_lane else self._again:
             self._run()
         elif self.on_applied is not None:
             self.on_applied()
@@ -2113,6 +2137,15 @@ class Enforcement:
             # gave meanwhile (a bedtime lift's) would be in it and read as a parent's
             if self.own_fl_bonus is not None:
                 held.restore["lock_own"] = {str(k): v for k, v in self.own_fl_bonus().items()}
+            # Hearth's own bonus a device doesn't show yet (given since its last poll) is in its count already: as
+            # if shown, so it's never a parent's when it shows
+            person = next(
+                (e.person for e in self.enforcers if e.kind == FAMILY_LINK and e.entity_id == entity_id), None
+            )
+            if self.own_fl_unshown is not None and person is not None:
+                for device_id, minutes in self.own_fl_unshown(person).items():
+                    if device_id in held.restore["lock_bonus"]:
+                        held.restore["lock_bonus"][device_id] += minutes
             # Daily limits switched off: Family Link then only rewrites the weekly row, nothing locks. Hearth switches
             # them on for the hold, and says so, so letting go switches them off again
             switch = fl.daily_limit_switch(self.hass, child)
@@ -2511,6 +2544,15 @@ class Enforcement:
                 device_id = str(device.attributes.get("device_id"))
                 bonus = _number(device.attributes.get("bonus_minutes")) or 0
                 own = (own_bonus or {}).get(device_id, 0)
+                if device_id not in base:
+                    # Not read when the hold started (its switch unavailable while Family Link loads, or newly
+                    # listed): what it shows when first read is where it starts, never a parent's change
+                    restore.setdefault("lock_bonus", {})[device_id] = bonus
+                    restore.setdefault("lock_own", {})[device_id] = own
+                    if device.attributes.get("lock_override_code") == FL_UNLOCK_CODE:
+                        restore["lock_unlocked"] = sorted({*unlocked, device_id})
+                    self._save()
+                    continue
                 # A device with no bonus of Hearth's when the hold started had none: all its own is since
                 own_since = max(0, own - own_at_start.get(device_id, 0))
                 if bonus > (base.get(device_id) or 0) + own_since:
@@ -2659,7 +2701,7 @@ class Enforcement:
         unlock, extra time: parent) drops the plan at once: a parent's change stays. Anything else at midnight (the
         lock gone, Hearth's own extra time over it, a lock that can't be read) waits, in case the lock comes back
         (a Family Safety that puts a lock back after extra time), and is dropped once the lock's own end has passed. The platform stays held, as with an end that ran out: letting go later finds nothing locked."""
-        if self._closed or (self._task is not None and not self._task.done()):
+        if self._closed or self._applying():
             return
         now = dt_util.utcnow()
         by_key = {e.key: e for e in self.enforcers}

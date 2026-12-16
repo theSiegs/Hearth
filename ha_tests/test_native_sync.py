@@ -287,6 +287,82 @@ async def test_hearth_s_own_bonus_given_before_the_hold_is_first_compared_is_no_
     assert household.grants.of("person.sam") == []
 
 
+async def test_hearth_s_bonus_the_device_doesn_t_show_yet_when_a_hold_starts_is_no_parent_s(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """Hearth's bonus was given (the call answered) but the device's next poll hasn't shown it when the hold starts:
+    it's in what the devices show at the hold's start, never a parent's when it shows."""
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0))
+    await _sam_with_family_link(hass, hass_client_no_auth)
+    _phone(hass)
+    grants = async_capture_events(hass, "hearth_parent_grant")
+    household = _household(hass)
+    entry = household.sync.begin_fl_bonus("person.sam", "dev1", 30, 0, "bonus:lab")
+    household.sync.fl_bonus_settled(entry, None)
+    await _budget(hass, "all", 30)
+    held = household.enforcement.held["family_link|person.sam"]
+    assert held.restore["lock_bonus"] == {"dev1": 30}
+    hass.states.async_set(_weekday_limit(), "0", {"child_id": CHILD})
+    await _settle(hass, freezer)
+    _phone(hass, bonus=30)  # the device shows it now
+    await hass.async_block_till_done()
+    await _bonus(hass, "all", 0)
+    assert grants == []
+    # Shown: no longer waiting to show
+    await household.sync.async_pending_tick()
+    assert household.sync.fl_unshown == []
+
+
+async def test_hearth_s_bonus_from_last_night_still_showing_after_midnight_is_no_parent_s(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    freezer.move_to(dt_util.now().replace(hour=23, minute=0))
+    await _sam_with_family_link(hass, hass_client_no_auth)
+    _phone(hass)
+    grants = async_capture_events(hass, "hearth_parent_grant")
+    household = _household(hass)
+    await _budget(hass, "all", 30)
+    hass.states.async_set(_weekday_limit(), "0", {"child_id": CHILD})
+    await _settle(hass, freezer)
+    # A bedtime lift's bonus late in the evening, shown
+    household.sync.note_own_bonus("person.sam", "dev1", 30)
+    _phone(hass, bonus=30)
+    await hass.async_block_till_done()
+    assert grants == []
+    freezer.move_to((dt_util.now() + timedelta(days=1)).replace(hour=0, minute=1))
+    assert household.sync.own_bonus() == {"dev1": 30}
+    household.sync.detect()
+    assert grants == []
+    # Once the device stops showing it, it isn't counted any more
+    _phone(hass, bonus=0)
+    assert household.sync.own_bonus() == {}
+
+
+async def test_a_device_unavailable_when_the_hold_started_is_no_parent_s_change_when_it_comes_back(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """Family Link shows a device's switch unavailable until its first read after a restart: a hold started meanwhile
+    takes what the device shows when it comes back as where it starts (its bonus, an unlock from before), never a
+    parent's change; a change after that still is."""
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0))
+    await _sam_with_family_link(hass, hass_client_no_auth)
+    hass.states.async_set(PHONE, "unavailable", {})
+    grants = async_capture_events(hass, "hearth_parent_grant")
+    await _budget(hass, "all", 30)
+    hass.states.async_set(_weekday_limit(), "0", {"child_id": CHILD})
+    await _settle(hass, freezer)
+    _phone(hass, bonus=20, lock_override_code=enforce.FL_UNLOCK_CODE)
+    await hass.async_block_till_done()
+    await _bonus(hass, "all", 0)
+    assert grants == []
+    held = _household(hass).enforcement.held["family_link|person.sam"]
+    assert enforce.DEVICES in held.items
+    # A parent's bonus on top, seen after that: theirs
+    _phone(hass, bonus=50, lock_override_code=enforce.FL_UNLOCK_CODE)
+    await hass.async_block_till_done()
+    assert [g.data["reason"] for g in grants] == ["bonus time given in the Family Link app"]
+
+
 async def test_ending_a_family_link_bonus_grant_resets_the_bonus(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:

@@ -345,6 +345,55 @@ async def test_a_group_s_xbox_apps_are_paused_through_family_safety(
     assert [c.data for c in resumed] == [{"entity_id": FAMILY_SAFETY, "apps": ["x:videoapp"]}]
 
 
+async def test_family_safety_slow_or_down_never_holds_up_family_link_s_hold(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
+) -> None:
+    """Family Safety may wait minutes per call while Microsoft is down: its holds run in a lane of their own."""
+    import asyncio
+
+    release = asyncio.Event()
+    fs_calls: list[ServiceCall] = []
+
+    async def hanging(call: ServiceCall):
+        fs_calls.append(call)
+        await release.wait()
+
+    for name in ("lock_platform", "unlock_platform", "pause_app", "resume_app"):
+        hass.services.async_register("microsoft_family_safety", name, hanging)
+    fl_paused, _ = _family_link(hass)
+    hass.states.async_set(FAMILY_SAFETY, "Sam", {"user_id": 123456})
+    await _household_with_sam(hass, hass_client_no_auth)
+    await _video_apps(hass, ["com.example.video"])
+    await _option(
+        hass, "enforce", {"person": "person.sam", "family_safety": FAMILY_SAFETY, "family_link": FAMILY_LINK}
+    )
+    # Games run out: Family Safety's lock of the Xbox goes out and waits on Microsoft
+    await hass.services.async_call(
+        DOMAIN, "set_budget", {"person": "person.sam", "group": "games", "minutes": 5}, blocking=True
+    )
+    for _ in range(200):
+        if fs_calls:
+            break
+        await asyncio.sleep(0.01)
+    assert fs_calls
+    # Meanwhile Video runs out: Family Link pauses its apps without waiting for Microsoft
+    await hass.services.async_call(
+        DOMAIN, "set_budget", {"person": "person.sam", "group": "video", "minutes": 10}, blocking=True
+    )
+    def video_paused() -> bool:
+        return any("com.example.video" in c.data["packages"] for c in fl_paused)
+
+    for _ in range(200):
+        if video_paused():
+            break
+        await asyncio.sleep(0.01)
+    # Family Safety's call is still waiting; Family Link's hold is done all the same
+    assert fs_calls and not release.is_set()
+    assert video_paused()
+    release.set()
+    await hass.async_block_till_done()
+
+
 async def test_an_app_on_a_locked_platform_isn_t_paused_too(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
 ) -> None:
