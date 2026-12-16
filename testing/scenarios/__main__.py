@@ -21,8 +21,10 @@ A scenario is YAML: name, description, and steps. Each step is one key:
 Saved from the start: $seed, and Home Assistant's own clock: $today.iso (1 Monday .. 7), $today.date, $now.hm.
 "@now+90" / "@now-30" in any string is the time that many minutes from now, HH:MM, on Home Assistant's clock.
 
-`$name.path.0.key` reads a saved value. Steps run in order; the first that fails fails the scenario. Every scenario
-starts from the fake household reset to LAB_SEED.
+`$name.path.0.key` reads a saved value. Steps run in order; the first that fails fails the scenario. The fake
+household is reset to LAB_SEED once, before the first scenario: Home Assistant keeps Hearth's state between scenarios,
+and a reset under a hold Hearth still has reads to Hearth as a parent's change in the app. Each scenario takes back
+what it changed (cleanup).
 """
 
 from __future__ import annotations
@@ -124,6 +126,7 @@ class Runner:
         self.fakes = fakes
         self.seed = seed
         self.tvs: dict[str, FakeTV] = {}
+        self.reset_done = False
 
     @property
     def household(self) -> str:
@@ -150,7 +153,9 @@ class Runner:
             "now": {"hm": now.strftime("%H:%M")},
         }
         self.tvs = {}
-        await self.fake("/control/reset", {"seed": self.seed, "tz": str(tz)})
+        if not self.reset_done:
+            await self.fake("/control/reset", {"seed": self.seed, "tz": str(tz)})
+            self.reset_done = True
         try:
             await self.steps(scenario.get("steps", []), saved)
         finally:
