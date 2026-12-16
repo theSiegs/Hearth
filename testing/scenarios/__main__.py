@@ -6,18 +6,21 @@ summary.json (docs/testing.md).
 A scenario is YAML: name, description, and steps. Each step is one key:
 
     call:   {service: hearth.explain, data: {...}, response: true, save: ex, error: false}   # retried while reloading
+                                                  # (may_fail: true: an error is saved, not a failure: a restart)
     ws:     {msg: {type: hearth/config/set, ...}, save: name, error: false}   # retried while Hearth reloads
     state:  {entity: sensor.x, save: name}
     wait:   {entity: sensor.x, state: "on", attribute: name, equals: value, timeout: 120}
     expect: {value: $ex.allowed, equals: false}   # or not_equals, in, contains, is_null, not_null, truthy, falsy,
                                                   # at_least, at_most, json_contains, json_lacks, exists
     fake:   {path: /control/fail, json: {...}, save: name}       # the household fake; get: true for a GET
+                                                                # (query: {from: $mark.count} for its params)
     tv:     {device: labtv001, do: pair|status|video|ask, ...}        # a fake Hearth TV (testing/fakes/hearth_tv.py)
     sleep:  3
     set:    {name: end, value: "@now+120"}                      # saves a value (worked out once)
     skip_if: {value: $today.iso, in: [6, 7]}                    # the rest is skipped (JUnit skipped) when it holds
     use:    kids_family_link                                    # the steps of testing/scenarios/common/<name>.yaml
     eventually: {timeout: 120, every: 5, steps: [...]}          # the steps again until they all pass
+    throughout: {seconds: 300, every: 15, steps: [...]}         # the steps pass every time for that long
 
 Saved from the start: $seed, and Home Assistant's own clock: $today.iso (1 Monday .. 7), $today.date, $now.hm.
 "@now+90" / "@now-30" in any string is the time that many minutes from now, HH:MM, on Home Assistant's clock.
@@ -35,7 +38,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from datetime import datetime, timedelta
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -151,10 +154,11 @@ class Runner:
     def household(self) -> str:
         return self.fakes.get("hearth-household", "http://127.0.0.1:18100")
 
-    async def fake(self, path: str, body: Any = None, get: bool = False) -> Any:
+    async def fake(self, path: str, body: Any = None, get: bool = False, query: dict | None = None) -> Any:
         assert self.lab.session is not None
         async with self.lab.session.request(
-            "GET" if get else "POST", self.household + path, json=None if get else body or {}
+            "GET" if get else "POST", self.household + path, json=None if get else body or {},
+            params={k: str(v) for k, v in (query or {}).items()},
         ) as response:
             answer = await response.json(content_type=None)
             if response.status != 200:
@@ -217,6 +221,17 @@ class Runner:
                     if time.monotonic() > deadline:
                         raise
                 await asyncio.sleep(float(spec.get("every", 5)))
+        if kind == "throughout":
+            # The steps hold the whole time, checked every so often (a hold that must not let go): the first failure
+            # fails the step
+            deadline = time.monotonic() + float(spec["seconds"])
+            rounds = 0
+            while True:
+                await self.steps(spec["steps"], saved, f"throughout[{rounds}].")
+                rounds += 1
+                if time.monotonic() > deadline:
+                    return
+                await asyncio.sleep(float(spec.get("every", 15)))
         spec = resolve(spec, saved) if kind != "expect" else spec
         if kind == "call":
             try:
@@ -224,7 +239,7 @@ class Runner:
                     lambda: self.lab.call(spec["service"], spec.get("data"), bool(spec.get("response")))
                 )
             except Exception as err:  # noqa: BLE001
-                if spec.get("error"):
+                if spec.get("error") or spec.get("may_fail"):
                     saved[spec.get("save", "_")] = str(err)
                     return
                 raise
@@ -251,7 +266,7 @@ class Runner:
         elif kind == "expect":
             check(resolve(spec["value"], saved, missing_ok=True), spec, saved, str(spec["value"]))
         elif kind == "fake":
-            answer = await self.fake(spec["path"], spec.get("json"), bool(spec.get("get")))
+            answer = await self.fake(spec["path"], spec.get("json"), bool(spec.get("get")), spec.get("query"))
             if "save" in spec:
                 saved[spec["save"]] = answer
         elif kind == "tv":

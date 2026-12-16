@@ -2,7 +2,9 @@ name: school_time_put_back
 description: School time taken off for today and put back inside the kid's window; Family Link's switch opens now-23:59 and Hearth pins it to the real window
 timeout: 420
 steps:
-  - skip_if: {value: $today.iso, in: [6, 7], why: School time runs on school days only}
+  # School time is put back on school days only: today is one, whatever the weekday (taken back in cleanup)
+  - ws: {msg: {type: hearth/config/set, key: school_days, value: {extra_school_days: $today.date}}}
+  # A window around now, kept within today (the runner never wraps @now past midnight)
   - set: {name: start, value: "@now-60"}
   - set: {name: end, value: "@now+120"}
   - fake: {path: /control/familylink/school_slot, json: {child_id: "100000000000000000002", day: $today.iso, start: $start, end: $end}}
@@ -32,3 +34,4 @@ steps:
         - expect: {value: $pinned.attributes.schooltime_end, contains: $end}
 cleanup:
   - call: {service: hearth.school_time_off_cancel, data: {people: [person.lab_hearth_sam], date: $today.date}}
+  - ws: {msg: {type: hearth/config/set, key: school_days, value: {}}}

@@ -1,0 +1,15 @@
+# Sam's time runs out and Hearth holds the phone: today's Family Link limit 0 (as 10_budget_lock_and_bonus). The
+# scenario that uses it puts the budget back in its cleanup.
+steps:
+  - fake: {path: /control/familylink/usage, json: {child_id: "100000000000000000002", device_id: samphone01, package: com.example.blocks, minutes: 40}}
+  - call: {service: homeassistant.update_entity, data: {entity_id: sensor.sam_family_link_daily_screen_time}}
+  - call: {service: hearth.set_budget, data: {person: person.lab_hearth_sam, group: all, minutes: 10}}
+  - eventually:
+      timeout: 240
+      every: 10
+      steps:
+        - call: {service: homeassistant.update_entity, data: {entity_id: sensor.sam_phone_daily_limit}}
+        - state: {entity: sensor.sam_phone_daily_limit, save: locked_limit}
+        - expect: {value: $locked_limit.state, equals: "0"}
+        - state: {entity: binary_sensor.sam_phone_daily_limit_reached, save: locked_reached}
+        - expect: {value: $locked_reached.state, equals: "on"}

@@ -1,0 +1,126 @@
+# Written by refresh_upstream.py from the real Family Link integration: don't edit by hand
+source: HAFamilyLink v2.10.2rc1
+services:
+  add_time_bonus:
+    entity_id: false
+    bonus_minutes: true
+    device_id: false
+    child_id: false
+  allow_site:
+    entity_id: false
+    child_id: false
+    sites: true
+  block_app:
+    package_name: true
+    entity_id: false
+    child_id: false
+    all_children: false
+  block_device_for_school:
+    whitelist: false
+    entity_id: false
+    child_id: false
+    all_children: false
+  block_site:
+    entity_id: false
+    child_id: false
+    sites: true
+  disable_bedtime:
+    entity_id: false
+    child_id: false
+  disable_daily_limit:
+    entity_id: false
+    child_id: false
+  disable_school_time:
+    entity_id: false
+    child_id: false
+  enable_bedtime:
+    entity_id: false
+    child_id: false
+  enable_daily_limit:
+    entity_id: false
+    child_id: false
+  enable_school_time:
+    entity_id: false
+    child_id: false
+  get_sites:
+    entity_id: false
+    child_id: false
+  pause_app:
+    packages: true
+    entity_id: false
+    child_id: false
+  refresh_location:
+    entity_id: false
+    child_id: false
+  remove_site:
+    entity_id: false
+    child_id: false
+    sites: true
+  reset_bonus:
+    entity_id: false
+    device_id: false
+    child_id: false
+  resume_app:
+    packages: false
+    entity_id: false
+    child_id: false
+  ring_device:
+    entity_id: false
+    device_id: false
+    child_id: false
+  set_app_daily_limit:
+    package_name: true
+    minutes: true
+    entity_id: false
+    child_id: false
+    all_children: false
+  set_bedtime:
+    start_time: true
+    end_time: true
+    day: false
+    scope: false
+    entity_id: false
+    child_id: false
+  set_daily_limit:
+    day: false
+    entity_id: false
+    daily_minutes: true
+    device_id: false
+    child_id: false
+  set_downtime_unlimited_apps:
+    allow: true
+    entity_id: false
+    child_id: false
+  set_filter_level:
+    entity_id: false
+    child_id: false
+    filter_level: true
+  set_school_time:
+    start_time: false
+    end_time: false
+    windows: false
+    enabled: false
+    day: false
+    scope: false
+    entity_id: false
+    child_id: false
+  set_update_interval:
+    seconds: true
+  sync_site_list:
+    entity_id: false
+    child_id: false
+    url: true
+    max_domains: false
+    stop: false
+  unblock_all_apps:
+    entity_id: false
+    child_id: false
+    all_children: false
+  unblock_app:
+    package_name: true
+    entity_id: false
+    child_id: false
+    all_children: false
+errors:
+  set_daily_limit_not_applied: 'Daily limit of 0 minutes was not applied for device(s): devphone01, devtablet01. See the Family
+    Link log for the slot used and the value observed.'

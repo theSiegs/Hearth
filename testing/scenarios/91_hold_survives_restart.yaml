@@ -1,0 +1,34 @@
+name: hold_survives_restart
+description: Home Assistant restarts while Hearth holds Sam's phone; the hold is still there after, and nothing lets go of it
+timeout: 1080
+steps:
+  - use: kids_family_link
+  - use: sam_locked
+  - fake: {path: /control/log, get: true, save: mark}
+  - call: {service: homeassistant.restart, may_fail: true}
+  # Down, then back: Hearth answers again with the hold in its books
+  - sleep: 20
+  - eventually:
+      timeout: 300
+      every: 10
+      steps:
+        - call: {service: hearth.explain, data: {person: person.lab_hearth_sam, group: all}, response: true, save: ex}
+        - expect: {value: $ex.allowed, equals: false}
+        - state: {entity: sensor.sam_family_link_daily_screen_time, save: up}
+        - expect: {value: $up.state, not_equals: unavailable}
+  # Past Hearth's first 5 minutes after the start (enforce.SETTLE) and the first passes after them: still held
+  - throughout:
+      seconds: 420
+      every: 20
+      steps:
+        - call: {service: homeassistant.update_entity, data: {entity_id: sensor.sam_phone_daily_limit}}
+        - state: {entity: sensor.sam_phone_daily_limit, save: limit}
+        - expect: {value: $limit.state, equals: "0"}
+        - call: {service: hearth.explain, data: {person: person.lab_hearth_sam, group: all}, response: true, save: held}
+        - expect: {value: $held.allowed, equals: false}
+  # And no write since the restart put a limit back or took a bonus away
+  - fake: {path: /control/log, get: true, query: {from: $mark.count}, save: log}
+  - expect: {value: $log.calls, json_lacks: '"what": "familylink.reset_bonus"'}
+  - expect: {value: $log.calls, json_lacks: '"what": "familylink.add_time_bonus"'}
+cleanup:
+  - call: {service: hearth.set_budget, data: {person: person.lab_hearth_sam, group: all, minutes: 600}}

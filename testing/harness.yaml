@@ -17,9 +17,9 @@ integrations:
 
 depends_on: []
 ha_versions: ["2026.12"]
-# The lab gives 2 CPUs: the units take 15-20 minutes there, the scenarios about 25 (scenario 10 waits out Hearth's
-# 5 minutes after a start, 50 a retry)
-budget_minutes: 50
+# The lab gives 2 CPUs: the units take 15-20 minutes there, the scenarios about 50 (scenario 10 waits out Hearth's
+# 5 minutes after a start, 50 a retry, 91-93 watch a hold for minutes, 91 across a restart)
+budget_minutes: 80
 
 fakes:
   # The household: supervised kids, their devices, apps, usage, limits, School time, bedtime, pauses and overrides,
@@ -72,4 +72,4 @@ unit:
 scenarios:
   setup: pip install -r testing/requirements.txt
   run: python -m testing.scenarios --junit $RESULTS/scenarios.xml
-  timeout_minutes: 25
+  timeout_minutes: 55

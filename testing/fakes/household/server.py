@@ -10,7 +10,8 @@ Scenarios and tests:
     POST /control/<domain>/<action> {...}    the parent in the app, or the device (familylink.py's parent())
     GET  /control/state                      the raw household
     GET  /control/fail                       the scripted failures still to come
-    GET  /control/log                        {"calls"}: every write and control call since the reset, as traced
+    GET  /control/log[?from=N]               {"calls", "count"}: every write and control call since the reset, as
+                                             traced (from the Nth on: a count saved before a step)
     GET  /health
 """
 
@@ -149,8 +150,14 @@ def make_app(seed: int) -> web.Application:
     async def state(_request: web.Request) -> web.Response:
         return web.json_response(household.data)
 
-    async def log(_request: web.Request) -> web.Response:
-        return web.json_response({"calls": CALLS}, dumps=lambda o: json.dumps(o, default=str))
+    async def log(request: web.Request) -> web.Response:
+        try:
+            start = max(0, int(request.query.get("from", 0)))
+        except ValueError:
+            return web.json_response({"error": "from must be a number"}, status=400)
+        return web.json_response(
+            {"calls": CALLS[start:], "count": len(CALLS)}, dumps=lambda o: json.dumps(o, default=str)
+        )
 
     add_control(app, failures)
     app.router.add_post("/control/reset", reset)

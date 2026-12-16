@@ -29,6 +29,14 @@ PERSON_PREFIX = "person:"
 ICON = "mdi:account"
 
 
+def device_entries(device: dr.DeviceEntry) -> set[str]:
+    """The config entries a device belongs to: Home Assistant 2026.12 on gives each device one (config_entry_id) and
+    deprecates the set (config_entries, gone in 2027.10); older ones have only the set."""
+    if hasattr(device, "config_entry_id"):
+        return {device.config_entry_id} if device.config_entry_id else set()
+    return set(device.config_entries)
+
+
 def owner_label_id(person: str) -> str:
     return f"{OWNER_PREFIX}{person.split('.', 1)[-1]}"
 
@@ -70,7 +78,7 @@ class OwnerLabels:
             return False
         registry = dr.async_get(self.hass)
         device = registry.async_get(device_id)
-        if device is None or self._entry_id not in device.config_entries:
+        if device is None or self._entry_id not in device_entries(device):
             return False
         person = person_of(device)
         if person is None:

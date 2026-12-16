@@ -189,6 +189,10 @@ async def forward(hass: HomeAssistant, service: str, body: dict[str, Any]) -> An
 
 _TARGET = {vol.Optional("entity_id"): cv.entity_ids, vol.Optional("child_id"): cv.string}
 _TIME = vol.Match(r"^\d{1,2}:\d{2}(:\d{2})?$")
+_WINDOW = vol.Match(r"^\s*\d{1,2}:\d{2}(:\d{2})?\s*-\s*\d{1,2}:\d{2}(:\d{2})?\s*$")
+# What each service the stub handles sends on to the fake, beside child_id (and device_id for a device's service):
+# the drift test (testing/tests/test_stub_drift.py) checks every field a service takes is sent on
+FORWARDED: dict[str, tuple[str, ...]] = {}
 
 
 def _register_services(hass: HomeAssistant) -> None:
@@ -197,6 +201,8 @@ def _register_services(hass: HomeAssistant) -> None:
 
     def simple(service: str, extra: dict[str, Any], keys: tuple[str, ...], response: SupportsResponse = SupportsResponse.NONE,
                device: bool = False):
+        FORWARDED[service] = (*keys, *(("device_id",) if device else ()))
+
         async def handle(call: ServiceCall) -> ServiceResponse:
             body: dict[str, Any] = {"child_id": child_of(hass, call.data)}
             if device:
@@ -211,7 +217,7 @@ def _register_services(hass: HomeAssistant) -> None:
                                      supports_response=response)
 
     simple("pause_app", {vol.Required("packages"): [cv.string]}, ("packages",), SupportsResponse.OPTIONAL)
-    simple("resume_app", {vol.Required("packages"): [cv.string]}, ("packages",), SupportsResponse.OPTIONAL)
+    simple("resume_app", {vol.Optional("packages"): [cv.string]}, ("packages",), SupportsResponse.OPTIONAL)
     simple(
         "set_daily_limit",
         {
@@ -219,17 +225,20 @@ def _register_services(hass: HomeAssistant) -> None:
             vol.Optional("day"): vol.All(vol.Coerce(int), vol.Range(min=1, max=7)),
             vol.Optional("device_id"): cv.string,
         },
-        ("daily_minutes", "day"),
+        ("daily_minutes", "day", "device_id"),
     )
     simple(
         "set_school_time",
         {
-            vol.Required("start_time"): _TIME,
-            vol.Required("end_time"): _TIME,
+            # As the real one: start and end, or every window of the day, or enabled on its own (the fake checks which)
+            vol.Optional("start_time"): _TIME,
+            vol.Optional("end_time"): _TIME,
+            vol.Optional("windows"): vol.All(cv.ensure_list, [_WINDOW], vol.Length(min=1, max=2)),
+            vol.Optional("enabled"): cv.boolean,
             vol.Optional("day"): vol.All(vol.Coerce(int), vol.Range(min=1, max=7)),
             vol.Optional("scope", default="weekly"): vol.In(["weekly", "today"]),
         },
-        ("start_time", "end_time", "day", "scope"),
+        ("start_time", "end_time", "windows", "enabled", "day", "scope"),
     )
     simple(
         "set_bedtime",
@@ -244,17 +253,20 @@ def _register_services(hass: HomeAssistant) -> None:
     simple("enable_bedtime", {}, ())
     simple(
         "add_time_bonus",
-        {vol.Required("bonus_minutes"): vol.All(vol.Coerce(int), vol.Range(min=1, max=1440))},
+        {
+            vol.Required("bonus_minutes"): vol.All(vol.Coerce(int), vol.Range(min=1, max=1440)),
+            vol.Optional("device_id"): cv.string,
+        },
         ("bonus_minutes",),
         device=True,
     )
-    simple("reset_bonus", {}, (), SupportsResponse.OPTIONAL, device=True)
+    simple("reset_bonus", {vol.Optional("device_id"): cv.string}, (), SupportsResponse.OPTIONAL, device=True)
     simple(
         "set_app_daily_limit",
         {
             vol.Required("package_name"): cv.string,
             vol.Required("minutes"): vol.All(vol.Coerce(int), vol.Range(min=-2, max=1440)),
-            vol.Optional("all_children"): cv.boolean,
+            # all_children isn't taken: Hearth never sends it, and the fake has one child per call
         },
         ("package_name", "minutes"),
     )
@@ -271,5 +283,5 @@ def _register_services(hass: HomeAssistant) -> None:
     # Registered so Hearth's has_service checks see the same set; Hearth doesn't call them
     for name in ("block_device_for_school", "unblock_all_apps", "disable_bedtime", "enable_school_time",
                  "disable_school_time", "enable_daily_limit", "disable_daily_limit", "refresh_location",
-                 "ring_device", "set_update_interval", "set_filter_level"):
+                 "ring_device", "set_update_interval", "set_filter_level", "sync_site_list"):
         hass.services.async_register(DOMAIN, name, not_in_lab, schema=vol.Schema({}, extra=vol.ALLOW_EXTRA))

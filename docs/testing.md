@@ -135,6 +135,12 @@ What the scenarios cover:
 | `60_read_outage_recovery` | The service is down: entities go unavailable, Hearth keeps answering, and everything comes back |
 | `70_tv_pair_status_ask` | A Hearth TV pairs, posts its status and asks for time |
 | `80_xbox_games_lock_and_bonus` | Games run out → Family Safety locks the Xbox → a games bonus gives it back |
+| `91_hold_survives_restart` | Home Assistant restarts during a hold: the limit stays 0 through Hearth's first minutes and after, nothing put back |
+| `92_parent_bonus_during_hold` | A parent's bonus in the Family Link app during a hold is the parent's: Hearth never takes it back |
+| `93_read_outage_during_hold` | Family Link stops answering during a hold: still held through the outage and after it |
+
+A hold that must not let go is checked with `throughout` (the steps pass every time for that long), and what Hearth
+wrote meanwhile with the fake's call log (`GET /control/log?from=N`, `json_lacks`).
 
 ## Running it
 
@@ -156,10 +162,20 @@ What the scenarios cover:
 2. Start with `use: kids_family_link`. Wait with `eventually` rather than `sleep`, because Hearth acts on polls.
 3. Put back anything Hearth keeps (an allow, a budget) at the end.
 
+## The stubs against the real integrations
+
+`testing/tests/test_stub_drift.py` checks the Family Link stub against `testing/stubs/familylink/upstream.yaml`, the
+real integration's services (fields, required or not) and the error text Hearth parses (`enforce._NOT_APPLIED`):
+every real service registered, no field the real one doesn't take, none required that it doesn't require, and every
+field taken sent on to the fake. When Hearth moves to a newer Family Link, write the file again from a checkout of
+it: `python testing/stubs/familylink/refresh_upstream.py <path to HAFamilyLink>`, and fix what the test then finds.
+
 ## Known gaps
 
 - The app-store category lookup and phone notifications don't run in the lab: it has no internet and no phones.
 - The Family Link stub implements only strict mode off, which is the mode Hearth assumes.
 - Google's write→read lag and the 3 s + 5 s verification wait aren't modelled. Writes show at the next poll.
-- The fake runs on real time. Midnight rollover and bedtime at night are covered by the fake's unit tests, not by
-  scenarios.
+- The fake runs on real time, and so does the lab's Home Assistant. Midnight rollover and bedtime at night are
+  covered by ha_tests and the fake's unit tests, not by scenarios. `@now±N` stays within today, and School time's
+  scenario makes today an extra school day, so it runs on weekends too.
+- Family Safety and Nintendo have no drift test yet: only Family Link's stub is checked against the real services.

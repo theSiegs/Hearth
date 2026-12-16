@@ -1,0 +1,27 @@
+name: parent_bonus_during_hold
+description: While Hearth holds Sam's phone a parent gives 30 minutes in the Family Link app; Hearth keeps the parent's bonus and never takes it back
+timeout: 900
+steps:
+  - use: kids_family_link
+  - use: sam_locked
+  - fake: {path: /control/log, get: true, save: mark}
+  - fake: {path: /control/familylink/bonus, json: {child_id: "100000000000000000002", device_id: samphone01, minutes: 30}}
+  - eventually:
+      timeout: 120
+      every: 10
+      steps:
+        - call: {service: homeassistant.update_entity, data: {entity_id: sensor.sam_phone_active_bonus}}
+        - state: {entity: sensor.sam_phone_active_bonus, save: shown}
+        - expect: {value: $shown.state, equals: "30"}
+  # Hearth reads it as the parent's (a grant), not as something to undo: the bonus stays on the phone
+  - throughout:
+      seconds: 240
+      every: 20
+      steps:
+        - call: {service: homeassistant.update_entity, data: {entity_id: sensor.sam_phone_active_bonus}}
+        - state: {entity: sensor.sam_phone_active_bonus, save: bonus}
+        - expect: {value: $bonus.state, equals: "30"}
+  - fake: {path: /control/log, get: true, query: {from: $mark.count}, save: log}
+  - expect: {value: $log.calls, json_lacks: '"what": "familylink.reset_bonus"'}
+cleanup:
+  - call: {service: hearth.set_budget, data: {person: person.lab_hearth_sam, group: all, minutes: 600}}

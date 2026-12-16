@@ -3,6 +3,7 @@ description: Family Link refuses Hearth's first lock (HTTP 500); Hearth tries ag
 timeout: 600
 steps:
   - use: kids_family_link
+  - fake: {path: /control/log, get: true, save: mark}
   - fake: {path: /control/fail, json: {scope: familylink.write, mode: "500", count: 1}}
   - fake: {path: /control/familylink/usage, json: {child_id: "100000000000000000002", device_id: samphone01, package: com.example.blocks, minutes: 40}}
   - call: {service: homeassistant.update_entity, data: {entity_id: sensor.sam_family_link_daily_screen_time}}
@@ -14,4 +15,11 @@ steps:
         - call: {service: homeassistant.update_entity, data: {entity_id: sensor.sam_phone_daily_limit}}
         - state: {entity: binary_sensor.sam_phone_daily_limit_reached, save: reached}
         - expect: {value: $reached.state, equals: "on"}
+  # The scripted 500 was used (a lock that landed without it proves nothing), and the lock came after it
+  - fake: {path: /control/fail, get: true, save: left}
+  - expect: {value: $left.failures, equals: {}}
+  - fake: {path: /control/log, get: true, query: {from: $mark.count}, save: log}
+  # The failed write is logged without its body, so a 0 written here landed after it
+  - expect: {value: $log.calls, json_contains: '"outcome": "scripted failure 500"'}
+  - expect: {value: $log.calls, json_contains: '"daily_minutes": 0'}
   - call: {service: hearth.set_budget, data: {person: person.lab_hearth_sam, group: all, minutes: 600}}

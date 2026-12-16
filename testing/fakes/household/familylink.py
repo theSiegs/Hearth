@@ -422,9 +422,12 @@ class FamilyLink:
         if switch_on and (day is None or int(day) == today):
             failed, no_data = [], []
             takers = 0
+            only = body.get("device_id")
+            if only is not None and only not in child["devices"]:
+                raise FamilyLinkError(f"No device {only} of child_id {body['child_id']}", "raw")
             for device_id, device in child["devices"].items():
                 caps = device.get("capabilities") or CAPS_PHONE
-                if not any(c in caps for c in TIME_LIMIT_CAPS):
+                if not any(c in caps for c in TIME_LIMIT_CAPS) or (only is not None and device_id != only):
                     continue
                 takers += 1
                 self._post_override(child, kind="quota", device_id=device_id, day=today, minutes=minutes)
@@ -446,8 +449,36 @@ class FamilyLink:
                 )
 
     def _svc_set_school_time(self, body: dict[str, Any]) -> None:
+        """As the real service: start_time and end_time, or every window of the day (windows), or enabled on its
+        own; windows and enabled change the weekly schedule only."""
         child = self.child(body["child_id"])
-        start, end = parse_hm(body["start_time"]), parse_hm(body["end_time"])
+        windows, enabled = body.get("windows"), body.get("enabled")
+        start_time, end_time = body.get("start_time"), body.get("end_time")
+        if enabled is not None and (windows is not None or start_time or end_time):
+            raise FamilyLinkError("enabled switches the day on or off on its own: no start_time, end_time or windows with it.", "validation")
+        if windows is not None and (start_time or end_time):
+            raise FamilyLinkError("Pass either start_time and end_time, or windows, not both.", "validation")
+        if enabled is None and windows is None and not (start_time and end_time):
+            raise FamilyLinkError("Pass start_time and end_time, windows (every window of the day), or enabled.", "validation")
+        if (windows is not None or enabled is not None) and body.get("scope", "weekly") != "weekly":
+            raise FamilyLinkError("windows and enabled edit the weekly schedule only: use scope weekly.", "validation")
+        _now, today = self._today()
+        if windows is not None or enabled is not None:
+            day = str(int(body.get("day") or today))
+            slot = child["school_slots"].get(day)
+            if slot is None:
+                raise FamilyLinkError(
+                    "Family Link rejected school time (see the log for details): Create a school time window for that "
+                    "day once in the Family Link app"
+                )
+            if enabled is not None:
+                slot["enabled"] = bool(enabled)
+                return
+            spans = [tuple(part.strip() for part in w.split("-")) for w in windows]
+            slot.update({"start": hhmm(parse_hm(spans[0][0])), "end": hhmm(parse_hm(spans[-1][1])),
+                         "windows": [f"{hhmm(parse_hm(a))}-{hhmm(parse_hm(b))}" for a, b in spans]})
+            return
+        start, end = parse_hm(start_time), parse_hm(end_time)
         if end <= start:
             raise FamilyLinkError(f"Family Link rejected school time {hhmm(start)}-{hhmm(end)} (see the log for details)")
         _now, today = self._today()

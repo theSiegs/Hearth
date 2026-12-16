@@ -95,9 +95,18 @@ class Lab:
         """One WebSocket command; its result, or LabError with the error."""
         ws = await self._socket()
         msg_id = next(self._ids)
-        await ws.send_json({"id": msg_id, **message})
+        try:
+            await ws.send_json({"id": msg_id, **message})
+        except Exception:
+            self._ws = None  # gone (Home Assistant restarted): the next command connects again
+            raise
         while True:
-            answer = await asyncio.wait_for(ws.receive_json(), 60)
+            try:
+                answer = await asyncio.wait_for(ws.receive_json(), 60)
+            except Exception:
+                self._ws = None
+                await ws.close()
+                raise
             if answer.get("id") != msg_id or answer.get("type") != "result":
                 continue
             if not answer.get("success"):

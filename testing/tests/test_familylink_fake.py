@@ -223,3 +223,28 @@ def test_unknown_service_is_a_validation_error(fl: FamilyLink) -> None:
     with pytest.raises(FamilyLinkError) as err:
         fl.call("nope", {})
     assert err.value.kind == "validation"
+
+
+def test_a_daily_limit_for_one_device_locks_that_one_only(fl: FamilyLink) -> None:
+    fl.call("set_daily_limit", {"child_id": SAM, "daily_minutes": 0, "device_id": "samphone01"})
+    assert device(fl, "samphone01")["daily_limit_reached"] is True
+    assert device(fl, "samtablet01")["daily_limit_reached"] is not True
+    with pytest.raises(FamilyLinkError):
+        fl.call("set_daily_limit", {"child_id": SAM, "daily_minutes": 0, "device_id": "nosuchdevice"})
+
+
+def test_school_time_takes_windows_or_enabled_as_the_real_service(fl: FamilyLink) -> None:
+    fl.call("set_school_time", {"child_id": SAM, "day": 1, "windows": ["08:00-11:00", "12:00-14:30"]})
+    slot = fl.data["children"][SAM]["school_slots"]["1"]
+    assert (slot["start"], slot["end"], slot["windows"]) == ("08:00", "14:30", ["08:00-11:00", "12:00-14:30"])
+    fl.call("set_school_time", {"child_id": SAM, "day": 1, "enabled": False})
+    assert slot["enabled"] is False
+    for wrong in (
+        {"enabled": True, "start_time": "08:00", "end_time": "09:00"},
+        {"windows": ["08:00-09:00"], "start_time": "08:00"},
+        {"start_time": "08:00"},
+        {"enabled": True, "scope": "today"},
+    ):
+        with pytest.raises(FamilyLinkError) as err:
+            fl.call("set_school_time", {"child_id": SAM, "day": 1, **wrong})
+        assert err.value.kind == "validation"

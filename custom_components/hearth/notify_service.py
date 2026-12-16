@@ -41,6 +41,7 @@ from . import phones
 from .attention import DEVICES, HOUSEHOLD, NOTICE, PERSON, Action, Item, attention
 from .auth import register_service
 from .const import CAP_NOTICES, CONF_PERSON, CONF_ROLES, DOMAIN, KIND_MOBILE, KIND_TV
+from .owner_labels import device_entries
 
 if TYPE_CHECKING:
     from .hub import HearthHub
@@ -111,7 +112,7 @@ def _devices(hass: HomeAssistant, hub: HearthHub, given: list[str]) -> tuple[lis
             )
             if device_id is None:
                 # A companion app: its own notify service
-                entry = next((apps[e] for e in device.config_entries if e in apps), None)
+                entry = next((apps[e] for e in device_entries(device) if e in apps), None)
                 service = phones.service_of(entry) if entry is not None else None
                 if service is None:
                     raise ServiceValidationError(f"{device.name_by_user or device.name} isn't a Hearth device or a phone")
