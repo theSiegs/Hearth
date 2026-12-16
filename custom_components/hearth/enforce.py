@@ -702,6 +702,8 @@ class Enforcement:
         # Cancels the Nintendo extra playing time running on a Switch when it's Hearth's own (async, entity -> bool;
         # native_sync.py sets it): the Switch refuses a new limit while extra time runs
         self.cancel_own_switch_extra = None
+        # native_sync: the Family Link bonus minutes Hearth itself added today, by device id (() -> dict)
+        self.own_fl_bonus = None
         # The values Hearth's Family Link backstop wrote today (backstop.py sets it): never put back as a weekday's limit
         self.backstop_values = None
         # The action log (activity.py; the household sets it): each hold started and ended
@@ -2107,6 +2109,10 @@ class Enforcement:
                     if d.attributes.get("lock_override_code") == FL_UNLOCK_CODE
                 ),
             }
+            # ... and how much of that bonus was Hearth's own, taken at the same moment: kept later, a bonus Hearth
+            # gave meanwhile (a bedtime lift's) would be in it and read as a parent's
+            if self.own_fl_bonus is not None:
+                held.restore["lock_own"] = {str(k): v for k, v in self.own_fl_bonus().items()}
             # Daily limits switched off: Family Link then only rewrites the weekly row, nothing locks. Hearth switches
             # them on for the hold, and says so, so letting go switches them off again
             switch = fl.daily_limit_switch(self.hass, child)
@@ -2505,7 +2511,8 @@ class Enforcement:
                 device_id = str(device.attributes.get("device_id"))
                 bonus = _number(device.attributes.get("bonus_minutes")) or 0
                 own = (own_bonus or {}).get(device_id, 0)
-                own_since = max(0, own - own_at_start.get(device_id, own))
+                # A device with no bonus of Hearth's when the hold started had none: all its own is since
+                own_since = max(0, own - own_at_start.get(device_id, 0))
                 if bonus > (base.get(device_id) or 0) + own_since:
                     grant(
                         g.DEVICE,

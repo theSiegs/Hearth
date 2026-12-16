@@ -114,6 +114,7 @@ class NativeSync:
         # back with its extra time); more than this is a parent's too
         self.sw_added: dict[str, dict[str, Any]] = {}
         household.enforcement.cancel_own_switch_extra = self.cancel_own_switch_extra
+        household.enforcement.own_fl_bonus = self.own_bonus
 
     async def async_load(self) -> None:
         stored = await self._store.async_load() or {}
