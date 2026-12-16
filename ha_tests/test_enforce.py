@@ -156,6 +156,75 @@ async def test_family_safety_locks_xbox_while_games_are_out_of_time(
     assert unlocked[0].data["entity_id"] == FAMILY_SAFETY
 
 
+async def test_a_platform_s_own_groups_lock_the_pc_only_for_games(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
+) -> None:
+    """Owner, 2026-12-14: the PC locks whole only when Games runs out, so homework never runs out with All screen time;
+    the Xbox keeps the enforcer's groups. A family pause still locks both."""
+    locks: list[str] = []
+    unlocks: list[str] = []
+
+    async def lock(call: ServiceCall):
+        locks.append(call.data["platform"])
+        return {"prior": None, "applied": {"until": call.data["until"]}}
+
+    async def unlock(call: ServiceCall):
+        unlocks.append(call.data["platform"])
+        return {"prior": None, "applied": "unlocked"}
+
+    for name, handler in (("lock_platform", lock), ("unlock_platform", unlock)):
+        hass.services.async_register(
+            "microsoft_family_safety", name, handler, supports_response=SupportsResponse.OPTIONAL
+        )
+    hass.states.async_set(FAMILY_SAFETY, "Sam", {"user_id": 123456})
+    await _household_with_sam(hass, hass_client_no_auth)
+    await _add_enforcer(
+        hass,
+        {
+            "kind": "family_safety", "person": "person.sam", "entity_id": FAMILY_SAFETY,
+            "platforms": ["Xbox", "Windows"], "groups": ["games", "all"],
+            "platform_groups": {"Windows": ["games"]},
+        },
+    )
+    [e] = [e for e in enforce.enforcers_from_options(hass.config_entries.async_entries(DOMAIN)[0].options)
+           if e.kind == "family_safety"]
+    assert e.groups_on("Windows") == ("games",) and e.groups_on("Xbox") == ("games", "all")
+
+    await _budget(hass, "all", 5)  # All screen time out: the Xbox only
+    assert locks == ["Xbox"]
+    await _budget(hass, "games", 5)  # Games out too: the PC as well
+    assert sorted(locks) == ["Windows", "Xbox"]
+    await _bonus(hass, "games", 30)  # Games open again: the PC is let go, the Xbox stays (All still out)
+    assert unlocks == ["Windows"]
+
+    # A family pause closes All screen time: every platform, homework included
+    await hass.services.async_call(DOMAIN, "pause", {"minutes": 30}, blocking=True)
+    await hass.async_block_till_done()
+    assert locks.count("Windows") == 2
+
+
+def test_sleep_still_locks_a_pc_held_only_for_games() -> None:
+    raw = {
+        "kind": "family_safety", "person": "person.sam", "entity_id": "sensor.sam",
+        "platforms": ["Xbox", "Windows"], "groups": ["games", "all", "youtube"],
+        "platform_groups": {"Windows": ["games"]},
+    }
+    [e] = enforce.enforcers_from_options({"enforce": [raw]})
+    no_apps = lambda group, person: set()  # noqa: E731
+    assert enforce.schedule_wanted(e, {"all"}, no_apps) == {"Xbox", "Windows"}
+    assert enforce.schedule_wanted(e, {"youtube"}, no_apps) == {"Xbox"}
+    assert enforce.schedule_wanted(e, {"games"}, no_apps) == {"Xbox", "Windows"}
+
+
+def test_a_platform_s_own_groups_are_read_only_for_its_chosen_platforms() -> None:
+    raw = {
+        "kind": "family_safety", "person": "person.sam", "entity_id": "sensor.sam",
+        "platforms": ["Xbox"], "platform_groups": {"Windows": ["games"], "Xbox": []},
+    }
+    [e] = enforce.enforcers_from_options({"enforce": [raw]})
+    assert e.platform_groups == () and e.groups_on("Xbox") == e.groups
+
+
 def _older_family_safety(hass: HomeAssistant) -> tuple[list[ServiceCall], list[ServiceCall]]:
     """Family Safety before entity_id and until: account_id and duration_hours only."""
     locked: list[ServiceCall] = []

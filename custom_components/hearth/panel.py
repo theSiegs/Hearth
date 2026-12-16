@@ -72,7 +72,7 @@ from .limits import (
     slug,
 )
 from .notifications import clear_pairing
-from . import outside_apps, youtube_band
+from . import late_devices, outside_apps, youtube_band
 from .client import locked
 from .play_area import CONF_PLAY_AREAS, KEYS as PLAY_AREA_KEYS, PLAY_AREAS_SCHEMA, is_puck, play_areas
 from .places import CONF_PLACES, FAVORITES, MAX_FAVORITES, MAX_NAME, RESERVED, SCHOOLS, TRACKERS
@@ -496,6 +496,8 @@ OPTION_SCHEMAS: dict[str, Any] = {
     ),
     # ... and the kids' "Allow apps with unlimited time during downtime" kept on for them: off unless chosen
     CONF_ALWAYS_ALLOWED_BEDTIME: bool,
+    # A kid's devices kept open past bedtime every night until a time (late_devices.py)
+    late_devices.CONF_LATE_DEVICES: late_devices.SCHEMA,
     # Family Link's daily limit as a backstop (backstop.py)
     CONF_FL_BACKSTOP: bool,
     CONF_FL_BACKSTOP_MARGIN: vol.All(vol.Coerce(int), vol.Range(min=0, max=240)),
@@ -525,6 +527,8 @@ OPTION_SCHEMAS: dict[str, Any] = {
                 vol.Required("entity_id"): cv.entity_id,
                 vol.Optional("groups"): [_ID],
                 vol.Optional("platforms"): [vol.In(PLATFORMS)],
+                # Family Safety: a platform's own groups ({"Windows": ["games"]}), instead of groups
+                vol.Optional("platform_groups"): vol.Schema({vol.In(PLATFORMS): vol.All([_ID], vol.Length(min=1))}),
                 vol.Optional("playing"): [cv.entity_id],
                 # A shared Switch: the person's player's minutes (switch_play.py), and how long growth says "playing"
                 vol.Optional("player"): [cv.entity_id],

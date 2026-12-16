@@ -119,6 +119,8 @@ FS_DOMAIN = "microsoft_family_safety"
 # What unlock_platform answers when Hearth's lock is gone without undoing anything: all fine
 UNLOCK_DONE = ("hold_expired", "left_parent_override", "not_locked", "bonus_kept")
 # What a Nintendo enforcer holds: the person's Switch (its entity is the Switch's Max screentime today)
+# What device_bedtime_of names to lift every one of an enforcer's schedule holds
+EVERY_SCHEDULE_HOLD = "*schedule"
 SWITCH = "Switch"
 # What a Family Link enforcer holds for All screen time: the child's devices, locked by a daily limit of 0 (never a
 # package name: those have dots)
@@ -422,6 +424,14 @@ class Enforcer:
     player: tuple[str, ...] = ()
     # Minutes that grew this many minutes ago still say "playing" (None: switch_play.WINDOW)
     window: int | None = None
+    # Family Safety: a platform's own groups, instead of [groups] ((("Windows", ("games",)),): the PC is locked
+    # whole only for Games, so homework never runs out with All screen time). Sleep, School and a family pause close
+    # All screen time, which still locks every platform
+    platform_groups: tuple[tuple[str, tuple[str, ...]], ...] = ()
+
+    def groups_on(self, platform: str | None) -> tuple[str, ...]:
+        """The groups that hold [platform] (a Family Safety platform's own, else the enforcer's)."""
+        return next((g for p, g in self.platform_groups if p == platform), self.groups)
 
     @property
     def shared(self) -> bool:
@@ -463,7 +473,16 @@ def enforcers_from_options(options: dict[str, Any]) -> list[Enforcer]:
             if kind == FAMILY_LINK
             else ()
         )
-        found.append(Enforcer(kind, person, entity_id, groups, platforms, playing, school_apps, player, window))
+        platform_groups: tuple[tuple[str, tuple[str, ...]], ...] = ()
+        if kind == FAMILY_SAFETY and isinstance(raw.get("platform_groups"), dict):
+            platform_groups = tuple(
+                (p, tuple(g for g in given if isinstance(g, str)))
+                for p, given in sorted(raw["platform_groups"].items())
+                if p in platforms and isinstance(given, list) and given
+            )
+        found.append(
+            Enforcer(kind, person, entity_id, groups, platforms, playing, school_apps, player, window, platform_groups)
+        )
     return found
 
 
@@ -494,7 +513,8 @@ def wanted(
     What an allow lifts ([lifted]; an app's groups from [groups_of_app]) isn't held."""
     closed = out_of_time(day, enforcer.groups, lifted)
     if enforcer.kind == FAMILY_SAFETY:
-        platforms = set(enforcer.platforms) if closed else set()
+        # Each platform locked whole when one of its own groups is out of time
+        platforms = {p for p in enforcer.platforms if out_of_time(day, enforcer.groups_on(p), lifted)}
         # The Xbox and Windows apps of any group out of time, on the chosen platforms that aren't locked whole
         apps: set[str] = set()
         for group_id in out_of_time(day, (), lifted):
@@ -595,8 +615,7 @@ def schedule_wanted(
         return paused_switch(enforcer, groups, now, playing)
     found: set[str] = set()
     if enforcer.kind == FAMILY_SAFETY:
-        if ALL in groups or groups & set(enforcer.groups):
-            found |= set(enforcer.platforms)
+        found |= {p for p in enforcer.platforms if ALL in groups or groups & set(enforcer.groups_on(p))}
         if fs_pauses_apps:
             for group_id in groups - {ALL}:
                 found |= {
@@ -683,6 +702,8 @@ class Enforcement:
         # Cancels the Nintendo extra playing time running on a Switch when it's Hearth's own (async, entity -> bool;
         # native_sync.py sets it): the Switch refuses a new limit while extra time runs
         self.cancel_own_switch_extra = None
+        # native_sync: the Family Link bonus minutes Hearth itself added today, by device id (() -> dict)
+        self.own_fl_bonus = None
         # The values Hearth's Family Link backstop wrote today (backstop.py sets it): never put back as a weekday's limit
         self.backstop_values = None
         # The action log (activity.py; the household sets it): each hold started and ended
@@ -990,8 +1011,10 @@ class Enforcement:
                 # Family Safety's platforms the same way, as Sleep does
                 paused_groups = set(paused_groups_of(e.person))
                 paused |= paused_switch(e, paused_groups, now, playing)
-                if e.kind == FAMILY_SAFETY and (ALL in paused_groups or paused_groups & set(e.groups)):
-                    paused |= set(e.platforms)
+                if e.kind == FAMILY_SAFETY:
+                    paused |= {
+                        p for p in e.platforms if ALL in paused_groups or paused_groups & set(e.groups_on(p))
+                    }
                 # A family pause locks a Family Link child's devices whole, as daily time running out does (a
                 # phone or tablet without a Hearth app has nothing else holding it); let go before midnight
                 if e.kind == FAMILY_LINK and ALL in paused_groups and not near_midnight(now):
@@ -1026,7 +1049,9 @@ class Enforcement:
                 if sleep_locks_devices_of and sleep_locks_devices_of(e.person):
                     scheduled.add(DEVICES)
             if device_bedtime_of:
-                scheduled -= device_bedtime_of(e)
+                lifted_here = device_bedtime_of(e)
+                # A Family Link bedtime followed tonight lifts all of the schedule's Sleep holds there
+                scheduled = set() if EVERY_SCHEDULE_HOLD in lifted_here else scheduled - lifted_here
             device_lifted = device_lifted_of(e) if device_lifted_of else set()
             if e.kind == FAMILY_SAFETY:
                 # An allow of Xbox apps while daily time locks the Xbox whole: every other Xbox app paused instead
@@ -2084,6 +2109,10 @@ class Enforcement:
                     if d.attributes.get("lock_override_code") == FL_UNLOCK_CODE
                 ),
             }
+            # ... and how much of that bonus was Hearth's own, taken at the same moment: kept later, a bonus Hearth
+            # gave meanwhile (a bedtime lift's) would be in it and read as a parent's
+            if self.own_fl_bonus is not None:
+                held.restore["lock_own"] = {str(k): v for k, v in self.own_fl_bonus().items()}
             # Daily limits switched off: Family Link then only rewrites the weekly row, nothing locks. Hearth switches
             # them on for the hold, and says so, so letting go switches them off again
             switch = fl.daily_limit_switch(self.hass, child)
@@ -2482,7 +2511,8 @@ class Enforcement:
                 device_id = str(device.attributes.get("device_id"))
                 bonus = _number(device.attributes.get("bonus_minutes")) or 0
                 own = (own_bonus or {}).get(device_id, 0)
-                own_since = max(0, own - own_at_start.get(device_id, own))
+                # A device with no bonus of Hearth's when the hold started had none: all its own is since
+                own_since = max(0, own - own_at_start.get(device_id, 0))
                 if bonus > (base.get(device_id) or 0) + own_since:
                     grant(
                         g.DEVICE,

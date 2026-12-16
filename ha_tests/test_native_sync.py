@@ -261,6 +261,32 @@ async def test_bonus_time_from_family_link_is_a_grant_while_it_lasts(
     assert reset == []
 
 
+async def test_hearth_s_own_bonus_given_before_the_hold_is_first_compared_is_no_parent_s(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """A hold that starts with nothing comparing yet (Home Assistant starting), then Hearth's own bonus (a bedtime
+    lift's) before the first look: Hearth's, never a parent's grant let go of and taken back each minute."""
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0))
+    await _sam_with_family_link(hass, hass_client_no_auth)
+    _phone(hass)
+    grants = async_capture_events(hass, "hearth_parent_grant")
+    household = _household(hass)
+    household.sync.detect = lambda: False  # nothing compares yet
+    await _budget(hass, "all", 30)
+    hass.states.async_set(_weekday_limit(), "0", {"child_id": CHILD})
+    household.sync.note_own_bonus("person.sam", "dev1", 30)
+    _phone(hass, bonus=30)
+    await hass.async_block_till_done()
+    del household.sync.detect
+    await _settle(hass, freezer)
+    for _ in range(3):
+        household.sync.detect()
+        freezer.tick(timedelta(minutes=1))
+        await _bonus(hass, "all", 0)
+    assert grants == []
+    assert household.grants.of("person.sam") == []
+
+
 async def test_ending_a_family_link_bonus_grant_resets_the_bonus(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:

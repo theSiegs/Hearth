@@ -2387,9 +2387,47 @@ class HearthPanel extends HTMLElement {
           <button class="b sm ghost" data-action="sch-offer" data-offer="${esc(o.id)}" data-accept="0">Put ${at(o.was?.bedtime)} back</button></div>`;
       })
       .join("");
-    return `<div class="card s-bed"><div class="s-bedh"><h2 class="s-grow">Bedtime</h2>${pills}</div>${detail}
+    // Not kept in step with the apps yet (the review below waits for an adult): said up front, not only in the review
+    const notSynced = sync && sync.state !== "on" ? `<span class="s-pill bad" title="Family Link and Family Safety keep their own bedtimes until this is started">Not synced</span>` : "";
+    return `<div class="card s-bed"><div class="s-bedh"><h2 class="s-grow">Bedtime</h2>${notSynced}${pills}</div>${detail}
       <div class="s-tonight"><span class="s-t">Tonight</span><span class="s-grow">${tonight}</span><button class="b sm" data-action="sch-bed-open" data-scope="today">Change tonight</button></div>
-      ${banner}<div class="s-bchips">${chips}</div>${offers}${this._schReview(kid)}</div>`;
+      ${banner}<div class="s-bchips">${chips}</div>${this._schLate(kid)}${offers}${this._schReview(kid)}</div>`;
+  }
+
+  // Devices kept open past bedtime every night (late_devices.py): e.g. every Hearth TV until 10 PM, while phones and
+  // tablets stop at bedtime
+  _schLate(kid) {
+    const late = kid.late_devices;
+    if (!late) return "";
+    const rule = late.rule;
+    const nameOf = (id) => (id === "hearth:tvs" ? "Every Hearth TV" : late.devices.find((t) => t.id === id)?.name || id);
+    const days = rule?.days && rule.days.length < 7 ? ` on ${rule.days.map((k) => SCH_SHORT[k] || k).join(", ")}` : " every night";
+    const shown = rule
+      ? `${esc(rule.devices.map(nameOf).join(", "))} until ${esc(schClock(schMin(rule.until)))}${esc(days)}`
+      : "None: every device stops at bedtime";
+    let form = "";
+    if (this._schLateOpen === kid.id) {
+      const chosen = new Set(rule?.devices || ["hearth:tvs"]);
+      const boxes = [{ id: "hearth:tvs", name: "Every Hearth TV" }, ...late.devices]
+        .map((t) => `<label class="s-check"><input type="checkbox" class="s-late-dev" value="${esc(t.id)}" ${chosen.has(t.id) ? "checked" : ""}> ${esc(t.name)}</label>`)
+        .join("");
+      form = `<div class="s-pilld"><div class="s-d">Still open after bedtime, every night until the time below. Family Link's bedtime isn't moved, so the other devices stop as usual.</div>
+        <div class="s-late-devs">${boxes}</div>
+        <label>Until <input type="time" class="s-late-until" value="${esc(rule?.until || "22:00")}"></label>
+        <div class="s-acts"><button class="b sm primary" data-action="sch-late-save">Save</button>
+        ${rule ? `<button class="b sm ghost" data-action="sch-late-clear">Remove</button>` : ""}
+        <button class="b sm ghost" data-action="sch-late-open">Cancel</button></div></div>`;
+    }
+    return `<div class="s-tonight"><span class="s-t">After bedtime</span><span class="s-grow">${shown}</span><button class="b sm" data-action="sch-late-open">Change</button></div>${form}`;
+  }
+
+  async _schLateSet(kid, rule) {
+    const all = {};
+    for (const k of this._sched?.kids || []) if (k.late_devices?.rule && k.id !== kid.id) all[k.id] = k.late_devices.rule;
+    if (rule) all[kid.id] = rule;
+    this._schLateOpen = null;
+    await this._setOption("late_devices", all, rule ? `${kid.name}'s devices after bedtime are saved` : `Every device of ${kid.name}'s stops at bedtime`);
+    await this._loadSchedule();
   }
 
   // Before the first sync: what each app gets, and the one button that starts it
@@ -2691,6 +2729,22 @@ class HearthPanel extends HTMLElement {
         this._schFrom = null;
         return;
       }
+      case "sch-late-open":
+        this._schLateOpen = this._schLateOpen === kid.id ? null : kid.id;
+        break;
+      case "sch-late-save": {
+        const root = this.shadowRoot;
+        const devices = [...root.querySelectorAll(".s-late-dev:checked")].map((e) => e.value);
+        const until = root.querySelector(".s-late-until")?.value || "";
+        if (!devices.length) return this._notify("Pick at least one device, or Remove");
+        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(until)) return this._notify("Pick a time before midnight");
+        const days = kid.late_devices?.rule?.days;
+        await this._schLateSet(kid, { devices, until, ...(days ? { days } : {}) });
+        return;
+      }
+      case "sch-late-clear":
+        await this._schLateSet(kid, null);
+        return;
       case "sch-offer": {
         const accept = d.accept === "1";
         await this._schSend({ type: "hearth/schedule/sync/offer", offer: d.offer, accept }, accept ? "Kept for every week" : "Hearth's bedtime goes back");

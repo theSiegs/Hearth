@@ -75,6 +75,8 @@ class Apps:
         # Writes that never show (an app that doesn't take them)
         self.drop = False
         self.today_only = today_only
+        # Xbox weekdays whose hours show only on that day
+        self.hidden: dict[str, bool] = {}
 
     def register(self) -> None:
         hass = self.hass
@@ -203,6 +205,8 @@ class Apps:
             for weekday in FS_WEEKDAYS:
                 begin, end = self._fs_now(platform, weekday)
                 if platform == "Xbox":
+                    if self.hidden.get(weekday) and weekday != FS_WEEKDAYS[(today.weekday() + 1) % 7]:
+                        continue  # not shown on other days
                     policy[f"xbox_{weekday}_allowed_intervals"] = [{"begin": begin, "end": end}]
                 else:
                     b, e = bs.mins(begin) // 30, bs.mins(end) // 30
@@ -364,6 +368,29 @@ async def test_nothing_is_written_before_an_adult_starts_it(
     assert [p["start"] for p in preview["family_link"]] == ["21:00"] * 7
     assert all(p["was"] == ["21:30", "07:00"] and p["write"] for p in preview["family_link"])
     assert apps.calls == []
+
+
+async def test_a_sync_left_waiting_a_day_is_told_on_the_adults_phones_until_it_starts(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """Owner, 2026-12-14: two kids' bedtimes were never kept in step because the review waited unseen."""
+    apps = await _set_up(hass, hass_client_no_auth, freezer, fl_slots={i: ("21:30", "07:00") for i in range(1, 8)})
+    key = f"{bs.WAITING_KEY}{SAM}"
+    await _tick(hass, freezer, apps)
+    attention = _household(hass).hub.attention
+    assert attention.item(key) is None
+    await _tick(hass, freezer, apps, 23 * 60)
+    assert attention.item(key) is None
+    await _tick(hass, freezer, apps, 61)
+    item = attention.item(key)
+    assert item is not None and item.phone and "isn't synced" in item.title
+    assert [(a.label, a.service, a.data) for a in item.actions] == [("Start", "hearth.sync_bedtimes", {"people": [SAM]})]
+    assert apps.calls == []
+    # Started: the notice goes, and the waiting clock with it
+    await _call(hass, "sync_bedtimes", {"people": [SAM]})
+    await _tick(hass, freezer, apps)
+    assert attention.item(key) is None
+    assert "waiting_since" not in _sync(hass).people[SAM]
 
 
 async def test_first_sync_writes_seven_slots_then_switches_family_link_s_bedtime_on(
@@ -560,14 +587,15 @@ async def test_a_parent_s_family_link_change_today_follows_tonight_with_an_offer
     await _tick(hass, freezer, apps, 5)
     await _parent_moves_monday(hass, freezer, apps)
     household = _household(hass)
-    today = household.week.data.today[SAM]
-    assert today["by"] == "family_link" and today["changes"][-1] == ["22:00", "sleep"]
+    # Followed in Family Link only: Hearth's schedule stays, so the Xbox, Windows and Hearth's TVs keep 21:00
+    assert household.week.data.today.get(SAM) is None
+    assert list(_sync(hass).follows_tonight(SAM)) == [("family_link", None)]
     offers = _sync(hass).offers
     assert len(offers) == 1 and offers[0]["day"] == "mon" and offers[0]["bedtime"] == "22:00"
     assert offers[0]["was"] == {"bedtime": "21:00", "wake": "07:00"}
-    # Family Link isn't written back; Family Safety follows tonight
+    # Family Link isn't written back; Family Safety isn't moved
     assert apps.fl() == []
-    assert [(d["end_hour"], d.get("today_only")) for d in apps.fs()] == [(22, True), (22, True)]
+    assert apps.fs() == []
     origins = household.origins_of(SAM)
     assert origins[0]["kind"] == "bedtime" and "changed in Family Link" in origins[0]["text"]
     for _ in range(10):
@@ -594,6 +622,9 @@ async def test_putting_hearth_s_back_writes_the_slot_again(
     await _tick(hass, freezer, apps)
     assert apps.fl("weekly") == [{"child_id": CHILD, "start_time": "21:00", "end_time": "07:00", "day": "1"}]
     assert _household(hass).week.data.today.get(SAM) is None
+    # hearth.explain's line for the app's change says it's over, not "Bedtime 10 PM tonight" as if it held
+    [origin] = [o for o in _household(hass).origins_of(SAM) if o["kind"] == "bedtime"]
+    assert origin["ended_at"] is not None and origin["text"].endswith("· put back")
     for _ in range(5):
         await _tick(hass, freezer, apps)
     assert len(apps.fl("weekly")) == 1
@@ -615,9 +646,49 @@ async def test_another_weekday_changed_is_an_offer_then_followed_on_that_day(
     freezer.move_to(datetime.combine(MONDAY + timedelta(days=2), datetime.min.time().replace(hour=9),
                                      dt_util.get_default_time_zone()))
     await _tick(hass, freezer, apps, 0)
-    today = _household(hass).week.data.today[SAM]
-    assert today["by"] == "family_link" and today["changes"][-1] == ["22:15", "sleep"]
+    assert _household(hass).week.data.today.get(SAM) is None
+    assert dt_util.as_local(_sync(hass).follows_tonight(SAM)[("family_link", None)]).strftime("%H:%M") == "22:15"
     assert apps.fl() == []
+
+
+def _offer_notices(hass) -> dict:
+    return {i.key: i for i in _household(hass).hub.attention.items() if i.key.startswith("hearth_bedtime_offer_")}
+
+
+async def test_an_offer_nobody_answers_is_reminded_after_a_week_then_hearth_s_goes_back(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """An unanswered offer used to follow the app every week without a word (owner, 2026-12-14)."""
+    apps = await _started(hass, hass_client_no_auth, freezer)
+    await _tick(hass, freezer, apps, 5)
+    await _parent_moves_monday(hass, freezer, apps)
+    [offer] = _sync(hass).offers
+    assert set(_offer_notices(hass)) == {f"hearth_bedtime_offer_{offer['id']}"}
+
+    # The next Monday: still open, followed tonight, and a reminder
+    freezer.move_to(datetime.combine(MONDAY + timedelta(days=7), datetime.min.time().replace(hour=9),
+                                     dt_util.get_default_time_zone()))
+    await _tick(hass, freezer, apps, 0)
+    assert [o["id"] for o in _sync(hass).offers] == [offer["id"]]
+    reminder = _offer_notices(hass)[f"hearth_bedtime_offer_{offer['id']}_reminder"]
+    assert "Still open" in reminder.text and "Put Hearth's back" in [a.label for a in reminder.actions]
+    assert ("family_link", None) in _sync(hass).follows_tonight(SAM)
+
+    # Before the third Monday: Hearth's goes back in Family Link, and the adults are told
+    freezer.move_to(datetime.combine(MONDAY + timedelta(days=13), datetime.min.time().replace(hour=9),
+                                     dt_util.get_default_time_zone()))
+    await _tick(hass, freezer, apps, 0)
+    await _tick(hass, freezer, apps)
+    assert _sync(hass).offers == []
+    notices = _offer_notices(hass)
+    assert set(notices) == {f"hearth_bedtime_offer_{offer['id']}_expired"}
+    assert "Hearth's schedule is back" in notices[f"hearth_bedtime_offer_{offer['id']}_expired"].text
+    assert apps.fl("weekly")[-1] == {"child_id": CHILD, "start_time": "21:00", "end_time": "07:00", "day": "1"}
+    # The third Monday is Hearth's own
+    freezer.move_to(datetime.combine(MONDAY + timedelta(days=14), datetime.min.time().replace(hour=9),
+                                     dt_util.get_default_time_zone()))
+    await _tick(hass, freezer, apps, 0)
+    assert _sync(hass).follows_tonight(SAM) == {}
 
 
 async def test_a_tonight_only_change_in_the_app_is_followed_without_an_offer(
@@ -629,7 +700,8 @@ async def test_a_tonight_only_change_in_the_app_is_followed_without_an_offer(
     apps.publish()
     await _tick(hass, freezer, apps)
     await _tick(hass, freezer, apps)
-    assert _household(hass).week.data.today[SAM]["changes"][-1] == ["21:45", "sleep"]
+    assert _household(hass).week.data.today.get(SAM) is None
+    assert dt_util.as_local(_sync(hass).follows_tonight(SAM)[("family_link", None)]).strftime("%H:%M") == "21:45"
     assert _sync(hass).offers == []
     assert apps.fl() == []
 
@@ -846,6 +918,48 @@ async def test_extra_time_s_moved_end_left_after_it_ended_early_is_not_a_parent_
     assert _household(hass).week.data.today.get(SAM) is None
 
 
+def _at(day: date, hour: int, minute: int = 0) -> datetime:
+    return datetime.combine(day, datetime.min.time().replace(hour=hour, minute=minute), dt_util.get_default_time_zone())
+
+
+@pytest.mark.parametrize("seen_tuesday", [True, False])
+async def test_one_late_night_of_extra_time_never_becomes_every_monday_s_bedtime(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer, seen_tuesday: bool
+) -> None:
+    """Extra time on a Monday night moved the Xbox's end, and the move landed in Monday's weekly hours and was never put
+    back (owner, 2026-12-14). Hearth restarts. It's Hearth's own, never a parent's change: no offer, Monday's hours go
+    back to the schedule's, and the next Monday's bedtime is 21:00. [seen_tuesday]: Hearth reads Monday's weekly
+    hours the next day, or only when Monday comes again."""
+    apps = await _started(hass, hass_client_no_auth, freezer, at=(20, 40))
+    await _tick(hass, freezer, apps, 5)
+    await _extra_time_on_the_xbox(hass, 90)
+    await _tick(hass, freezer, apps)
+    assert apps.fs_today["Xbox"][1] == ["07:00", "22:30"]
+    # Microsoft never puts it back: it shows in Monday's weekly hours from now on
+    apps.fs_today.pop("Xbox")
+    apps.fs_weekly["Xbox"]["monday"] = ["07:00", "22:30"]
+    apps.publish()
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    # Without it, Monday's weekly hours can't be read on other days: nothing is known till Monday comes again
+    apps.hidden["monday"] = not seen_tuesday
+    freezer.move_to(_at(MONDAY + timedelta(days=1), 9))
+    for _ in range(3):
+        await _tick(hass, freezer, apps)
+    assert apps.fs_weekly["Xbox"]["monday"] == (["07:00", "21:00"] if seen_tuesday else ["07:00", "22:30"])
+    freezer.move_to(_at(MONDAY + timedelta(days=7), 9))
+    for _ in range(3):
+        await _tick(hass, freezer, apps)
+    assert apps.fs_weekly["Xbox"]["monday"] == ["07:00", "21:00"]
+    assert _sync(hass).offers == []
+    assert _said_changed_in_an_app(hass) == []
+    assert _household(hass).week.data.today.get(SAM) is None
+    from custom_components.hearth.weekly_ws import bedtime_view
+
+    assert bedtime_view(_household(hass), SAM)["tonight"]["bedtime"] == "21:00"
+
+
 async def test_a_parent_s_family_safety_change_is_still_told_after_hearth_moved_the_end(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:
@@ -867,7 +981,7 @@ async def test_a_parent_s_family_safety_change_is_still_told_after_hearth_moved_
         ("family_safety", "Xbox", "mon", "23:00")
     ]
     said = _said_changed_in_an_app(hass)
-    assert len(said) == 1 and said[0].startswith("Bedtime 11 PM tonight · changed in Family Safety")
+    assert len(said) == 1 and said[0].startswith("Xbox bedtime 11 PM tonight · changed in Family Safety")
 
 
 async def test_a_parent_s_family_safety_change_follows_tonight_with_an_offer(
@@ -880,11 +994,27 @@ async def test_a_parent_s_family_safety_change_follows_tonight_with_an_offer(
     await _tick(hass, freezer, apps)
     await _tick(hass, freezer, apps)
     household = _household(hass)
-    today = household.week.data.today[SAM]
-    assert today["by"] == "family_safety" and today["changes"][-1] == ["22:30", "sleep"]
     assert [(o["platform"], o["bedtime"]) for o in _sync(hass).offers] == [("Xbox", "22:30")]
     said = _said_changed_in_an_app(hass)
-    assert len(said) == 1 and said[0].startswith("Bedtime 10:30 PM tonight · changed in Family Safety")
+    assert len(said) == 1 and said[0].startswith("Xbox bedtime 10:30 PM tonight · changed in Family Safety")
+    # Followed on the Xbox only (owner, 2026-12-14: an Xbox change used to move the phones' bedtime too). Hearth's
+    # schedule stays, so the phones (Family Link) and Windows keep 21:00, and Hearth's TVs keep their Sleep
+    assert household.week.data.today.get(SAM) is None
+    assert list(_sync(hass).follows_tonight(SAM)) == [("family_safety", "Xbox")]
+    assert not [c for c in apps.fl() if c.get("start_time", "").startswith("22")]
+    assert apps.fl_weekly[1] == ["21:00", "07:00"] and not apps.fl_override
+    assert apps.fs_weekly["Windows"]["monday"] == ["07:00", "21:00"]
+    # In Sleep (21:15): Hearth's Sleep hold lets the Xbox alone go on until 22:30; Windows is held
+    freezer.move_to(_at(MONDAY, 21, 15))
+    await _tick(hass, freezer, apps, 0)
+    [fs] = [e for e in enforce.enforcers_from_options(household.options) if e.kind == "family_safety"]
+    assert household._device_bedtime(fs) == {"Xbox"}
+    [fl_enforcer] = [e for e in enforce.enforcers_from_options(household.options) if e.kind == "family_link"]
+    assert household._device_bedtime(fl_enforcer) == set()
+    # After the Xbox's own bedtime, nothing is lifted
+    freezer.move_to(_at(MONDAY, 22, 31))
+    await _tick(hass, freezer, apps, 0)
+    assert household._device_bedtime(fs) == set()
 
 
 # The device lock as the gap cover (household.sleep_locks_devices)

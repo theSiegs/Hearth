@@ -20,6 +20,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 
+from . import late_devices
 from .auth import register_service, ws_adults_only
 from .const import CONF_ROLES, DOMAIN
 from .counting import ALL
@@ -270,6 +271,8 @@ def panel_view(household) -> dict[str, Any]:
                 # Each weekday's bedtime and wake (the Bedtime card), tonight's, and the apps' sync (bedtime_sync.py)
                 "bedtime": bedtime_view(household, person),
                 "sync": household.bedtime_sync.view(person) if person in household.bedtime_sync.kids() else None,
+                # Devices kept open past bedtime every night (late_devices.py)
+                "late_devices": late_devices.view(household, person),
             }
             for person in kids
         ],

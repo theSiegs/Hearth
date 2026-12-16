@@ -64,6 +64,8 @@ PARENT_KEYS = {
     "ask_deep_link",
     # A kid's YouTube band (youtube_band.py)
     "youtube_band",
+    # A kid's devices kept open past bedtime every night (late_devices.py)
+    "late_devices",
 }
 
 

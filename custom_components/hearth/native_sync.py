@@ -61,6 +61,8 @@ MINUTES_A_DAY = 24 * 60
 # Family Safety extra time whose write failed is looked for this long (a few of its polls): one Microsoft applied
 # anyway shows by then
 POSSIBLY_GIVEN_WINDOW = timedelta(minutes=10)
+# A move of a Family Safety platform's allowed hours not seen put back is still Hearth's this long at most
+MOVED_KEEP = timedelta(days=60)
 # What a possibly given write that never answered says it failed with (cut off by a reload or a restart)
 CUT_OFF = "cut off before an answer"
 SET_INTERVALS = "set_screentime_intervals"
@@ -112,6 +114,7 @@ class NativeSync:
         # back with its extra time); more than this is a parent's too
         self.sw_added: dict[str, dict[str, Any]] = {}
         household.enforcement.cancel_own_switch_extra = self.cancel_own_switch_extra
+        household.enforcement.own_fl_bonus = self.own_bonus
 
     async def async_load(self) -> None:
         stored = await self._store.async_load() or {}
@@ -1322,6 +1325,24 @@ class NativeSync:
             None,
         )
 
+    def settle_moves(self, person: str, platform: str, weekday: str, reading: Any, now: Any) -> None:
+        """Bedtime sync read [weekday]'s allowed hours on a later day than a move of it: a move that doesn't show there
+        any more is settled (put back, by Microsoft's today_only or by Hearth), and forgotten after yesterday."""
+        if reading is None:
+            return
+        today = now.date().isoformat()
+        changed = False
+        for move in self.moved:
+            if (
+                move["person"] == person and move["platform"] == platform and move["weekday"] == weekday
+                and move["day"] < today and not move.get("settled")
+                and (_hhmm(move["begin"]), _hhmm(move["end"])) != tuple(reading)
+            ):
+                move["settled"] = True
+                changed = True
+        if changed:
+            self._save()
+
     def moved_windows(self, person: str, platform: str) -> list[dict[str, Any]]:
         """Read only, for bedtime sync: the allowed hours of the person's platform that Hearth itself wrote for extra
         time today and yesterday ({day, weekday, begin, end}), every one of them, also once the extra time is over."""
@@ -1821,8 +1842,12 @@ def _fs_window_data(
 
 
 def _recent_moves(moved: Any) -> list[dict[str, Any]]:
-    """The moved allowed hours (NativeSync.moved) of today and yesterday, well-formed ones only."""
-    since = (dt_util.now().date() - timedelta(days=1)).isoformat()
+    """The moved allowed hours (NativeSync.moved), well-formed ones only: today's and yesterday's, and older ones whose
+    weekday hasn't been seen back since (settled: bedtime sync read something else there on a later day), so a move
+    that was never put back is never taken for a parent's change, however old (MOVED_KEEP at most)."""
+    today = dt_util.now().date()
+    since = (today - timedelta(days=1)).isoformat()
+    oldest = (today - MOVED_KEEP).isoformat()
     return [
         m
         for m in moved or []
@@ -1830,7 +1855,7 @@ def _recent_moves(moved: Any) -> list[dict[str, Any]]:
         and all(isinstance(m.get(f), str) for f in ("person", "platform", "day"))
         and all(isinstance(m.get(f), int) for f in ("begin", "end"))
         and m.get("weekday") in FS_WEEKDAYS
-        and m["day"] >= since
+        and (m["day"] >= since or (not m.get("settled") and m["day"] >= oldest))
     ]
 
 

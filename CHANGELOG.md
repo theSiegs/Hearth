@@ -3,7 +3,28 @@
 > **Draft.** Hearth is in early development and this document is a draft: features, settings and
 > setup steps may change or be incomplete.
 
-## Unreleased
+## 2026.12.17
+
+### Home Assistant integration
+
+- **A PC held only for games.** A kid's Family Safety enforcer can give a platform its own groups (`platform_groups`, e.g. `{"Windows": ["games"]}`). Then the PC is locked whole only when Games runs out, so homework apps keep working when All screen time runs out, while the Xbox keeps the enforcer's groups. Sleep, School time and a family pause still lock every platform. The daily limit Hearth raises in Family Safety follows the platform's own groups. Configure keeps the setting when the enforcer is edited there.
+
+## 2026.12.16
+
+### Home Assistant integration
+
+- **A bedtime change made in one app stays in that app.** When a parent changes tonight's bedtime in Family Link or in Family Safety (an Xbox's hours, say), only that app follows it tonight; Hearth's schedule doesn't move, so the other apps and Hearth's own devices keep Hearth's bedtime. An Xbox change no longer moves the phones' bedtime. Hearth's own Sleep hold waits for the app's bedtime only there. `hearth.explain` says which ("Xbox bedtime 10:30 PM tonight · changed in Family Safety"). The offer to keep it every week, for every app, is unchanged.
+- **A kid's bedtime sync left waiting is told.** Keeping a kid's bedtime in step with Family Link and Family Safety starts only when an adult starts it. A kid still waiting a day later now gets a notice on the adults' phones ("<name>'s bedtime isn't synced") with a Start button, and the Bedtime card shows "Not synced" until then.
+
+## 2026.12.15
+
+### Home Assistant integration
+
+- **A kid's devices after bedtime:** on the Bedtime card, "After bedtime" keeps chosen devices open past bedtime every night until a time, e.g. every Hearth TV until 10 PM, while the kid's phones and tablets still stop at bedtime (Family Link's bedtime isn't moved). It's the one-night lift `hearth.allow` gives with a device and `bedtime: true`, given each evening from an hour before bedtime, so the early-morning Sleep is never lifted. The day's budgets, blocks, a family pause and School time still apply on that device, and its minutes still count. Ending it (`hearth.allow_end`) ends it for that night. Setting: `late_devices`.
+- **Extra time never becomes a weekly bedtime.** Extra time that moved a Family Safety platform's end one night (to 10:30 PM, say) could stay in that weekday's allowed hours; once Hearth's record of it was two days old, it read as a parent's change, was offered for every week, and followed every week. Hearth now keeps its own moves until it sees them gone, and on any later day writes the schedule's window back over one still showing, with no offer.
+- **An unanswered bedtime change from an app doesn't follow forever.** A change made in Family Link or Family Safety that nobody answered followed the app on its weekday every week. Now the adults get a reminder after a week, and after 13 days Hearth's own bedtime goes back in that app and they're told. Putting Hearth's back also ends its "Bedtime … tonight · changed in …" line in `hearth.explain` (it now ends "· put back").
+
+## 2026.12.14
 
 ### Home Assistant integration
 

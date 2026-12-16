@@ -115,6 +115,10 @@ SEVERAL = "several"
 # A parent's change only after Hearth's last write is this old (Family Link's poll is one to five minutes)
 FL_QUIET = timedelta(minutes=3)
 FS_QUIET = QUIET_AFTER_CALL
+# An offer nobody answered: a reminder after a week, and Hearth's own value back in the app before its weekday comes a
+# third time (so it follows the app twice at most)
+OFFER_REMIND_DAYS = 7
+OFFER_EXPIRE_DAYS = 13
 # Two readings this far apart must agree before a differing value is a parent's change
 AGREE = timedelta(minutes=1)
 # A written value no reading shows after this long didn't take
@@ -129,6 +133,10 @@ PACE = 2.0
 
 EVENT = "hearth_bedtime_sync"
 REVIEW_KEY = "hearth_bedtime_sync_review"
+# A kid whose sync has waited for an adult's review this long gets a notice on the adults' phones (owner, 2026-12-14:
+# two kids' bedtimes were never kept in step because nobody saw the review waiting)
+WAITING_NOTICE_AFTER = timedelta(days=1)
+WAITING_KEY = "hearth_bedtime_sync_waiting_"
 VIA_NAMES = {FAMILY_LINK: "Family Link", FAMILY_SAFETY: "Family Safety"}
 
 
@@ -481,6 +489,7 @@ class BedtimeSync:
             self.reconcile()
 
     async def _sync_person(self, person: str, record: dict[str, Any], now: datetime) -> None:
+        self._offers_aging(person, now)
         self._offers_due(person, now)
         days = self._days(person)
         nights, windows = baseline(days, self.household.week.data.modes)
@@ -623,9 +632,26 @@ class BedtimeSync:
                     ) == weekday:
                         own.add((hm(window["target_begin"]), hm(window["target"])))
                 reading = self._fs_weekly(entity_id, platform, weekday, now)
+                target = Target(FAMILY_SAFETY, platform, WEEKLY, weekday)
+                # A move of Hearth's for extra time on an earlier day that still shows (Microsoft's today_only or
+                # Hearth's own put back didn't happen): Hearth's, never a parent's change, and the schedule's window
+                # goes back now (owner, 2026-12-14: one late night on the PC became every Monday's Xbox bedtime)
+                leftover = reading is not None and any(
+                    m["weekday"] == weekday and m["day"] < day and tuple(reading) == (hm(m["begin"]), hm(m["end"]))
+                    for m in moved
+                )
+                if not leftover:
+                    self.household.sync.settle_moves(person, platform, weekday, reading, now)
+                elif plan[weekday] is not None and not follows:
+                    self._drop_offers(person, target)
+                    entry.update(theirs=None, theirs_want=None, seen=None)
+                    _LOGGER.info("%s's %s %s still showed extra time's end: the schedule's window goes back",
+                                 person, platform, weekday)
+                    await self._write(person, target, entry, plan[weekday], now)
+                    continue
                 before = entry.get("written")
                 await self._step(
-                    person, Target(FAMILY_SAFETY, platform, WEEKLY, weekday), entry, plan[weekday], windows[key],
+                    person, target, entry, plan[weekday], windows[key],
                     reading, now, quiet=FS_QUIET, own=own, detect_only=follows,
                 )
                 if weekday == today_name and entry.get("written") != before and entry.get("written") is not None:
@@ -646,7 +672,8 @@ class BedtimeSync:
                 window if not isinstance(window, tuple) else None, self._fs_today(entity_id, platform), now,
                 quiet=FS_QUIET, base=_app_value(slot), base_confirmed=bool(slot.get("confirmed_at")),
                 base_written_at=slot.get("written_at"), blocked=blocked,
-                own={(hm(m["begin"]), hm(m["end"])) for m in moved if m["day"] == day},
+                # Today's moves, and an earlier one of today's weekday still showing (written back above)
+                own={(hm(m["begin"]), hm(m["end"])) for m in moved if m["day"] == day or m["weekday"] == today_name},
             )
             if today.get("written"):
                 slot.update(today_value=today["written"], today_date=day)
@@ -872,37 +899,52 @@ class BedtimeSync:
             )
 
     def _follow_tonight(self, person: str, target: Target, bedtime: str | None, wake: str | None, now: datetime) -> None:
-        """Tonight follows a parent's change in their app (Hearth, and so every other service)."""
-        week = self.household.week
-        # The app this came from isn't written tonight
-        self._hold_tonight(person, target, now)
+        """Tonight follows a parent's change in their app, in that app only (owner, 2026-12-14: an Xbox change moved the
+        phones' bedtime too): it isn't written back there tonight, and Hearth's own Sleep hold of what that app holds
+        waits for the app's bedtime (follows_tonight: household._device_bedtime, sleep_locks_devices). Hearth's schedule
+        stays, so every other app and Hearth's own devices keep Hearth's bedtime."""
         if bedtime is not None and target.via == FAMILY_SAFETY and mins(bedtime) <= now.hour * 60 + now.minute:
             bedtime = None  # already past: nothing to follow tonight
+        self._hold_tonight(person, target, now, bedtime)
         if bedtime is None and wake is None:
             return
-        try:
-            week.change_today(person, now.date(), bedtime=bedtime, wake=wake, by=target.via,
-                              reason=f"Changed in {VIA_NAMES[target.via]}")
-        except ScheduleError as err:
-            _LOGGER.info("%s: tonight can't follow %s: %s", person, VIA_NAMES[target.via], err)
-            return
-        self.hass.bus.async_fire(
-            EVENT_SCHEDULE_CHANGED,
-            {"person": person, "days": [weekday_key(now.date())], "today_only": True, "by": target.via},
-        )
         said = say_time(mins(bedtime)) if bedtime else f"wake {say_time(mins(wake))}"
-        self.household.note_origin(person, "bedtime", f"Bedtime {said} tonight", target.via)
+        where = target.platform if target.via == FAMILY_SAFETY else "Phone and tablet"
+        self.household.note_origin(person, "bedtime", f"{where} bedtime {said} tonight", target.via)
         self.household.recompute()
 
-    def _hold_tonight(self, person: str, target: Target, now: datetime) -> None:
+    def _hold_tonight(self, person: str, target: Target, now: datetime, bedtime: str | None = None) -> None:
         record = self.people.setdefault(person, {"state": ON})
         day = now.date().isoformat()
         if target.via == FAMILY_LINK:
             ledger = record.setdefault("fl", {})
-            ledger["today"] = {**(ledger.get("today") or _entry()), "date": day, "follows": day}
         else:
             ledger = record.setdefault("fs", {}).setdefault(target.platform, {})
-            ledger["today"] = {**(ledger.get("today") or _entry()), "date": day, "follows": day}
+        # In place: the sync step holding this entry saves it back afterwards
+        today = ledger.get("today")
+        if not isinstance(today, dict):
+            today = ledger["today"] = _entry()
+        today.update(date=day, follows=day, app_bedtime=bedtime)
+
+    def follows_tonight(self, person: str, now: datetime | None = None) -> dict[tuple[str, str | None], datetime]:
+        """The apps whose own bedtime tonight is followed (a parent's change there, its offer open), and until when
+        Hearth's Sleep waits there: {(via, platform or None): the app's bedtime}, only while it's still to come."""
+        now = now or dt_util.now()
+        day = now.date().isoformat()
+        record = self.people.get(person) or {}
+        ledgers = [((FAMILY_LINK, None), record.get("fl") or {})]
+        ledgers += [((FAMILY_SAFETY, p), ledger) for p, ledger in (record.get("fs") or {}).items()]
+        found: dict[tuple[str, str | None], datetime] = {}
+        for key, ledger in ledgers:
+            today = ledger.get("today") or {}
+            if today.get("follows") != day or not today.get("app_bedtime"):
+                continue
+            until = datetime.combine(now.date(), datetime.min.time(), now.tzinfo) + timedelta(
+                minutes=mins(today["app_bedtime"])
+            )
+            if until > now:
+                found[key] = until
+        return found
 
     # Offers
 
@@ -951,6 +993,51 @@ class BedtimeSync:
         for offer in [o for o in self.offers if _offer_of(o, person, target)]:
             self.offers.remove(offer)
             self._clear(f"hearth_bedtime_offer_{offer['id']}")
+
+    def _offers_aging(self, person: str, now: datetime) -> None:
+        """An offer nobody answered doesn't follow the app week after week: a reminder OFFER_REMIND_DAYS days after it
+        was made (calendar days, so on its weekday), and OFFER_EXPIRE_DAYS days after Hearth's own value goes back in
+        the app, as "Put Hearth's back" does, and the adults are told."""
+        for offer in [o for o in self.offers if o["person"] == person]:
+            made = dt_util.parse_datetime(offer.get("at") or "")
+            if made is None:
+                # An offer from before "at" was kept: counted from now
+                offer["at"] = now.isoformat()
+                continue
+            age = (now.date() - dt_util.as_local(made).date()).days
+            name, day = self.household.person_name(person), _long(offer["day"])
+            app = VIA_NAMES[offer["via"]] + (f" ({offer['platform']})" if offer.get("platform") else "")
+            if age >= OFFER_EXPIRE_DAYS and not offer.get("expiring"):
+                offer["expiring"] = True
+                self.hass.loop.call_soon(self._expire_offer, offer["id"], f"{name}'s {day} bedtime: nobody answered "
+                                         f"the change made in {app}, so Hearth's schedule is back there.")
+            elif age >= OFFER_REMIND_DAYS and not offer.get("reminded"):
+                offer["reminded"] = now.isoformat()
+                ends = dt_util.as_local(made) + timedelta(days=OFFER_EXPIRE_DAYS)
+                text = (f"Still open: {name}'s {day} bedtime was changed in {app} ({_say(offer.get('bedtime'))}). "
+                        f"Unless you choose, Hearth's schedule goes back there on {ends.strftime('%A')}.")
+                actions = (
+                    (Action("keep", f"Every {day}", "hearth.bedtime_offer", {"id": offer["id"], "accept": True}),)
+                    if offer.get("adoptable") else ()
+                ) + (Action("back", "Put Hearth's back", "hearth.bedtime_offer", {"id": offer["id"], "accept": False}),)
+                self._notify(Item(f"hearth_bedtime_offer_{offer['id']}_reminder", text, title="Bedtime changed in an app",
+                                  audience=ADULTS, actions=actions, about={"person": person}, once=True))
+
+    @callback
+    def _expire_offer(self, offer_id: str, text: str) -> None:
+        if not any(o["id"] == offer_id for o in self.offers):
+            return
+        try:
+            answer = self.answer(offer_id, False)
+        except Exception:  # noqa: BLE001 - tried again at the next sync
+            _LOGGER.exception("An unanswered bedtime offer couldn't be put back")
+            for offer in self.offers:
+                if offer["id"] == offer_id:
+                    offer.pop("expiring", None)
+            return
+        self._clear(f"hearth_bedtime_offer_{offer_id}_reminder")
+        self._notify(Item(f"hearth_bedtime_offer_{offer_id}_expired", text, title="Bedtime changed in an app",
+                          audience=ADULTS, about={"person": answer["person"]}, once=True))
 
     def _offers_due(self, person: str, now: datetime) -> None:
         """An offer still open when its weekday comes: that night follows the app's change."""
@@ -1003,9 +1090,13 @@ class BedtimeSync:
         today = week.data.today.get(person)
         if today and today.get("by") == offer["via"]:
             week.resume([person])
+        if not accept:
+            # Its line in hearth.explain ("Bedtime 10:30 PM tonight · changed in Family Safety") is over
+            self.household.end_origins(person, "bedtime", offer["via"])
         self._unhold_tonight(person, target)
         self.offers.remove(offer)
         self._clear(f"hearth_bedtime_offer_{offer['id']}")
+        self._clear(f"hearth_bedtime_offer_{offer['id']}_reminder")
         self._fire(person, "offer_answered", offer["via"], offer.get("platform"), WEEKLY, offer.get("slot"), None,
                    "accepted" if accept else "declined")
         self.hass.bus.async_fire(
@@ -1284,6 +1375,48 @@ class BedtimeSync:
             )
         elif not waiting and attention.item(REVIEW_KEY) is not None:
             attention.clear(REVIEW_KEY, bell_too=True)
+        self._waiting_notices(attention, waiting)
+
+    def _waiting_notices(self, attention: Any, waiting: list[str]) -> None:
+        """Each kid whose sync has waited for review more than WAITING_NOTICE_AFTER: a notice on the adults' phones,
+        with Start (hearth.sync_bedtimes for that kid, from the direction the review shows). It goes when the sync
+        starts or there's nothing to sync. Since when is kept with the kid's record, over restarts."""
+        now = dt_util.utcnow()
+        changed = False
+        for person in self.kids():
+            record = self.people.get(person)
+            key = f"{WAITING_KEY}{person}"
+            if person not in waiting:
+                if record is not None and record.pop("waiting_since", None) is not None:
+                    changed = True
+                if attention.item(key) is not None:
+                    attention.clear(key, bell_too=True, phone=True)
+                continue
+            record = self.people.setdefault(person, {"state": REVIEW})
+            since = _when(record.get("waiting_since"))
+            if since is None:
+                record["waiting_since"] = now.isoformat()
+                changed = True
+                continue
+            if now - since < WAITING_NOTICE_AFTER or attention.item(key) is not None:
+                continue
+            name = self.household.person_name(person)
+            attention.notify(
+                Item(
+                    key,
+                    f"{name}'s bedtime isn't kept in step with Family Link and Family Safety yet: their apps keep "
+                    "their own bedtimes until you start it. Hearth's Schedule tab shows what it would change.",
+                    title=f"{name}'s bedtime isn't synced",
+                    audience=ADULTS,
+                    actions=(Action("start", "Start", "hearth.sync_bedtimes", {"people": [person]}),),
+                    about={"person": person},
+                    link="/hearth",
+                    bell=True,
+                    once=True,
+                )
+            )
+        if changed:
+            self._save()
 
     def _notify(self, item: Item) -> None:
         attention = getattr(self.household.hub, "attention", None)

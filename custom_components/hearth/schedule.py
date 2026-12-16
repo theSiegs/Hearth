@@ -832,10 +832,10 @@ class Scheduler:
             return None
         return await self._call(key, FS_DOMAIN, FS_LIMIT, data)
 
-    def _fs_target(self, enforcer: Enforcer, today: date) -> int | None:
+    def _fs_target(self, enforcer: Enforcer, today: date, platform: str | None = None) -> int | None:
         """What a Family Safety platform of the enforcer goes up to today: the day's budget of the groups it holds
-        for, at most a day. None: no budget."""
-        budget = self.day_budget(enforcer.person, enforcer.groups, today)
+        for (that platform's own: Enforcer.groups_on), at most a day. None: no budget."""
+        budget = self.day_budget(enforcer.person, enforcer.groups_on(platform), today)
         return None if budget is None else min(FULL_DAY, budget)
 
     def _fs_still_wanted(self, mine: dict[str, Any], config: ScheduleConfig, today: date) -> bool:
@@ -848,7 +848,7 @@ class Scheduler:
             return False
         if not self.budget_known(person, today):
             return True
-        return self._fs_target(enforcer, today) == mine["target"]
+        return self._fs_target(enforcer, today, mine.get("platform")) == mine["target"]
 
     def _moved(self, key: str, target: Any) -> None:
         """A raise put back because the day's budget changed: raised again to the new budget, but only once the
@@ -889,10 +889,10 @@ class Scheduler:
             enforcer = self.family_safety_enforcer(person)
             if enforcer is None or not self._fs_limit_wanted(enforcer, config):
                 continue
-            target = self._fs_target(enforcer, today)
-            if target is None:
-                continue
             for platform in enforcer.platforms:
+                target = self._fs_target(enforcer, today, platform)
+                if target is None:
+                    continue
                 # Done once per budget: a budget changed since is looked at again
                 if platform not in FS_LIMIT_PLATFORMS or self._marked(person, f"fs_raised:{platform}@{target}"):
                     continue
@@ -1370,13 +1370,11 @@ class Scheduler:
             enforcer = self.family_safety_enforcer(person)
             if enforcer is None or not self._fs_limit_wanted(enforcer, config):
                 continue
-            target = self._fs_target(enforcer, today)
-            if target is None:
-                continue
             missing = [
                 p
                 for p in enforcer.platforms
                 if p in FS_LIMIT_PLATFORMS
+                and (target := self._fs_target(enforcer, today, p)) is not None
                 and not self._marked(person, f"fs_raised:{p}@{target}")
                 and not self._marked("", f"fs_back:{self._fs_key(enforcer.entity_id, p)}")
             ]
