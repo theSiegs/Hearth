@@ -26,7 +26,7 @@ from . import HearthConfigEntry
 from .bt_proxy import SIGNAL_BT_PROXY, STATES as BT_STATES
 from .const import CAP_BT_PROXY, DOMAIN, KIND_MOBILE, KIND_TV, SIGNAL_WATCH, TV_STATES
 from .counting import ALL
-from .limits import never_held_group
+from .limits import OTHER, never_held_group
 from .schooldays import DAY_TYPES
 from .entity import HearthEntity, HearthPersonEntity, async_add_device_entities
 from .places import SIGNAL_PLACES, UNKNOWN
@@ -408,10 +408,27 @@ class PersonPlaying(HearthPersonEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         playing = self.day.playing if self.day else []
+        household = self.hub.household
+        membership = household.membership() if playing else None
+
+        def group(p) -> str | None:
+            # The group besides daily time (All) its time counts in: its app's (a TV counts by app, whatever the
+            # show), else what it's timed under (a game). None: only daily time
+            item = p.package or p.key
+            if not item:
+                return None
+            found = household.app_group(item, membership)
+            return None if found == OTHER else found
+
         return {
             "person": self.person,
             "playing": [
-                {**{k: v for k, v in p.view().items() if k != "target"}, "area_id": p.area_id, "active": p.active}
+                {
+                    **{k: v for k, v in p.view().items() if k != "target"},
+                    "group": group(p),
+                    "area_id": p.area_id,
+                    "active": p.active,
+                }
                 for p in playing
             ],
         }

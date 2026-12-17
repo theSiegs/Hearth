@@ -68,7 +68,7 @@ from .play_area import (
     hearth_device_area,
     hearth_tv_active,
 )
-from .categories import CategoryBook, values_document
+from .categories import DETAILS, CategoryBook, values_document
 from .client import exempt_packages
 from .limits import (
     CONF_APP_GROUPS,
@@ -81,6 +81,7 @@ from .limits import (
     Group,
     GroupState,
     Limits,
+    STARTER_VIDEO_APPS,
     Placement,
     groups_from_options,
     never_counted_group,
@@ -1294,7 +1295,13 @@ class Household:
             if person and status.get("screen") == "on" and self.hub.connected(device_id) and package:
                 # A TV's media player says what's on, else the device's own media session: the show (else the title)
                 # is what "together" matches on then
-                media = (self._tv_media(device_id) if device.get(CONF_KIND) == KIND_TV else None) or _status_media(status)
+                # What the app is says video or music before a named artist does: a video app's media session names
+                # the video's channel as its artist
+                app_kind = self._app_media_kind(package, (status.get("app_categories") or {}).get(package))
+                media = (
+                    (self._tv_media(device_id, app_kind) if device.get(CONF_KIND) == KIND_TV else None)
+                    or _status_media(status, app_kind)
+                )
                 entry = Playing(status.get("app"), package, name, status.get("state"), f"hearth:{device_id}", kind="app")
                 for field_name, value in (media or {}).items():
                     setattr(entry, field_name, value)
@@ -1898,9 +1905,22 @@ class Household:
         entry = self.apps.apps.get(package)
         return entry.name if entry is not None and entry.name else package
 
-    def _tv_media(self, device_id: str) -> dict[str, Any] | None:
+    def _app_media_kind(self, package: str, declared: str | None = None) -> str | None:
+        """"video" or "music" when what the app is says so (categories.py's answer, the device's own category, or
+        Hearth's starter list of video apps), else None: a media session's artist alone then says music."""
+        place = self.placement()(package)
+        for value in (place.value, place.declared, declared):
+            top = DETAILS.get(value, value) if isinstance(value, str) else None
+            if top == "video":
+                return "video"
+            if top == "audio":
+                return "music"
+        return "video" if package in STARTER_VIDEO_APPS else None
+
+    def _tv_media(self, device_id: str, app_kind: str | None = None) -> dict[str, Any] | None:
         """What a TV's media player (options' media_players) says is on, as Playing's fields (kind, title, series,
-        episode, artist, and its length and position when known), or None."""
+        episode, artist, and its length and position when known), or None. Its content type says music or video;
+        without one, what the app is ([app_kind]), else an artist with no show says music."""
         entity_id = self.options.get(CONF_MEDIA_PLAYERS, {}).get(device_id)
         state = self.hass.states.get(entity_id) if entity_id else None
         if state is None or state.state not in ("playing", "paused", "buffering", "on"):
@@ -1917,7 +1937,15 @@ class Household:
         if series and (not title or title == series):
             # Only the show's name: it's the most specific known
             series, title = None, series
-        music = attrs.get("media_content_type") == "music" or (artist is not None and series is None)
+        content = attrs.get("media_content_type")
+        if content == "music":
+            music = True
+        elif content in ("video", "movie", "tvshow", "episode"):
+            music = False
+        elif app_kind is not None:
+            music = app_kind == "music"
+        else:
+            music = artist is not None and series is None
         season, number = attrs.get("media_season"), attrs.get("media_episode")
         episode = None
         if series and str(number or "").isdigit():
@@ -3980,9 +4008,11 @@ def _switch_notice_key(entity_id: str, what: str = "held") -> str:
     return f"hearth_switch_{entity_id.replace('.', '_')}{suffix}"
 
 
-def _status_media(status: dict[str, Any]) -> dict[str, Any] | None:
+def _status_media(status: dict[str, Any], app_kind: str | None = None) -> dict[str, Any] | None:
     """What a Hearth device's own media session says is on (status.py: media_title, media_artist, and from newer
-    builds media_duration_s with media_position_s as of media_position_at), while it plays or is paused."""
+    builds media_duration_s with media_position_s as of media_position_at), while it plays or is paused. Music or
+    video by what the app is ([app_kind]) when known, else an artist says music. A video's artist (its channel) is
+    kept."""
     title = status.get("media_title")
     if not title or status.get("state") not in ("playing", "paused"):
         return None
@@ -3990,7 +4020,7 @@ def _status_media(status: dict[str, Any]) -> dict[str, Any] | None:
     at = status.get("media_position_at")
     when = dt_util.utc_from_timestamp(at / 1000) if isinstance(at, int) else None
     return {
-        "kind": "music" if artist else "video",
+        "kind": app_kind or ("music" if artist else "video"),
         "title": title,
         "artist": artist,
         **_timing(status.get("media_duration_s"), status.get("media_position_s"), when),

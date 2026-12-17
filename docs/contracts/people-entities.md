@@ -41,14 +41,23 @@ playing:
     package: null
     title: Minecraft
     series: null
-    artist: null
+    artist: null          # a track's artist; for a video from a device's own media session, its channel
     episode: null
     device: Xbox          # the device's or source's name
     state: playing
     since: "2026-11-25T21:02:10+00:00"
+    group: games          # the group it counts in besides daily time (a group id), or null: only daily time
     area_id: den          # the room (a Home Assistant area id), or null
     active: null          # true, false, or null when it can't be told
 ```
+
+`kind` on a Hearth device: a TV's media player's content type says music or video; else what the app is (its category,
+or Hearth's list of video apps) does, so a video app's play is a video even when its media session names the channel
+as the artist; only an app Hearth can't tell says music by having an artist.
+
+`group` is the group whose minutes left apply besides daily time (`sensor.hearth_<kid>_<group>_minutes_left`): the
+app's for an app (a TV's video counts under its app, whatever the show), else what it's timed under (a game's).
+`null` when it counts only in daily time (All screen time) or isn't counted.
 
 `area_id` is set only when Hearth knows the room, else `null` (never a guess):
 
