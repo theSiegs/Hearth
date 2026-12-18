@@ -3944,10 +3944,27 @@ the strictest wins; the caller's `action_class` wins only when it's stricter sti
 **Identity.** A `login` with a person names that person (no confidence floor). A `voice_id` with a person names them
 when `confidence` is at least their floor for the risk. Anything else (no person, `room_owner`, `none`, below the
 floor) names no one: an **unrecognised** speaker, with reason `unknown_speaker`, `weak_source` or `below_threshold`.
-It is a **guest** when the caller passes Whereabouts' `unrecognised: "guest"`; otherwise the **household**: the
-strictest role (kid, then adult) among `could_be` (Whereabouts' members who could have spoken), or among everyone on
-Hearth's page when that's missing or names no one with a role. Who is home doesn't count. A person with no role on
-Hearth's page is a guest.
+Which kind comes from Whereabouts' answer, which the caller passes (`unrecognised`, `could_be`); Hearth only looks up
+roles on its page and scores nothing (owner, 2026-12-18):
+
+- a **guest** when Whereabouts says `unrecognised: "guest"`: guest rules;
+- a **likely kid** (role `kid`): a kid named below the floor (or by `room_owner`), or no adult among `could_be`
+  (Whereabouts' members who could have spoken): kid rules, as for a known kid;
+- an **unknown** speaker (role `unknown`): an adult among `could_be`, or a voice id naming an adult below the floor.
+  Everyday things are allowed at any level; serious ones need a known adult (below);
+- Whereabouts **didn't say** (no `unrecognised`, no `could_be`, nobody named by a voice), or `could_be` names no one
+  with a role: it fails closed to the household's strictest role (a kid when there is one), as before.
+
+Who is home doesn't count. A person with no role on Hearth's page is a guest.
+
+**Unknown speakers: everyday and serious.** For an unknown speaker an action is **serious** when its risk is high, its
+domain is `lock`, `alarm_control_panel`, `climate`, `water_heater` or `valve`, or it acts on one of those or on a
+cover whose device class is `garage`, `door` or `gate` (or that has none); a script, automation, scene or group is
+judged by everything it reaches, as the kids' rule does. Serious is refused with step up `phone`, reason `serious`,
+and `enforced: true`. Screen time asks an adult (`approval`), as for a kid. Everything else is **everyday** (lights,
+fans, switches, media, blinds, scenes of those): allowed with `level_needed` 0. The kids' rule still refuses a
+`kid_blocked` entity, with `enforced: true`, unless it or its device also carries the label `voice_everyday` (floor
+heat, the bed's moves): such an entity passes as it is, a script's insides unread, unless it is serious itself.
 
 **Levels** ([assurance-levels.md](contracts/assurance-levels.md), approved, log only). The asker's `level` for this
 action: 3 a `login` (or a recognised voice with a passed `whereabouts.assure` for `kids_limits`, below), 2 a voice id at
@@ -3968,6 +3985,7 @@ check passes.
 |---|---|---|---|
 | Adult | allowed | allowed | level 3: by voice, step up `phone` (reason `level_too_low`) |
 | Kid | allowed | allowed | refused; screen time: step up `approval` (reason `screen_time_approval`) |
+| Unknown | allowed | everyday allowed; serious: step up `phone` (reason `serious`, enforced) | step up `phone` (reason `serious`, enforced); screen time: `approval` |
 | Guest | allowed | refused | refused |
 
 **Voice is permission** (per person, off for everyone by default). Off, a recognized voice may restrict the answer but
@@ -3991,13 +4009,15 @@ the outcome: `allowed`, `approval_required`, `not_allowed`. Until 2026-12 the ad
 answered.
 
 **Audit.** Each answer fires **`hearth_voice_decision`** `{request, response}` (the request after validation, with its
-default `source`) and logs one INFO line with the decision id, action, entities, risk, person, source and answer.
+default `source`) and logs one INFO line with the decision id, action, entities, risk, person, source, `could_be`
+(or `unrecognised`), role, level and level needed, and the answer with `enforced`.
 Nothing else is stored.
 
 **Kids' controls, enforced.** For anyone not known to be an adult, voice_may applies the kids' controls rule
 ([kid-controls.md](contracts/kid-controls.md)) to the action and its `entity_ids`. A refusal answers `allowed: false`
 with the rule's reason (`kid_blocked`, `hearth`, `not_ready`, ...) and `enforced: true`: the caller enforces it even in
-log-only mode. An answer that already asks an adult (`step_up: approval`) is left alone. Every answer carries
+log-only mode. For an unknown speaker the rule is read with `voice_everyday` passing `kid_blocked` and serious things
+refused (reason `serious`, step up `phone`); any other refusal of an unknown speaker is `serious` and enforced too. An answer that already asks an adult (`step_up: approval`) is left alone. Every answer carries
 `enforced`, false otherwise.
 
 ## Kid may control

@@ -28,12 +28,15 @@ medium action and level 1 for a high one.
 `could_be` (the members who could have spoken), per Whereabouts' `docs/contracts/speakers.md`:
 
 - **guest:** no household member could be in that room then, and there's a sign of someone unexplained. Guest rules.
-- **household:** anything else, including a kid whose phone isn't with them. **The strictest role among `could_be`**
-  (kid if any of them is a kid, else adult). With nobody possible, Whereabouts lists every member, so it is the
-  strictest role in the household.
+- **household:** anything else, including a kid whose phone isn't with them. Changed by the owner on 2026-12-18
+  (T-170; was "the strictest role among `could_be`"): **no adult among `could_be`** is a likely kid (kid rules);
+  **an adult among them** is an unknown speaker, who may do everyday things, while serious ones (locks, the alarm,
+  garage and doors, thermostats, purchases, every high risk action) need a known adult (voice_may, Identity). With
+  nobody possible, Whereabouts lists every member, so it is an unknown speaker.
 
-Without Whereabouts' answer (it isn't installed, or it didn't answer), an unrecognised speaker counts as household with
-every member possible: the strictest role in the household. The label only ever lowers rights; it never raises them.
+Without Whereabouts' answer (it isn't installed, or it didn't answer), an unrecognised speaker fails closed: household
+with every member possible, read as the strictest role in the household (a kid). The guest label only ever lowers
+rights; it never raises them.
 
 ## The table
 
@@ -45,7 +48,7 @@ Risk classes are voice_may's (low, medium, high, by domain, entity and integrati
 | **My** things, read aloud | my calendar, my list, where's my phone, my room's music (Mantel M5) | level 2 (low floor, 0.6) | level 2 (0.6) | no ("I don't know whose …") |
 | My things, add or change | add to my list, my alarm | level 2 (low floor, 0.6) | level 2 (0.6) | no |
 | Someone else's private thing, read aloud | another person's private list or calendar | never by voice in v1 (Mantel M6, may_say) | never | never |
-| Medium risk | locks, covers and garage doors, climate, scenes, scripts, switches, Docket list changes (make, rename, move, sync) | level 2 (medium floor, 0.8, as today) | level 2 (0.8) | refused |
+| Medium risk | locks, covers and garage doors, climate, scenes, scripts, switches, Docket list changes (make, rename, move, sync) | level 2 (medium floor, 0.8, as today) | level 2 (0.8) | refused; an unknown speaker (an adult among `could_be`): everyday at level 0, serious (locks, garage and doors, climate, alarm) refused |
 | High risk: home security and system | alarm panel (disarm included), cameras, network, backups, updates, restarts, people and zones | level 3 by **Parent PIN or own phone login only, never by voice** (assure doesn't count) | refused | refused |
 | High risk: purchases | a service with "purchase" or "buy" | level 3 by Parent PIN or own phone login (voice deferred) | refused | refused |
 | High risk: screen time and kids' limits | anything in `hearth`, `familylink`, Family Safety, Nintendo: more time, pause, Unlimited, unblock, schedule | level 3: own phone login, Parent PIN, or by voice a passed `whereabouts.assure` for `kids_limits` (until assure is on: "do it on your phone") | refused; asks an adult (`approval`), who answers at level 3 | refused |

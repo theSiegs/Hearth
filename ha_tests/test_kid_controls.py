@@ -312,3 +312,103 @@ async def test_a_change_is_announced_once_with_a_new_version(hass: HomeAssistant
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=6))
     await hass.async_block_till_done()
     assert len(events) == 2
+
+
+async def test_read_for_an_unknown_speaker_everyday_passes_and_serious_things_are_refused(hass: HomeAssistant) -> None:
+    """voice_may's unknown speaker (T-170): kid_blocked still refuses unless the entity or its device is also
+    voice_everyday; locks, the alarm, thermostats, water heaters, valves and garage, door and gate covers (or a cover
+    with no class) are serious, and so is a script that reaches one or calls a high risk service."""
+    ids = await _house(hass)
+    labels, entities, devices = lr.async_get(hass), er.async_get(hass), dr.async_get(hass)
+    labels.async_create("Voice everyday")
+    other = hass.config_entries.async_entries("demo")[0]
+    bed = devices.async_get_or_create(config_entry_id=other.entry_id, identifiers={("demo", "bed")}, name="Bed")
+    devices.async_update_device(bed.id, labels={LABEL, kid_controls.EVERYDAY_LABEL})
+
+    def add(domain: str, object_id: str, labels=(), attrs=None, device=None) -> str:
+        entry = entities.async_get_or_create(
+            domain, "demo", object_id, suggested_object_id=object_id, config_entry=other, device_id=device
+        )
+        entities.async_update_entity(entry.entity_id, labels=set(labels))
+        hass.states.async_set(entry.entity_id, "off", attrs or {})
+        return entry.entity_id
+
+    add("switch", "floor", labels=(LABEL, kid_controls.EVERYDAY_LABEL))
+    add("switch", "bed_motor", device=bed.id)
+    add("cover", "blinds", attrs={"device_class": "shade"})
+    add("cover", "gate", attrs={"device_class": "gate"})
+    add("climate", "hall")
+    add("water_heater", "tank")
+    add("valve", "water_main")
+    add("alarm_control_panel", "home")
+    add("fan", "kitchen")
+    assert await async_setup_component(
+        hass,
+        "script",
+        {
+            "script": {
+                "unlocks": {"sequence": [{"action": "lock.unlock", "target": {"entity_id": "lock.front_door"}}]},
+                "opens": {"sequence": [{"action": "homeassistant.turn_on", "target": {"entity_id": "cover.gate"}}]},
+                "warms": {"sequence": [{"action": "climate.set_temperature", "data": {"temperature": 25}}]},
+                "buys": {"sequence": [{"action": "shop.purchase", "data": {"item": "x"}}]},
+                "restarts": {"sequence": [{"action": "homeassistant.restart"}]},
+                "floor_on": {"sequence": [{"action": "switch.turn_on", "target": {"entity_id": "switch.floor"}}]},
+                "fan_on": {"sequence": [{"action": "fan.turn_on", "target": {"entity_id": "fan.kitchen"}}]},
+                "bed_preset": {"sequence": [{"action": "light.turn_on", "target": {"entity_id": "{{ 'x.y' }}"}}]},
+                "bed_save": {"sequence": [{"action": "light.turn_on", "target": {"entity_id": "{{ 'x.y' }}"}}]},
+            }
+        },
+    )
+    await hass.async_block_till_done()
+    # The bed's preset: kid_blocked and voice_everyday, a template inside; its save: kid_blocked only. A lock marked
+    # everyday is still serious
+    entities.async_update_entity("script.bed_preset", labels={LABEL, kid_controls.EVERYDAY_LABEL})
+    entities.async_update_entity("script.bed_save", labels={LABEL})
+    entities.async_update_entity("lock.front_door", labels={kid_controls.EVERYDAY_LABEL})
+    want = {
+        # Everyday
+        "light.kitchen": None,
+        "fan.kitchen": None,
+        "cover.blinds": None,
+        "switch.floor": None,
+        "switch.bed_motor": None,
+        "script.floor_on": None,
+        "script.fan_on": None,
+        "script.bed_preset": None,
+        "script.bed_save": "kid_blocked",
+        # kid_blocked and not everyday: as for a kid
+        "switch.fireplace": "kid_blocked",
+        "switch.heater": "kid_blocked",
+        "switch.sam_paused": "hearth",
+        # Serious
+        "lock.front_door": "serious",
+        "cover.garage_door": "serious",
+        "cover.gate": "serious",
+        "climate.hall": "serious",
+        "water_heater.tank": "serious",
+        "valve.water_main": "serious",
+        "alarm_control_panel.home": "serious",
+        "script.unlocks": "serious",
+        "script.opens": "blocked_member",
+        "script.warms": "serious",
+        "script.buys": "serious",
+        "script.restarts": "serious",
+    }
+    for entity_id, reason in want.items():
+        assert kid_controls.refusal(hass, "homeassistant.turn_on", [entity_id], unknown_speaker=True) == reason, (
+            entity_id
+        )
+    # The action alone: a lock's, a thermostat's, a purchase are serious; a cover's is judged by its cover
+    for action, reason in (
+        ("lock.unlock", "serious"), ("climate.set_temperature", "serious"), ("shop.buy_now", "serious"),
+        ("cover.open_cover", None), ("fan.turn_on", None),
+    ):
+        assert kid_controls.refusal(hass, action, [], unknown_speaker=True) == reason, action
+    # For a kid, nothing changes: voice_everyday doesn't pass kid_blocked, and locks and garage doors are allowed
+    for entity_id, reason in (
+        ("switch.floor", "kid_blocked"), ("switch.bed_motor", "kid_blocked"), ("lock.front_door", None),
+        ("cover.garage_door", None), ("climate.hall", None), ("script.unlocks", None),
+        ("script.bed_preset", "kid_blocked"),
+    ):
+        assert kid_controls.refusal(hass, "homeassistant.turn_on", [entity_id]) == reason, entity_id
+    assert ids

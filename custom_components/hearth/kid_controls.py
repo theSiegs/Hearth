@@ -11,6 +11,11 @@ loaded, nothing is allowed (`not_ready`); an entity Home Assistant doesn't know 
 Surfaces ask `hearth.kid_may_control` (response only, any user) with the entity ids they would show, and ask again
 when `hearth_kid_controls_changed` fires. Hearth enforces nothing here: Access Tiers, Mantel's panels and Hearth TV do.
 Voice gets it inside hearth.voice_may (`refusal`), whose refusals by this rule are enforced (voice_may.py).
+
+An unknown speaker (voice_may: nobody named, and Whereabouts says an adult could have spoken) gets the same rule read
+for them (`unknown_speaker`): an entity (or one of a device) that carries `voice_everyday` passes as it is, a script's
+insides unread, unless it is serious itself; and anything serious is refused (`serious`): locks, alarm panels, climate, water heaters, valves, garage, door and gate covers (or
+a cover with no class), and in a script or automation a call voice_may counts high or one of those domains.
 """
 
 from __future__ import annotations
@@ -36,19 +41,23 @@ from homeassistant.helpers import (
 from homeassistant.helpers.event import async_call_later
 
 from .const import DOMAIN
-from .voice_may import SCREEN_TIME_DOMAINS
+from .voice_may import SCREEN_TIME_DOMAINS, serious_action, serious_entity
 
 _LOGGER = logging.getLogger(__name__)
 
 SERVICE_KID_MAY_CONTROL = "kid_may_control"
 EVENT_KID_CONTROLS_CHANGED = f"{DOMAIN}_kid_controls_changed"
 LABEL = "kid_blocked"
+# On a kid_blocked entity or device: everyday for an unknown speaker all the same (voice_may)
+EVERYDAY_LABEL = "voice_everyday"
 MAX_ENTITIES = 500
 CHANGE_DELAY = 1.0
 
 HEARTH, SCREEN_TIME, KID_BLOCKED = "hearth", "screen_time", "kid_blocked"
 BLOCKED_MEMBER, BLOCKED_ACTION, TEMPLATE, UNREADABLE = "blocked_member", "blocked_action", "template", "unreadable"
 UNKNOWN, NOT_READY, LOOP = "unknown", "not_ready", "loop"
+# An unknown speaker's: needs a known adult
+SERIOUS = "serious"
 
 # Entities with a program behind them: allowed only when the program is read and every part of it passes
 PROGRAM_DOMAINS = ("script", "automation")
@@ -89,8 +98,10 @@ def _domain_reason(domain: str) -> str | None:
 class Rule:
     """One reading of the rule; verdicts are kept for the reading only (one service call)."""
 
-    def __init__(self, hass: HomeAssistant) -> None:
+    def __init__(self, hass: HomeAssistant, unknown_speaker: bool = False) -> None:
         self.hass = hass
+        # Read for an unknown speaker: voice_everyday passes kid_blocked, and serious things are refused
+        self.unknown_speaker = unknown_speaker
         self.entities = er.async_get(hass)
         self.devices = dr.async_get(hass)
         self.areas = ar.async_get(hass)
@@ -132,8 +143,14 @@ class Rule:
         if entry is not None:
             if found := _domain_reason(entry.platform):
                 return found
+            serious = self.unknown_speaker and serious_entity(domain, self._device_class(entry, state))
+            if self.unknown_speaker and not serious and self._everyday(entry):
+                # The owner marked it everyday: passed as it is, a script's or scene's insides unread
+                return None
             if self._labelled(entry):
                 return KID_BLOCKED
+        if self.unknown_speaker and serious_entity(domain, self._device_class(entry, state)):
+            return SERIOUS
         if domain in PROGRAM_DOMAINS:
             return self._program(entity_id, domain)
         if entry is not None and entry.platform == TEMPLATE_PLATFORM and domain not in READ_ONLY_DOMAINS:
@@ -152,6 +169,19 @@ class Rule:
             return True
         area_id = entry.area_id or (device.area_id if device is not None else None)
         return self._area_labelled(area_id)
+
+    def _everyday(self, entry: er.RegistryEntry) -> bool:
+        if EVERYDAY_LABEL in entry.labels:
+            return True
+        device = self.devices.async_get(entry.device_id) if entry.device_id else None
+        return device is not None and EVERYDAY_LABEL in device.labels
+
+    @staticmethod
+    def _device_class(entry: er.RegistryEntry | None, state: Any) -> str | None:
+        found = state.attributes.get("device_class") if state is not None else None
+        if found is None and entry is not None:
+            found = entry.device_class or entry.original_device_class
+        return found if isinstance(found, str) else None
 
     def _area_labelled(self, area_id: str | None) -> bool:
         area = self.areas.async_get_area(area_id) if area_id else None
@@ -187,6 +217,8 @@ class Rule:
         for action in actions:
             if (match := _ACTION.match(action)) and _domain_reason(match.group(1)):
                 return BLOCKED_ACTION
+            if match and self.unknown_speaker and serious_action(*action.split(".", 1)):
+                return SERIOUS
             if match and match.group(1) == "script" and action.split(".", 1)[1] not in SCRIPT_SERVICES:
                 # script.<name> called as a service runs that script
                 strings.append(action)
@@ -295,10 +327,10 @@ def decide(hass: HomeAssistant, entity_ids: Iterable[str], action: str | None = 
     return answer
 
 
-def refusal(hass: HomeAssistant, action: str, entity_ids: Iterable[str]) -> str | None:
-    """The rule's reason a kid may not run [action] on [entity_ids] (the action first, then each entity), or None.
-    For hearth.voice_may."""
-    rule = Rule(hass)
+def refusal(hass: HomeAssistant, action: str, entity_ids: Iterable[str], unknown_speaker: bool = False) -> str | None:
+    """The rule's reason a kid (or, with [unknown_speaker], an unknown speaker) may not run [action] on [entity_ids]
+    (the action first, then each entity), or None. For hearth.voice_may."""
+    rule = Rule(hass, unknown_speaker)
     if (reason := _action_verdict(rule, action)["reason"]) is not None:
         return reason
     for entity_id in entity_ids:
@@ -316,6 +348,8 @@ def _action_verdict(rule: Rule, action: str) -> dict[str, Any]:
     if found := _domain_reason(match.group(1)):
         return {"allowed": False, "reason": found}
     domain, service = action.strip().lower().split(".", 1)
+    if rule.unknown_speaker and serious_action(domain, service):
+        return {"allowed": False, "reason": SERIOUS}
     if domain == "script" and service not in SCRIPT_SERVICES:
         reason = rule.reason(f"script.{service}")
         return {"allowed": reason is None, "reason": BLOCKED_MEMBER if reason == LOOP else reason}
