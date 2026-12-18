@@ -896,7 +896,9 @@ until the group has time again (a bonus, a higher budget, a new day):
     - A patched Nintendo integration's per-player playing sensor (`<switch>_<player>_playing`) is the same minutes
       growing (on for 10 minutes after each growth, and off and on again within milliseconds at each reading). Where
       the player's minutes sensor is there, Hearth reads the minutes alone, so its flicker never reads as new play. Set
-      in the row (`playing`), its player's minutes are found and used. Friend presence, or a playing sensor without a
+      in the row (`playing`), its player's minutes are found and used; once the patched copy is gone (the sensor has
+      no entity and no state), the player's minutes sensor whose id starts the same way
+      (`sensor.<switch>_<player>_...`) is used, when exactly one does. Friend presence, or a playing sensor without a
       minutes sensor, is read as itself: "on" is playing, "off" is believed once it has stayed off for 2 minutes and is
       fresh; unavailable, unknown or stale is unknown.
     - Any source saying "playing" wins; else any trusted "not playing"; else unknown. **Nothing about playing ever lets

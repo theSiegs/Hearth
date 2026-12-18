@@ -108,6 +108,29 @@ def binary_of_minutes(hass: HomeAssistant, minutes: str) -> str | None:
     return _twin(hass, minutes, "binary_sensor", PLAYER_PLAYED, PLAYING)
 
 
+def minutes_by_name(hass: HomeAssistant, binary: str) -> str | None:
+    """A Nintendo player's minutes sensor for a patched copy's playing sensor that's gone (no entity, no state): the one
+    player minutes sensor whose id starts as the sensor's did (binary_sensor.<switch>_<player>_playing ->
+    sensor.<switch>_<player>_...), else None. A row set up with the playing sensor keeps its player when the patched
+    copy goes; a sensor still there, or not named <...>_playing, is never looked up by name."""
+    domain, _, object_id = binary.partition(".")
+    if domain != "binary_sensor" or not object_id.endswith(f"_{PLAYING}"):
+        return None
+    registry = er.async_get(hass)
+    if registry.async_get(binary) is not None or hass.states.get(binary) is not None:
+        return None
+    prefix = f"sensor.{object_id.removesuffix(f'_{PLAYING}')}_"
+    found = [
+        e.entity_id
+        for e in registry.entities.values()
+        if e.platform == NINTENDO_DOMAIN
+        and e.domain == "sensor"
+        and e.unique_id.endswith(f"_{PLAYER_PLAYED}")
+        and e.entity_id.startswith(prefix)
+    ]
+    return found[0] if len(found) == 1 else None
+
+
 def own_signal(hass: HomeAssistant, binaries: list[str]) -> list[str]:
     """The playing sensors that say more than their player's minutes: friend presence, or a patched copy's sensor
     whose minutes sensor isn't there (missing, or without a state). A patched copy's sensor beside its minutes is the
@@ -143,6 +166,11 @@ def sources_of(hass: HomeAssistant, enforcer: Enforcer) -> tuple[list[str], list
     for binary in list(binaries):
         if (found := minutes_of_binary(hass, binary)) and found not in minutes:
             minutes.append(found)
+        elif found is None and (by_name := minutes_by_name(hass, binary)):
+            # A patched copy's sensor that's gone: its player's minutes, found by name, stand in for it
+            binaries.remove(binary)
+            if by_name not in minutes:
+                minutes.append(by_name)
     for sensor in list(minutes):
         if (found := binary_of_minutes(hass, sensor)) and found not in binaries:
             binaries.append(found)
