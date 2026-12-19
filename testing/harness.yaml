@@ -17,9 +17,9 @@ integrations:
 
 depends_on: []
 ha_versions: ["2026.12"]
-# The lab gives 2 CPUs: the units take 15-20 minutes there, the scenarios about 50 (scenario 10 waits out Hearth's
+# The lab gives 2 CPUs: the units took over 25 minutes there by 2026-12 (about 1,760 tests), the scenarios about 50 (scenario 10 waits out Hearth's
 # 5 minutes after a start, 50 a retry, 91-93 watch a hold for minutes, 91 across a restart)
-budget_minutes: 80
+budget_minutes: 100
 
 fakes:
   # The household: supervised kids, their devices, apps, usage, limits, School time, bedtime, pauses and overrides,
@@ -67,7 +67,7 @@ unit:
   # Home Assistant 2026.12.2, as the house runs (testing/requirements_unit.txt); the lab's compat shim fits the plugin
   setup: pip install -q --no-deps -r testing/requirements_unit.txt && pip install -q -r testing/requirements.txt
   run: python -m testing.unit
-  timeout_minutes: 25
+  timeout_minutes: 40
 
 scenarios:
   setup: pip install -r testing/requirements.txt
