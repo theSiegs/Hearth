@@ -1807,7 +1807,7 @@ The household's choices for this build:
 ### School days and day types
 
 Configure > School days says which budget applies (the first that answers: dates typed in, an entity, a calendar,
-Monday to Friday within the school year). It also knows **half days**: dates typed in, an entity state (`half` or
+Monday to Friday within the school year; an entity reading `unavailable` or `unknown` doesn't answer). It also knows **half days**: dates typed in, an entity state (`half` or
 `half_day` by default), or a calendar event with one of the half-day words. A half day takes the other-day budget
 unless chosen otherwise (as before half days were known: a helper that says `half` wasn't a school day).
 
