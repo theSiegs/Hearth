@@ -88,6 +88,7 @@ import voluptuous as vol
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceNotFound, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
@@ -151,6 +152,10 @@ def retry_wait(fails: int) -> timedelta:
     return min(RETRY * 2 ** min(max(0, fails - RETRY_BEFORE_BACKOFF), 8), FAILED_RETRY_MAX)
 # How long after Hearth starts an unavailable entity counts as still loading (later: a real outage, tried every 5 min)
 LOADING_WINDOW = timedelta(minutes=10)
+# A parental control's action still missing this long after Home Assistant started isn't loading: a repair issue says
+# so (no sound, no phone), cleared by itself once a call through it goes through
+ISSUE_PROVIDER_MISSING = "provider_missing"
+PROVIDER_NAMES = {FAMILY_LINK: "Family Link", FAMILY_SAFETY: "Microsoft Family Safety", NINTENDO: "Nintendo parental controls"}
 # Family Link's lock_override_code of a device a parent unlocked
 FL_UNLOCK_CODE = 4
 # Family Safety's hold attribute (Allowed Now sensors, platform lock switches): who decides the lock now
@@ -1506,6 +1511,7 @@ class Enforcement:
                     held.items |= hold
                 held.error, held.failed_at = None, None
                 held.fails, held.failed_for = 0, None
+                provider_back(self.hass, kind)
                 self.hass.bus.async_fire(
                     "hearth_enforced",
                     {
@@ -1529,6 +1535,9 @@ class Enforcement:
                 (_LOGGER.debug if loading else _LOGGER.warning)(
                     "Hearth couldn't %s for %s through %s: %s", "hold" if hold else "let go", person, kind, err
                 )
+                if isinstance(err, ServiceNotFound) and self.past_loading(now):
+                    # Still tried every 30 s (it may yet load), but no longer quietly: missing for good, or failed
+                    provider_missing(self.hass, kind, f"{err.domain}.{err.service}")
                 # Not loaded yet: tried again in 30 s rather than 5 minutes
                 held.error, held.failed_at = str(err)[:200], (now - RETRY + RETRY_NOT_LOADED) if loading else now
                 if not loading:
@@ -1549,6 +1558,10 @@ class Enforcement:
             self._run()
         elif self.on_applied is not None:
             self.on_applied()
+
+    def past_loading(self, now: datetime | None = None) -> bool:
+        """Home Assistant started more than LOADING_WINDOW ago: a missing action isn't loading any more."""
+        return (now or dt_util.utcnow()) - self._started >= LOADING_WINDOW
 
     @callback
     def refresh_soon(self, entity_id: str | None) -> None:
@@ -3070,6 +3083,25 @@ def _forget_pauses(held: Held, packages: set[str]) -> None:
         held.restore[PAUSES_NOT_TAKEN] = not_taken
     else:
         held.restore.pop(PAUSES_NOT_TAKEN, None)
+
+
+def provider_missing(hass: HomeAssistant, kind: str, service: str) -> None:
+    """The repair issue for a parental control whose action [service] is still missing past LOADING_WINDOW."""
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        f"{ISSUE_PROVIDER_MISSING}_{kind}",
+        is_fixable=False,
+        is_persistent=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_PROVIDER_MISSING,
+        translation_placeholders={"provider": PROVIDER_NAMES.get(kind, kind), "service": service},
+    )
+
+
+def provider_back(hass: HomeAssistant, kind: str) -> None:
+    """A call through the parental control went through: its repair issue, if any, goes."""
+    ir.async_delete_issue(hass, DOMAIN, f"{ISSUE_PROVIDER_MISSING}_{kind}")
 
 
 def _require_available(hass: HomeAssistant, entity_id: str) -> None:

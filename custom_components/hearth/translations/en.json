@@ -1767,6 +1767,10 @@
     }
   },
   "issues": {
+    "provider_missing": {
+      "title": "{provider} isn't there for Hearth",
+      "description": "Hearth can't hold or let go of kids' devices through {provider}: its action {service} isn't there. It was looked for since Home Assistant started more than 10 minutes ago, so {provider} isn't installed, didn't load, or is an older version. Hearth keeps trying every 30 seconds, and this message goes away by itself once a call goes through. Check {provider} in Settings, Devices and services, or take it out of Hearth's settings if the household doesn't use it any more."
+    },
     "tv_profile_keys": {
       "title": "Pick the kids' TV profiles again",
       "description": "Hearth used to map TV profiles by their number ({keys}), but each TV numbers its profiles itself: the same number is a different kid on each TV, so one kid could get another's limits. Those mappings are no longer used. Open Hearth's page (Devices, TV profiles) or Hearth's Configure menu and pick whose each profile is. Profiles are now listed by name, one choice for every TV. Removing or replacing the old entries clears this message."

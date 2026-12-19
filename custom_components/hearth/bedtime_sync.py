@@ -51,7 +51,7 @@ from . import family_link as fl
 from .activity import call_service
 from .attention import ADULTS, Action, Item
 from .bedtime_lift import _local as _fl_local, bedtime_sensors, tonight
-from .enforce import FAMILY_LINK, FAMILY_SAFETY, QUIET_AFTER_CALL, enforcers_from_options
+from .enforce import FAMILY_LINK, FAMILY_SAFETY, QUIET_AFTER_CALL, enforcers_from_options, provider_back, provider_missing
 from .entry_tasks import entry_task
 from .native_sync import (
     FS_WEEKDAYS,
@@ -789,6 +789,8 @@ class BedtimeSync:
             entry["retry_at"] = (dt_util.utcnow() + RETRY_NOT_LOADED).isoformat()
             entry["tried"] = want
             self._status(entry, WAITING, f"{VIA_NAMES[target.via]} isn't loaded yet")
+            if self.household.enforcement.past_loading():
+                provider_missing(self.hass, target.via, f"{domain}.{service}")  # not loading: said, still retried
             return
         utc = dt_util.utcnow()
         # Kept before the call: a restart in between still knows it
@@ -808,6 +810,7 @@ class BedtimeSync:
             self._failed(person, target, entry, _scrub(err))
             return
         entry.pop("writing", None)
+        provider_back(self.hass, target.via)
         entry.update(written=want, written_at=utc.isoformat(), confirmed_at=None, seen=None, retry_at=None,
                      unsupported_for=None)
         self._status(entry, WRITING, None)

@@ -1963,7 +1963,7 @@ only when the want differs from what was written (an edit, a new day, a day type
 an adult asks ("Check now", "Put Hearth's back"); a reading never causes a write by itself, and a reading equal to
 what was written is Hearth's own echo. A value no reading shows within 10 minutes didn't take: tried again after 5
 minutes, then doubling to an hour; after three tries the adults are told once. A service not loaded yet is tried again
-in 30 seconds; a schema refusal is `unsupported` and not retried. One target failing never stops another, another
+in 30 seconds (still missing 10 minutes after start, a repair issue says so, as for holds: [BOUNDARIES, Consumes](contracts/BOUNDARIES.md#consumes)); a schema refusal is `unsupported` and not retried. One target failing never stops another, another
 service or another kid, and Hearth's own holds never wait for a sync. Writes are one at a time per kid, 2 seconds
 apart, each followed by a refresh of the integration's entities. Nothing is written in the first minutes after Home
 Assistant starts (as Hearth's other let-gos); then every target is read and compared: what Hearth wrote or wants is
