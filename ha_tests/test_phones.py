@@ -150,3 +150,22 @@ async def test_a_tv_learns_each_adult_profile_s_phones_for_phone_approval(
     await _options(hass, roles={**entry.options.get("roles", {}), "person.alex": "kid"})
     body = await (await _post(client, secret, body=_tv_status(hearthtube_s=60))).json()
     assert "adult_phones" not in body["state"]
+
+
+async def test_a_phone_that_fails_the_send_is_a_log_line_and_the_others_still_get_it(
+    hass: HomeAssistant, caplog
+) -> None:
+    """A phone gone between the look and the send, or refusing it: logged as a line, never a raw task error; the
+    other phones still get it."""
+    import logging
+
+    from custom_components.hearth.phones import Phone, send
+
+    # mobile_app_gone: removed between the look and the send
+    got = async_mock_service(hass, "notify", "mobile_app_here")
+    with caplog.at_level(logging.INFO):
+        told = send(hass, {}, "Hearth", "Hi", to=[Phone("mobile_app_gone", None, None), Phone("mobile_app_here", None, None)])
+        await hass.async_block_till_done()
+    assert told == ["mobile_app_gone", "mobile_app_here"] and len(got) == 1
+    assert "couldn't notify notify.mobile_app_gone" in caplog.text
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]

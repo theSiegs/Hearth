@@ -13,6 +13,7 @@ gets the page.
 from __future__ import annotations
 
 from collections.abc import Mapping
+import logging
 from dataclasses import dataclass
 from typing import Any
 
@@ -22,6 +23,8 @@ from homeassistant.util import slugify
 
 from .const import CONF_ROLES
 from .activity import call_service
+
+_LOGGER = logging.getLogger(__name__)
 
 # Options: adults (person entity ids) whose phones don't get requests, and adults whose Android phones open the deep link
 CONF_ASK_NOTIFY_OFF = "ask_notify_off"
@@ -152,9 +155,18 @@ def send(
         extra = {**(data or {}), **(phone.click(ask_id) if ask_id else {})}
         if extra:
             payload["data"] = extra
-        hass.async_create_task(call_service(hass, phone.domain, phone.service, payload, blocking=False))
+        hass.async_create_task(_send_one(hass, phone.domain, phone.service, payload))
         told.append(phone.service)
     return told
+
+
+async def _send_one(hass: HomeAssistant, domain: str, service: str, payload: dict[str, Any]) -> None:
+    """One phone's notification: a phone gone between the look and the send, or refusing it, is logged as a line,
+    never a raw task exception; the others go on."""
+    try:
+        await call_service(hass, domain, service, payload, blocking=False)
+    except Exception as err:  # noqa: BLE001 - one phone not taking it mustn't show as an error of Hearth's
+        _LOGGER.info("Hearth couldn't notify %s.%s: %s", domain, service, err)
 
 
 def clear(hass: HomeAssistant, options: Mapping[str, Any], tag: str, to: list[Phone] | None = None) -> None:
