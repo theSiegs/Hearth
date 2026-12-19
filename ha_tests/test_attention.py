@@ -20,8 +20,8 @@ from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.phones import phones
 from test_asks import _ask
 from test_parent_pin import _adults
-from test_people import _household_with_sam
-from test_phones import _companion_app, _options
+from helpers.people import _household_with_sam
+from helpers.phones import _companion_app, _options
 
 _CHORE = {
     "occurrence": "chore-uid-1", "key": "chore-uid-1#1", "title": "Dishes", "person": "person.sam", "pool": "all",

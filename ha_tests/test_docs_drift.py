@@ -9,7 +9,7 @@ import re
 
 from homeassistant.core import HomeAssistant
 
-from test_init import _set_up
+from helpers.init import _set_up
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 DOCS = REPO / "docs" / "contracts"

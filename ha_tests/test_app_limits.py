@@ -17,9 +17,9 @@ from custom_components.hearth import enforce
 from custom_components.hearth.always_allowed import GLINT
 from custom_components.hearth.enforce import Held
 from test_app_blocks import CHILD, GAME, _call, _household, _sam, settled  # noqa: F401
-from test_enforce import FAMILY_SAFETY
-from test_people import _household_with_sam
-from test_sources import _option
+from helpers.enforce import FAMILY_SAFETY
+from helpers.people import _household_with_sam
+from helpers.sources import _option
 
 SAM = "person.sam"
 WHATSAPP = "com.whatsapp"

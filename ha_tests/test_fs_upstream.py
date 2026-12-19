@@ -22,9 +22,9 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 from custom_components.hearth import enforce, fs_capabilities
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.native_sync import FS_WEEKDAYS, fs_weekday
-from test_enforce import FAMILY_SAFETY, _bonus, _budget, settled  # noqa: F401 - the fixture
-from test_people import _household_with_sam
-from test_sources import _option
+from helpers.enforce import FAMILY_SAFETY, _bonus, _budget, settled  # noqa: F401 - the fixture
+from helpers.people import _household_with_sam
+from helpers.sources import _option
 from test_targets import _device_bonus, _windows
 
 FS = "microsoft_family_safety"

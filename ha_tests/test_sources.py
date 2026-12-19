@@ -15,27 +15,22 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.sources import Source, normalize, totals_reading
-from test_init import TV_ID
-from test_people import _household_with_sam
-
-PHONE_SENSOR = "sensor.sam_phone_daily_screen_time"
-SWITCH_SENSOR = "sensor.sam_switch_used_screen_time"
-XBOX_SENSOR = "sensor.sam_now_playing"
-ALEX_SWITCH = "sensor.alex_switch_game"
-
-
-async def _option(hass: HomeAssistant, step: str, data: dict) -> None:
-    entry = hass.config_entries.async_entries(DOMAIN)[0]
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": step})
-    assert result["type"] is FlowResultType.FORM, result
-    result = await hass.config_entries.options.async_configure(result["flow_id"], data)
-    assert result["type"] is FlowResultType.CREATE_ENTRY, result
-    await hass.async_block_till_done()
-
-
-def _state(hass: HomeAssistant, entity_id: str) -> str:
-    return hass.states.get(entity_id).state
+from helpers.init import TV_ID
+from helpers.people import _household_with_sam
+from helpers.sources import (  # noqa: F401 - moved there; re-exported for the tests that import them here
+    PHONE_SENSOR,
+    SWITCH_SENSOR,
+    XBOX_SENSOR,
+    ALEX_SWITCH,
+    _option,
+    _state,
+    _family_safety_child,
+    _applications,
+    _minutes_pass,
+    FL_MODEL,
+    _family_link_phone,
+    _sam_s_hearth_phone,
+)
 
 
 async def test_a_totals_source_with_apps(hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator) -> None:
@@ -57,39 +52,6 @@ async def test_a_totals_source_with_apps(hass: HomeAssistant, hass_client_no_aut
     hass.states.async_set(PHONE_SENSOR, "1.5", {"unit_of_measurement": "h"})
     await hass.async_block_till_done()
     assert _state(hass, "sensor.hearth_sam_screen_time_today") == "105"
-
-
-def _family_safety_child(hass: HomeAssistant, account: str = "123456") -> tuple[str, str, str]:
-    """A Family Safety child as upstream's integration has it: Screen Time, Xbox Screen Time and Applications sensors
-    on the child's account device (no `apps` attribute anywhere)."""
-    fs_entry = MockConfigEntry(domain="microsoft_family_safety")
-    fs_entry.add_to_hass(hass)
-    device = dr.async_get(hass).async_get_or_create(
-        config_entry_id=fs_entry.entry_id, identifiers={("microsoft_family_safety", account)}
-    )
-    registry = er.async_get(hass)
-    found = [
-        registry.async_get_or_create(
-            "sensor",
-            "microsoft_family_safety",
-            f"{fs_entry.entry_id}_{account}_{key}",
-            suggested_object_id=name,
-            config_entry=fs_entry,
-            device_id=device.id,
-        ).entity_id
-        for key, name in (("screentime", "sam_screen_time"), ("xbox_screentime", "sam_xbox_screen_time"), ("app_count", "sam_applications"))
-    ]
-    return found[0], found[1], found[2]
-
-
-def _applications(racing_minutes: float) -> list[dict]:
-    return [
-        {"app_id": "x:xboxplt:1111", "app_name": "Racing Game", "blocked": False, "icon": "https://example.com/r.png", "usage_minutes": racing_minutes},
-        {"app_id": "appx:Example.Paint", "app_name": "Paint", "blocked": False, "icon": None, "usage_minutes": 5.0},
-        # A Windows Store app: x: but windowsplt, so never the Xbox's
-        {"app_id": "x:windowsplt:2222", "app_name": "Calculator", "blocked": False, "icon": None, "usage_minutes": 0},
-        {"app_id": "win32:notepad.exe", "app_name": "Notepad", "blocked": True, "icon": None, "usage_minutes": 0},
-    ]
 
 
 async def test_a_family_safety_screen_time_takes_its_apps_from_the_applications_sensor(
@@ -134,7 +96,7 @@ async def test_a_family_safety_screen_time_takes_its_apps_from_the_applications_
 async def test_the_app_pickers_offer_a_family_safety_child_s_applications(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
 ) -> None:
-    from test_enforce import _add_enforcer
+    from helpers.enforce import _add_enforcer
 
     await _household_with_sam(hass, hass_client_no_auth)
     screen, _xbox, applications = _family_safety_child(hass)
@@ -192,13 +154,6 @@ async def test_a_sensor_is_added_once(hass: HomeAssistant, hass_client_no_auth: 
         result["flow_id"], {"entity_id": SWITCH_SENSOR, "person": "person.sam"}
     )
     assert result["errors"] == {"entity_id": "already_added"}
-
-
-async def _minutes_pass(hass: HomeAssistant, freezer, minutes: int) -> None:
-    for _ in range(minutes):
-        freezer.tick(timedelta(minutes=1))
-        async_fire_time_changed(hass, dt_util.utcnow())
-        await hass.async_block_till_done()
 
 
 async def test_live_play_is_timed(hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer) -> None:
@@ -276,8 +231,8 @@ async def test_a_lock_holds_the_person(hass: HomeAssistant, hass_client_no_auth:
     assert locked.state == "on"
     assert locked.attributes["locked_by"] == ["binary_sensor.sam_tablet_bedtime_active"]
 
-    from test_people import KID, _tv_status
-    from test_init import _post
+    from helpers.people import KID, _tv_status
+    from helpers.init import _post
 
     body = await (await _post(client, secret, body=_tv_status(hearthtube_s=60))).json()
     assert body["state"]["profiles"][KID]["locked"] is True
@@ -368,8 +323,8 @@ async def test_share_app_data_is_always_false(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
 ) -> None:
     client, secret = await _household_with_sam(hass, hass_client_no_auth)
-    from test_people import KID, _tv_status
-    from test_init import _post
+    from helpers.people import KID, _tv_status
+    from helpers.init import _post
 
     body = await (await _post(client, secret, body=_tv_status(hearthtube_s=60))).json()
     assert body["state"]["profiles"][KID]["share_app_data"] is False
@@ -422,54 +377,6 @@ async def test_a_source_still_on_yesterday_after_midnight_isn_t_kept_all_day(
     hass.states.async_set(SWITCH_SENSOR, "0", {"unit_of_measurement": "min"})
     await hass.async_block_till_done()
     assert games() <= 5
-
-
-# A kid's phone both on Family Link and paired with Hearth (Glint): one device by its model
-
-FL_MODEL = "EX-1000"
-
-
-def _family_link_phone(
-    hass: HomeAssistant, name: str, device_id: str, minutes: int, model: str | None = FL_MODEL
-) -> str:
-    """A Family Link device's Daily screen time sensor on its Home Assistant device (model [model])."""
-    fl_entry = MockConfigEntry(domain="familylink")
-    fl_entry.add_to_hass(hass)
-    device = dr.async_get(hass).async_get_or_create(
-        config_entry_id=fl_entry.entry_id, identifiers={("familylink", f"42_{device_id}")}, manufacturer="Google",
-        model=model,
-    )
-    entity_id = er.async_get(hass).async_get_or_create(
-        "sensor", "familylink", f"42_{device_id}_screen_time", suggested_object_id=f"{name}_daily_screen_time",
-        config_entry=fl_entry, device_id=device.id,
-    ).entity_id
-    hass.states.async_set(
-        entity_id, str(minutes), {"unit_of_measurement": "min", "child_id": "42", "device_id": device_id}
-    )
-    return entity_id
-
-
-async def _sam_s_hearth_phone(hass: HomeAssistant, client, freezer, model: str = FL_MODEL) -> None:
-    """Sam's phone paired with Hearth (its own name, not Family Link's), 20 minutes today."""
-    from test_init import NONCE, PHONE_ID, _post
-    from test_people import _today
-
-    freezer.tick(timedelta(seconds=11))
-    response = await client.post(
-        "/api/hearth/pair",
-        json={"device_id": PHONE_ID, "kind": "mobile", "name": "The phone", "model": model, "nonce": NONCE},
-    )
-    pairing_id = (await response.json())["pairing_id"]
-    await hass.async_block_till_done()
-    flow = hass.config_entries.flow.async_progress_by_handler(DOMAIN)[0]
-    await hass.config_entries.flow.async_configure(flow["flow_id"], {"person": "person.sam"})
-    await hass.async_block_till_done()
-    secret = (await (await client.get(f"/api/hearth/pair/{pairing_id}", headers={"X-Hearth-Nonce": NONCE})).json())[
-        "secret"
-    ]
-    await _post(client, secret, body={"screen": "on", "day": _today(), "seconds_today": 0}, device_id=PHONE_ID)
-    await _post(client, secret, body={"screen": "on", "day": _today(), "seconds_today": 1200}, device_id=PHONE_ID)
-    await hass.async_block_till_done()
 
 
 async def test_a_family_link_phone_of_the_hearth_phone_s_model_counts_once(

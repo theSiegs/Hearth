@@ -14,8 +14,8 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth import enforce
 from custom_components.hearth.glance import person_glance
-from test_enforce import _add_enforcer, _budget, _nintendo_services
-from test_people import _household_with_sam
+from helpers.enforce import _add_enforcer, _budget, _nintendo_services
+from helpers.people import _household_with_sam
 
 N = "nintendo_parental_controls"
 LIMIT = "number.sam_s_switch_max_screentime_today"
@@ -173,7 +173,7 @@ async def test_the_summary_shows_the_switch_s_own_limit_and_play(
 async def test_a_switch_that_is_only_a_source_shows_too(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, hass_ws_client
 ) -> None:
-    from test_sources import _option
+    from helpers.sources import _option
 
     _switch(hass, last_sync=False)
     await _household_with_sam(hass, hass_client_no_auth)

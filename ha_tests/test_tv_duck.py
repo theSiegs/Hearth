@@ -18,7 +18,7 @@ from pytest_homeassistant_custom_component.common import async_fire_time_changed
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth.const import DOMAIN
-from test_init import STATUS, TV_ID, _pair, _post, _set_up
+from helpers.init import STATUS, TV_ID, _pair, _post, _set_up
 from test_now_playing import _options
 
 FEATURES = MediaPlayerEntityFeature.VOLUME_MUTE | MediaPlayerEntityFeature.PAUSE

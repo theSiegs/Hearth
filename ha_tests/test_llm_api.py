@@ -14,7 +14,7 @@ from custom_components.hearth.history import ASSIST, BONUS
 from custom_components.hearth.llm_api import SENT, VOICE_TAG, HouseholdTool
 from test_asks import _ask
 from test_attention import _household, _hub, _press
-from test_phones import _options
+from helpers.phones import _options
 
 # Bonus time (no category): daily time's bonus number, by the entity id an older Hearth gave it
 BONUS_ENTITY = "number.hearth_sam_all_screen_time_bonus_today"
@@ -297,7 +297,7 @@ async def test_a_switch_game_off_its_allow_list_is_never_allowed(
 ) -> None:
     from homeassistant.core import ServiceCall, SupportsResponse
 
-    from test_enforce import NINTENDO_LIMIT, _add_enforcer, _nintendo_switch
+    from helpers.enforce import NINTENDO_LIMIT, _add_enforcer, _nintendo_switch
 
     _client, _secret, users, sent = await _household(hass, hass_client_no_auth)
     _nintendo_switch(hass)

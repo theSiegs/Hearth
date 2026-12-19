@@ -16,9 +16,9 @@ from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.history import MAX_PLAYED, PLAYED, History
 from custom_components.hearth.live import LiveTracker, Observation
 from custom_components.hearth.websocket import summary
-from test_init import TV_ID, _post
-from test_people import KID, _household_with_sam, _tv_status
-from test_sources import XBOX_SENSOR, _minutes_pass, _option, _state
+from helpers.init import TV_ID, _post
+from helpers.people import KID, _household_with_sam, _tv_status
+from helpers.sources import XBOX_SENSOR, _minutes_pass, _option, _state
 
 NINTENDO_LIMIT = "number.sam_s_switch_max_screentime_today"
 SAM_PLAYING = "binary_sensor.sam_s_switch_sam_playing"

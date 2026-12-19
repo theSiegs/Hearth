@@ -101,7 +101,7 @@ async def test_nothing_told_while_a_list_is_cut_short(hass: HomeAssistant, hass_
 
 
 async def test_family_safety_unblock_and_limit_are_told(hass: HomeAssistant, hass_client_no_auth) -> None:
-    from test_sources import _option
+    from helpers.sources import _option
 
     await _sam(hass, hass_client_no_auth, installed=[APP])
     hass.states.async_set("sensor.sam_family_safety", "ok", {"user_id": "ms-sam"})
@@ -135,7 +135,7 @@ async def test_family_safety_unblock_and_limit_are_told(hass: HomeAssistant, has
 
 async def test_a_switch_game_put_on_the_allow_list_is_told(hass: HomeAssistant, hass_client_no_auth) -> None:
     from homeassistant.core import SupportsResponse
-    from test_enforce import NINTENDO_LIMIT, _add_enforcer, _nintendo_switch
+    from helpers.enforce import NINTENDO_LIMIT, _add_enforcer, _nintendo_switch
 
     await _sam(hass, hass_client_no_auth)
     _nintendo_switch(hass)
@@ -179,7 +179,7 @@ async def test_a_switch_game_put_on_the_allow_list_is_told(hass: HomeAssistant, 
 
 async def test_hearths_own_nintendo_allow_is_not_told(hass: HomeAssistant, hass_client_no_auth) -> None:
     from homeassistant.core import SupportsResponse
-    from test_enforce import NINTENDO_LIMIT, _add_enforcer, _nintendo_switch
+    from helpers.enforce import NINTENDO_LIMIT, _add_enforcer, _nintendo_switch
 
     from custom_components.hearth.activity import call_service
 
@@ -208,7 +208,7 @@ async def test_hearths_own_nintendo_allow_is_not_told(hass: HomeAssistant, hass_
 
 
 async def test_explain_names_a_parent_s_own_block(hass: HomeAssistant, hass_client_no_auth) -> None:
-    from test_sources import _option
+    from helpers.sources import _option
 
     await _sam(hass, hass_client_no_auth, installed=[APP, OTHER])
     _set(hass, installed=[APP, OTHER], blocked=[APP])
@@ -337,7 +337,7 @@ async def test_hearths_window_runs_from_the_calls_end_to_the_last_look(
 
 async def test_the_nintendo_list_reads_stay_out_of_the_action_log(hass: HomeAssistant, hass_client_no_auth) -> None:
     from homeassistant.core import SupportsResponse
-    from test_enforce import NINTENDO_LIMIT, _add_enforcer, _nintendo_switch
+    from helpers.enforce import NINTENDO_LIMIT, _add_enforcer, _nintendo_switch
 
     await _sam(hass, hass_client_no_auth)
     _nintendo_switch(hass)

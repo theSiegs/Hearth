@@ -12,11 +12,11 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth.const import CONTRACT, DOMAIN
 
-from test_init import TV_ID, _post
+from helpers.init import TV_ID, _post
 from test_parent_pin import _adults
-from test_people import _tv_status
-from test_phones import _options, _two_adults
-from test_sources import _option
+from helpers.people import _tv_status
+from helpers.phones import _options, _two_adults
+from helpers.sources import _option
 
 PAGE = Path(__file__).parents[1] / "docs" / "contracts" / "hearth-tv.md"
 FIXTURE = json.loads((Path(__file__).parent / "contract_fixtures" / "tv_state_document.json").read_text("utf-8"))

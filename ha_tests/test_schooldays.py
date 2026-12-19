@@ -8,8 +8,8 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.schooldays import SchoolDays, by_rule, parse_dates, SchoolDaysConfig
-from test_people import _household_with_sam
-from test_sources import _option
+from helpers.people import _household_with_sam
+from helpers.sources import _option
 
 MONDAY = date(2026, 10, 26)
 SATURDAY = date(2026, 10, 24)

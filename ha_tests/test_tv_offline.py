@@ -13,8 +13,8 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 from custom_components.hearth import enforce
 from custom_components.hearth.const import DOMAIN
 
-from test_init import _post
-from test_people import KID, _household_with_sam, _tv_status
+from helpers.init import _post
+from helpers.people import KID, _household_with_sam, _tv_status
 from test_time_model import _call, _set
 from test_weekly import SCHOOL_DAY, _schedule
 

@@ -19,8 +19,8 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth import enforce, switch_play as sp
 from custom_components.hearth.const import DOMAIN
-from test_enforce import _add_enforcer, _bonus, _budget, _nintendo_services
-from test_people import _household_with_sam
+from helpers.enforce import _add_enforcer, _bonus, _budget, _nintendo_services
+from helpers.people import _household_with_sam
 
 N = "nintendo_parental_controls"
 LIMIT = "number.our_switch_max_screentime_today"
@@ -457,7 +457,7 @@ async def test_the_page_shows_the_hold_and_lets_someone_else_play(
 async def test_the_configure_menu_finds_the_player_by_name_on_a_shared_switch(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
 ) -> None:
-    from test_sources import _option
+    from helpers.sources import _option
 
     _switch(hass)
     await _household_with_sam(hass, hass_client_no_auth)

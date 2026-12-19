@@ -6,7 +6,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth.media import media_rooms
-from test_people import _household_with_sam
+from helpers.people import _household_with_sam
 
 
 def _player(hass: HomeAssistant, platform: str, object_id: str, name: str, area: str | None = None, model: str | None = None,
@@ -96,7 +96,7 @@ async def test_a_phone_and_the_summary_have_the_rooms(
     await _household_with_sam(hass, hass_client_no_auth)
     _player(hass, "alexa_media", "lounge_echo", "Lounge Echo", "Lounge", "Echo Dot")
     hub = hass.config_entries.async_loaded_entries("hearth")[0].runtime_data
-    from test_init import PHONE_ID
+    from helpers.init import PHONE_ID
 
     hub.devices[PHONE_ID] = {"kind": "mobile", "person": "person.sam", "name": "Sam's phone"}
     [room] = hub.household.document_for(PHONE_ID)["media_rooms"]

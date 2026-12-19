@@ -23,7 +23,7 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.hearth import kid_controls
 from custom_components.hearth.const import DOMAIN
-from test_init import _set_up
+from helpers.init import _set_up
 
 LABEL = kid_controls.LABEL
 

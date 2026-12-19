@@ -4167,7 +4167,9 @@ Assistant reads the 21 digits as a number and loses some. Hearth passes it as te
   kids' controls and voice rules, the outside integrations missing or unavailable, and the parts in
   [hardened-components.md](hardened-components.md) with their regression tests. `test_services_doc.py` keeps every
   service documented field for field in `services.yaml` and `strings.json`; `test_docs_drift.py` keeps the WebSocket
-  commands and the version on the contract pages in step with the code.
+  commands and the version on the contract pages in step with the code. The shared builders (the household, pairing,
+  people, sources, phones, holds) are in `ha_tests/helpers/`; a new test imports them from there, not from another
+  test file (the old test files re-export them while the rest move).
 - Running them: Home Assistant's test tools need Linux. On Windows, a container: `docker run --rm -v <repo>:/src:ro
   python:3.14-slim`, then `pip install pytest-homeassistant-custom-component`, copy `custom_components`, `ha_tests`
   and `blueprints` out of `/src`, and run `python -m pytest` in `ha_tests`.

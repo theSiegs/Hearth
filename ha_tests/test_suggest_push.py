@@ -16,7 +16,7 @@ from custom_components.hearth.history import PUSHED
 from custom_components.hearth.suggest_push import DEBOUNCE, MAX_PER_HOUR, migrated, pairs
 from test_attention import _household, _hub, _press
 from test_panel import _ws
-from test_phones import _options
+from helpers.phones import _options
 
 # Suggestions show at any hour here: in the evening they would be held back (glance.hold_back)
 pytestmark = pytest.mark.usefixtures("no_evening_hold")

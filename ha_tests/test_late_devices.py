@@ -11,8 +11,8 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth import late_devices
 from test_bedtime_lift import _household, _later, _sam, _sam_state, settled  # noqa: F401 - fixture
-from test_init import TV_ID
-from test_phones import _options
+from helpers.init import TV_ID
+from helpers.phones import _options
 
 TV = f"hearth:{TV_ID}"
 

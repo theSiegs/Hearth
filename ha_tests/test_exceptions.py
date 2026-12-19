@@ -13,9 +13,9 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth import enforce
 from custom_components.hearth.const import DOMAIN
-from test_init import _post
-from test_people import KID, _household_with_sam, _tv_status
-from test_sources import _option
+from helpers.init import _post
+from helpers.people import KID, _household_with_sam, _tv_status
+from helpers.sources import _option
 
 FAMILY_LINK = "sensor.sam_family_link_daily_screen_time"
 SCHOOL_SENSOR = "binary_sensor.sam_phone_school_time_active"

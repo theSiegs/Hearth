@@ -15,7 +15,7 @@ from custom_components.hearth.const import DOMAIN, MAX_TODO_POSTS
 from custom_components.hearth.todos import ADULT, MAX_KID_GRANTS, Actor
 from test_chores import ROBIN_LIST, SAM_LIST, _book, _hub, _kids, _live, _options, _task, _tick
 from test_client_contract import CLIENT, NONCE, _pair_phone
-from test_init import TV_ID
+from helpers.init import TV_ID
 
 URL = "/api/hearth/device/{}/todo_item"
 

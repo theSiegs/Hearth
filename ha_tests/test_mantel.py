@@ -25,7 +25,7 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 from custom_components.hearth import adult_offer, async_remove_config_entry_device, mantel, parent_pin
 from custom_components.hearth.const import DOMAIN, KIND_MOBILE, KIND_PANEL, KIND_TV
 from custom_components.hearth.hub import pin_lockout
-from test_init import _set_up
+from helpers.init import _set_up
 
 PANEL_ID = "panel-0123456789ab"
 OTHER_ID = "panel-ba9876543210"
@@ -435,7 +435,7 @@ async def test_mantel_s_panel_logins_are_never_offered_as_an_adult(hass: HomeAss
 
 
 async def test_deleting_hearth_takes_the_role_labels_off_the_people_only(hass: HomeAssistant) -> None:
-    from test_init import _set_up
+    from helpers.init import _set_up
 
     entities = er.async_get(hass)
     alex = entities.async_get_or_create("person", "person", "alex", suggested_object_id="alex").entity_id

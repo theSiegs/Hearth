@@ -14,12 +14,12 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth import app_blocks, enforce
 from custom_components.hearth.const import DOMAIN
-from test_enforce import FAMILY_SAFETY, NINTENDO_LIMIT, _budget, _nintendo_services, _nintendo_switch
+from helpers.enforce import FAMILY_SAFETY, NINTENDO_LIMIT, _budget, _nintendo_services, _nintendo_switch
 from test_native_sync import PHONE, _phone, _sam_with_family_link
 from test_nintendo_panel import EXTRA, LIMIT, _core_services, _patched_services, _sam_on_the_switch
-from test_people import _household_with_sam
-from test_phones import _options
-from test_sources import _option
+from helpers.people import _household_with_sam
+from helpers.phones import _options
+from helpers.sources import _option
 from test_weekly import SCHOOL_DAY, _schedule
 
 N = "nintendo_parental_controls"

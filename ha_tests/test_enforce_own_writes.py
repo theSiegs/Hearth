@@ -15,7 +15,7 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 from custom_components.hearth import enforce
 from custom_components.hearth.const import DOMAIN
 from test_away_messages import _call, _held, _opened
-from test_enforce import (
+from helpers.enforce import (
     FAMILY_LINK,
     NINTENDO_LIMIT,
     _bonus,
@@ -26,9 +26,9 @@ from test_enforce import (
 )
 from test_messaging import CHROME, GAME, LATE, MESSAGES
 from test_native_sync import CHILD, _installed, _sam_with_family_link, _settle, _weekday_limit
-from test_people import _household_with_sam
+from helpers.people import _household_with_sam
 from test_presence import OUT, SAM, minutes, sam_out_of_time
-from test_sources import _option
+from helpers.sources import _option
 
 KEY = "family_link|person.sam"
 SCHOOL_SENSOR = "binary_sensor.sam_phone_school_time_active"

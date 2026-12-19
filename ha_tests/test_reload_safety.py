@@ -8,7 +8,7 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.enforce import Enforcement
-from test_people import _household_with_sam
+from helpers.people import _household_with_sam
 
 
 async def test_the_app_list_is_built_once_per_document(

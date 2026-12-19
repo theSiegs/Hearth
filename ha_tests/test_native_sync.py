@@ -13,7 +13,7 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth import enforce
 from custom_components.hearth.const import DOMAIN
-from test_enforce import (
+from helpers.enforce import (
     FAMILY_LINK,
     FAMILY_SAFETY,
     NINTENDO_LIMIT,
@@ -24,8 +24,8 @@ from test_enforce import (
     _nintendo_switch,
     settled,  # noqa: F401 - the fixture
 )
-from test_people import _household_with_sam
-from test_sources import _option
+from helpers.people import _household_with_sam
+from helpers.sources import _option
 
 CHILD = "42"
 

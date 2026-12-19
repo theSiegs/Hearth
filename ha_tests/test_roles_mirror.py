@@ -7,7 +7,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import label_registry as lr
 
 from custom_components.hearth.const import DOMAIN
-from test_init import _set_up
+from helpers.init import _set_up
 
 
 def _person(hass: HomeAssistant, slug: str) -> str:

@@ -13,9 +13,9 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth import app_blocks, enforce
 from custom_components.hearth.const import DOMAIN
-from test_enforce import FAMILY_SAFETY, _budget, settled  # noqa: F401 - the fixture
-from test_people import _household_with_sam
-from test_sources import _option
+from helpers.enforce import FAMILY_SAFETY, _budget, settled  # noqa: F401 - the fixture
+from helpers.people import _household_with_sam
+from helpers.sources import _option
 
 FS = "microsoft_family_safety"
 APPS = "sensor.sam_applications"

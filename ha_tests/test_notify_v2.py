@@ -12,10 +12,10 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 from custom_components.hearth.attention import EVENT_NOTIFY_ANSWERED
 from custom_components.hearth.const import DOMAIN
 from test_attention import _household, _hub, _press
-from test_init import TV_ID
+from helpers.init import TV_ID
 from test_notice_event import ROLES, _notify, _pushes
 from test_notices import _notice, _state, _tv
-from test_phones import _options
+from helpers.phones import _options
 
 V2 = ["events", "notices", "notices.v2"]
 BUTTONS = [{"id": "coming", "title": "Coming!"}, {"id": "later", "title": "5 more min"}]

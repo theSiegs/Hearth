@@ -20,7 +20,7 @@ from pytest_homeassistant_custom_component.common import async_capture_events
 
 from custom_components.hearth import voice_may
 from custom_components.hearth.const import CONF_ROLES, DOMAIN
-from test_init import _set_up
+from helpers.init import _set_up
 
 ALEX, SAM, JO = "person.alex", "person.sam", "person.jo"
 ALEX_USER = "alex-user-id"

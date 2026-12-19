@@ -10,9 +10,9 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth import parent_pin
 from custom_components.hearth.const import DOMAIN
-from test_init import TV_ID
-from test_people import _household_with_sam
-from test_sources import _option
+from helpers.init import TV_ID
+from helpers.people import _household_with_sam
+from helpers.sources import _option
 
 PIN = "4826"
 OTHER_PIN = "7351"
@@ -163,8 +163,8 @@ async def test_the_pin_is_typed_twice_and_can_be_removed(
 async def test_a_tv_takes_the_adults_pins_and_reports_its_lockouts(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
 ) -> None:
-    from test_people import _tv_status
-    from test_init import _post
+    from helpers.people import _tv_status
+    from helpers.init import _post
 
     client, secret = await _household_with_sam(hass, hass_client_no_auth)
     body = await (await _post(client, secret, body=_tv_status(hearthtube_s=60))).json()

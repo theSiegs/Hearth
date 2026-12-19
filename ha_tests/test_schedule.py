@@ -16,9 +16,9 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 from custom_components.hearth import enforce
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.schooldays import SchoolDays
-from test_enforce import _add_enforcer
-from test_people import _household_with_sam
-from test_sources import _option
+from helpers.enforce import _add_enforcer
+from helpers.people import _household_with_sam
+from helpers.sources import _option
 
 FAMILY_LINK = "sensor.sam_family_link_daily_screen_time"
 SWITCH = "switch.sam_school_time"
@@ -1041,7 +1041,7 @@ async def _with_switch(
 ):
     """Sam with Family Link and a Switch (the Nintendo enforcer), the Switch following the day's budget chosen, with
     All screen time budgets of [other_days] and [school_days] when given; the calls."""
-    from test_enforce import _nintendo_switch
+    from helpers.enforce import _nintendo_switch
 
     schedule = {"follow_nintendo": True, **schedule}
     async_mock_service(hass, "familylink", "set_daily_limit")

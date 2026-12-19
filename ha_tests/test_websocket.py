@@ -7,9 +7,9 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
-from test_init import TV_ID, _post
-from test_people import _household_with_sam, _tv_status
-from test_sources import _option
+from helpers.init import TV_ID, _post
+from helpers.people import _household_with_sam, _tv_status
+from helpers.sources import _option
 
 
 async def test_the_household_at_a_glance(

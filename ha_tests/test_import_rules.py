@@ -5,8 +5,8 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.status import local_rules
-from test_init import _post
-from test_people import KID, _household_with_sam, _tv_status
+from helpers.init import _post
+from helpers.people import KID, _household_with_sam, _tv_status
 
 RULES = {
     KID: {

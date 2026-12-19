@@ -10,7 +10,7 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.websocket import summary
-from test_enforce import (
+from helpers.enforce import (
     FAMILY_SAFETY,
     NINTENDO_LIMIT,
     _budget,
@@ -18,10 +18,10 @@ from test_enforce import (
     _nintendo_switch,
     settled,  # noqa: F401 - the fixture
 )
-from test_init import TV_ID, _post
+from helpers.init import TV_ID, _post
 from test_native_sync import PHONE, _phone, _remaining, _sam_with_family_link
-from test_people import KID, _household_with_sam, _tv_status
-from test_sources import _option
+from helpers.people import KID, _household_with_sam, _tv_status
+from helpers.sources import _option
 
 FL_PHONE = "sensor.sam_pixel_daily_screen_time"
 TV = f"hearth:{TV_ID}"
@@ -263,7 +263,7 @@ async def test_one_handset_as_a_hearth_phone_and_a_family_link_device_is_marked(
 ) -> None:
     from datetime import timedelta
 
-    from test_init import NONCE, PHONE_ID
+    from helpers.init import NONCE, PHONE_ID
 
     await _sam_with_family_link(hass, hass_client_no_auth)
     _phone(hass)
@@ -291,7 +291,7 @@ async def test_a_family_link_device_of_the_hearth_phone_s_model_is_marked(
     from homeassistant.helpers import device_registry as dr, entity_registry as er
     from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-    from test_init import NONCE, PHONE_ID
+    from helpers.init import NONCE, PHONE_ID
 
     await _sam_with_family_link(hass, hass_client_no_auth)
     # Family Link's device switch on its Home Assistant device, the handset's model

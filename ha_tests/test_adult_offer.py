@@ -12,8 +12,8 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 from custom_components.hearth import adult_offer
 from custom_components.hearth.const import DOMAIN
 
-from test_init import PHONE_ID, TV_ID, _pair, _set_up
-from test_phones import _companion_app
+from helpers.init import PHONE_ID, TV_ID, _pair, _set_up
+from helpers.phones import _companion_app
 
 SAM = "person.sam"
 JORDAN = "person.jordan"

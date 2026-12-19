@@ -19,7 +19,7 @@ from custom_components.hearth.limits import MAX_BONUS, Limits
 from custom_components.hearth.todos import ADULT, Actor, ChoreError
 from custom_components.hearth.time_model import Raise
 from test_attention import _household, _press
-from test_phones import _options
+from helpers.phones import _options
 
 SAM_LIST = "todo.hearth_sam"
 ROBIN_LIST = "todo.hearth_robin"

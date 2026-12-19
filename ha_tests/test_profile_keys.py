@@ -11,7 +11,7 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.profiles import ISSUE_PROFILE_KEYS
 from custom_components.hearth.status import clean_status
-from test_init import TV_ID, _pair, _post, _set_up
+from helpers.init import TV_ID, _pair, _post, _set_up
 
 PLAYROOM_ID = "tv-fedcba9876543210"
 

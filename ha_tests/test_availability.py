@@ -38,7 +38,7 @@ from pytest_homeassistant_custom_component.common import async_fire_time_changed
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.mantel import mantel_panel_logins
 from test_glint_agent import ALEX_PHONE, _household as _glint_household
-from test_init import _set_up
+from helpers.init import _set_up
 
 KNOWN_GAPS: set[str] = set()
 BOUNDARIES = pathlib.Path(__file__).resolve().parent.parent / "docs" / "contracts" / "BOUNDARIES.md"

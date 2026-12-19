@@ -14,9 +14,9 @@ from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.pause import pause_of
 from custom_components.hearth.sensor import PersonPlace
 from test_native_sync import _phone, _remaining, _sam_with_family_link, settled  # noqa: F401 - the fixture
-from test_people import _household_with_sam
+from helpers.people import _household_with_sam
 from test_schedule import SWITCH, YEAR, _at as _clock, _set_up, _tick
-from test_sources import _option
+from helpers.sources import _option
 
 CHILD = "42"
 TRACKER = "device_tracker.sam_family_link"

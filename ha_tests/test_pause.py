@@ -7,9 +7,9 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth.const import DOMAIN
-from test_init import _post
-from test_people import KID, _household_with_sam, _tv_status
-from test_sources import _option
+from helpers.init import _post
+from helpers.people import KID, _household_with_sam, _tv_status
+from helpers.sources import _option
 
 
 async def test_a_pause_holds_everyone_until_it_ends(

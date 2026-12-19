@@ -17,7 +17,7 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator,
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.push import clean_server
 
-from test_init import NONCE, PHONE_ID, TV_ID, _pair, _post, _set_up
+from helpers.init import NONCE, PHONE_ID, TV_ID, _pair, _post, _set_up
 
 SERVER = "https://push.example"
 TOPIC = re.compile(r"^[A-Za-z0-9_-]{32}$")

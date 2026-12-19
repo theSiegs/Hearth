@@ -11,8 +11,8 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.history import ASK, BONUS, DAY, DEVICE_BONUS, OUT, History
 from custom_components.hearth.websocket import summary
-from test_init import TV_ID
-from test_people import _household_with_sam, _tv_status
+from helpers.init import TV_ID
+from helpers.people import _household_with_sam, _tv_status
 
 
 def _at(day, hour: int, minute: int = 0) -> datetime:

@@ -13,7 +13,7 @@ import yaml
 from homeassistant.core import HomeAssistant
 
 from custom_components.hearth.const import DOMAIN
-from test_init import _set_up
+from helpers.init import _set_up
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent / "custom_components" / "hearth"
 

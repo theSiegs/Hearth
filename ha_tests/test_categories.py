@@ -26,8 +26,8 @@ from custom_components.hearth.categories import (
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.limits import OTHER, groups_from_options, groups_of, placer, pool_map
 from test_panel import _ws
-from test_people import _household_with_sam
-from test_sources import _option
+from helpers.people import _household_with_sam
+from helpers.sources import _option
 
 FIXTURES = Path(__file__).parent / "category_fixtures"
 PLAY = "https://play.google.com/store/apps/details?id={}&hl=en_US&gl=US"

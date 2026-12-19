@@ -23,8 +23,8 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 from custom_components.hearth import bedtime_sync as bs, enforce
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.weekly import DAYS, default_modes
-from test_people import _household_with_sam
-from test_phones import _options
+from helpers.people import _household_with_sam
+from helpers.phones import _options
 
 SAM = "person.sam"
 CHILD = "42"

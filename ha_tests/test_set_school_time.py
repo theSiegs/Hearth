@@ -13,7 +13,7 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth.const import DOMAIN
 from test_schedule import SENSOR, SWITCH, YEAR, _at, _family_link_entities, _set_up, _tick, settled  # noqa: F401
-from test_sources import _option
+from helpers.sources import _option
 
 ALEX_SWITCH = "switch.alex_school_time"
 

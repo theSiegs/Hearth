@@ -18,12 +18,12 @@ from pytest_homeassistant_custom_component.common import (
 )
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
-from test_enforce import FAMILY_LINK, _bonus, _budget, settled  # noqa: F401 - the fixture
-from test_init import TV_ID, _post
+from helpers.enforce import FAMILY_LINK, _bonus, _budget, settled  # noqa: F401 - the fixture
+from helpers.init import TV_ID, _post
 from test_native_sync import CHILD, _household, _installed, _sam_with_family_link
-from test_people import KID, _household_with_sam, _tv_status
-from test_phones import _options
-from test_sources import _option
+from helpers.people import KID, _household_with_sam, _tv_status
+from helpers.phones import _options
+from helpers.sources import _option
 from test_time_model import _call, _set
 from test_weekly import SCHOOL_DAY, _schedule
 

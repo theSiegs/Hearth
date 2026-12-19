@@ -19,8 +19,8 @@ from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.exceptions import end_of_day
 from custom_components.hearth.history import DAY, History
 from test_attention import _household as _with_phones
-from test_init import _post
-from test_people import _household_with_sam, _tv_status
+from helpers.init import _post
+from helpers.people import _household_with_sam, _tv_status
 from test_time_model import _call, _set
 
 SAM = "person.sam"

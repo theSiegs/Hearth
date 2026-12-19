@@ -10,8 +10,8 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth import api
 from custom_components.hearth.const import DOMAIN
-from test_init import TV_ID, _pair, _post, _set_up
-from test_people import _household_with_sam
+from helpers.init import TV_ID, _pair, _post, _set_up
+from helpers.people import _household_with_sam
 from test_wait import _version, _wait
 
 HEADERS = {"X-Hearth-Secret": "any"}

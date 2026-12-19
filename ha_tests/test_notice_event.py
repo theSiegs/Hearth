@@ -20,9 +20,9 @@ from custom_components.hearth.const import DOMAIN
 from test_adult_offer import _household as _offer_household, _read, _ws_as
 from test_asks import _ask
 from test_attention import _household, _hub
-from test_init import TV_ID
+from helpers.init import TV_ID
 from test_notices import _state, _tv
-from test_phones import _options
+from helpers.phones import _options
 
 ROLES = {"person.alex": "adult", "person.jordan": "adult", "person.sam": "kid"}
 

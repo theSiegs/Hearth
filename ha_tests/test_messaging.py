@@ -14,8 +14,8 @@ from custom_components.hearth.app_blocks import never_blocked
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.enforce import essential
 from custom_components.hearth.limits import CONF_MESSAGING_COUNTED, count_messaging, groups_from_options
-from test_people import _household_with_sam
-from test_sources import _option
+from helpers.people import _household_with_sam
+from helpers.sources import _option
 
 FAMILY_LINK = "sensor.sam_family_link_daily_screen_time"
 MESSAGES = "com.google.android.apps.messaging"
