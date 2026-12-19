@@ -1507,7 +1507,7 @@ class NativeSync:
                 )
                 back.append(platform)
                 self.household.enforcement.refresh_soon(entity_id)
-            except (HomeAssistantError, vol.Invalid) as err:  # put back at midnight anyway
+            except Exception as err:  # noqa: BLE001 - provider errors are plain Exceptions too; put back at midnight anyway
                 error = f"Family Safety's allowed hours left until midnight: {err}"[:200]
                 continue
             key = f"{entity_id}|{platform}|{weekday}"
@@ -1574,7 +1574,7 @@ class NativeSync:
                     self.hass, FS_DOMAIN, SET_INTERVALS, data, blocking=True, person=record["person"],
                     why="allowed_hours_back",
                 )
-            except (HomeAssistantError, vol.Invalid) as err:
+            except Exception as err:  # noqa: BLE001 - provider errors are plain Exceptions too (a timeout, a client error)
                 _LOGGER.info("Family Safety's allowed hours on %s not put back yet: %s", record["platform"], err)
                 record["failed_at"] = dt_util.utcnow().isoformat()
                 self.household.enforcement.note(

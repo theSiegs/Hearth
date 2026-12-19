@@ -300,6 +300,47 @@ async def test_a_missed_midnight_is_put_back_after_a_restart(
     assert (calls["set_screentime_intervals"][-1].data["end_hour"], len(household.sync.windows)) == (22, 0)
 
 
+async def test_a_plain_error_putting_hours_back_is_tried_again_and_skips_nothing_else(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """A timeout or client error (a plain Exception, not Home Assistant's) from Family Safety: the put-back is marked
+    failed and tried again later, never a traceback every minute; the minute's other parts still run."""
+    calls = await _windows_extra_time_at(hass, hass_client_no_auth, freezer, _upstream)
+    weekday = fs_weekday(dt_util.now())
+    sync = _household(hass).sync
+    freezer.move_to(dt_util.now().replace(hour=0, minute=1) + timedelta(days=1))
+    _weekday_entities(hass, weekday, "07:00:00", "22:30:00")
+
+    async def times_out(call: ServiceCall) -> None:
+        raise TimeoutError("Microsoft didn't answer")
+
+    hass.services.async_register("microsoft_family_safety", "set_screentime_intervals", times_out)
+    await sync.async_windows_tick()
+    [record] = sync.windows.values()
+    assert record["failed_at"] is not None
+    status = _household(hass).enforcement.status_of("person.sam")["family_safety"]
+    assert "not put back yet" in status["last"]["error"]
+
+    # One part of the minute failing outright never skips the others
+    ran = []
+
+    async def broken() -> None:
+        raise RuntimeError("boom")
+
+    async def pending() -> None:
+        ran.append("pending")
+
+    async def lock_ends() -> None:
+        ran.append("lock_ends")
+
+    sync.async_windows_tick, sync.async_pending_tick = broken, pending
+    _household(hass).enforcement.async_lock_ends_tick = lock_ends
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=1))
+    await hass.async_block_till_done()
+    assert ran == ["pending", "lock_ends"]
+    assert len(calls["set_screentime_intervals"]) == 1
+
+
 async def test_extra_time_ended_early_puts_the_weekday_back_at_once(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:

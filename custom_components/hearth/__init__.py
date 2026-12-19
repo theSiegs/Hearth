@@ -1726,9 +1726,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> bo
     # failed is looked for, and adopted if Microsoft applied it anyway (native_sync.py); Hearth's locks by whole hours
     # (upstream's lock_platform takes no end) are ended at midnight (enforce.py): every minute
     async def fs_windows_tick(_now=None) -> None:
-        await hub.household.sync.async_windows_tick()
-        await hub.household.sync.async_pending_tick()
-        await hub.household.enforcement.async_lock_ends_tick()
+        # Each part on its own: one failing (Microsoft down, a plain client error) never skips the others that minute
+        for name, part in (
+            ("allowed hours", hub.household.sync.async_windows_tick),
+            ("extra time looked for", hub.household.sync.async_pending_tick),
+            ("lock ends", hub.household.enforcement.async_lock_ends_tick),
+        ):
+            try:
+                await part()
+            except Exception as err:  # noqa: BLE001 - tried again next minute
+                _LOGGER.warning("Hearth's Family Safety minute (%s) failed, tried again next minute: %s", name, err)
 
     entry.async_on_unload(async_track_time_interval(hass, fs_windows_tick, timedelta(minutes=1)))
 
