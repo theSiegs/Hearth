@@ -337,9 +337,10 @@ def _stricter(a: tuple[bool, str | None], b: tuple[bool, str | None]) -> tuple[b
     return a if _RANK[a] >= _RANK[b] else b
 
 
-def _assured(hass: HomeAssistant, assure_id: Any) -> bool:
+def _assured(hass: HomeAssistant, assure_id: Any, person: str | None) -> bool:
     """Whether whereabouts.assure check [assure_id] passed for kids_limits, out of shadow mode, in the last
-    ASSURE_KEEP_SECONDS (as its whereabouts_assurance event said)."""
+    ASSURE_KEEP_SECONDS (as its whereabouts_assurance event said), for [person] itself: a check of someone else's
+    voice, or one that doesn't say whose or for what, never counts."""
     if not isinstance(assure_id, str) or not assure_id:
         return False
     seen = hass.data.get(_ASSURANCES, {}).get(assure_id)
@@ -349,7 +350,9 @@ def _assured(hass: HomeAssistant, assure_id: Any) -> bool:
     return (
         result.get("ok") is True
         and result.get("shadow") is False
-        and result.get("purpose", ASSURE_KIDS_LIMITS) == ASSURE_KIDS_LIMITS
+        and result.get("purpose") == ASSURE_KIDS_LIMITS
+        and person is not None
+        and result.get("person") == person
     )
 
 
@@ -402,7 +405,7 @@ def decide(hass: HomeAssistant, options: Any, data: dict[str, Any]) -> dict[str,
     # Everyday things need no level from an unknown speaker; everything else keeps the risk's
     everyday = unknown_role == UNKNOWN and risk != HIGH and unknown_refused is None and not screen_time
     # A passed assure raises a recognised voice to level 3, for screen time only (kids_limits)
-    assured = accepted and screen_time and source == "voice_id" and _assured(hass, data.get("assure_id"))
+    assured = accepted and screen_time and source == "voice_id" and _assured(hass, data.get("assure_id"), person)
     level = level_of(source, accepted, person is not None and source != "none", assured)
     needed = LEVEL_NEEDED[risk]
 

@@ -358,8 +358,9 @@ def test_the_policy_defaults_and_its_version() -> None:
 
 
 async def test_a_passed_assure_raises_a_voice_for_screen_time_only(hass: HomeAssistant) -> None:
-    """A whereabouts.assure check for kids_limits that passed out of shadow mode makes a recognised voice level 3 for
-    screen time (an adult's extra time by voice); a shadow one, another purpose, an old one or another action don't."""
+    """A whereabouts.assure check for kids_limits that passed out of shadow mode, of the speaker's own voice, makes a
+    recognised voice level 3 for screen time (an adult's extra time by voice); a shadow one, another purpose or
+    person, one that doesn't say, an old one or another action don't."""
     await _hearth(hass, home=(ALEX, SAM), voice=_everyone_on())
 
     def assurance(check_id: str, **result) -> None:
@@ -381,7 +382,11 @@ async def test_a_passed_assure_raises_a_voice_for_screen_time_only(hass: HomeAss
     assurance("a2", shadow=True)
     assurance("a3", ok=False)
     assurance("a4", purpose="security")
-    for check_id in ("a2", "a3", "a4", "nope"):
+    # Another person's check, or one that doesn't say whose or for what, never counts
+    assurance("a5", person="person.river")
+    assurance("a6", person=None)
+    hass.bus.async_fire(voice_may.ASSURANCE_EVENT, {"id": "a7", "ok": True, "shadow": False, "person": ALEX})
+    for check_id in ("a2", "a3", "a4", "a5", "a6", "a7", "nope"):
         response = await ask(check_id)
         assert (_answer(response), response["level"]) == ((False, "phone"), 2), check_id
     # Not screen time: an assure never raises an alarm disarm

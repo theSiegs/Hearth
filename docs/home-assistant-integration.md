@@ -3992,7 +3992,7 @@ raises the level.
 
 **Assure** (`assure_id`, optional): a `whereabouts.assure` check's id. Hearth keeps the last 50
 `whereabouts_assurance` events for 2 minutes (from its first `voice_may` on). A check that passed (`ok`) out of shadow
-mode for `kids_limits` raises a recognised voice to level 3 for a screen time action only; never for anything else
+mode for `kids_limits`, whose event names the request's own `person` (and its `purpose`), raises a recognised voice to level 3 for a screen time action only; never for anything else
 (alarm, system, cameras and network are never by voice). While Whereabouts keeps its purposes in shadow mode, no
 check passes.
 
