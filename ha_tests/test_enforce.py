@@ -728,6 +728,36 @@ async def test_nintendo_s_limit_is_put_back_after_a_restart(
     assert len(turned_off) == 1
 
 
+async def test_nintendo_s_limit_waits_while_the_switch_is_unavailable(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """Home Assistant skips an unavailable entity without an error: letting go then would lose the put-back with the
+    hold forgotten (the Switch left at 0). It waits, still held, and is put back once the Switch is there again."""
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0))
+    _nintendo_switch(hass, limit="90")
+    await _household_with_sam(hass, hass_client_no_auth)
+    set_value, _turned_on, turned_off = _nintendo_services(hass)
+    await _option(hass, "enforce", {"person": "person.sam", "nintendo": NINTENDO_LIMIT})
+    await _budget(hass, "games", 5)
+    assert set_value[-1].data["value"] == 0
+    hass.states.async_set(NINTENDO_LIMIT, "0")
+    freezer.tick(timedelta(minutes=15))
+
+    hass.states.async_set(NINTENDO_LIMIT, "unavailable")
+    await _bonus(hass, "games", 30)
+    assert [c.data["value"] for c in set_value] == [0] and turned_off == []
+    held = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.household.enforcement.held
+    assert any(k.startswith("nintendo|") and h.restore.get("max") == 90 for k, h in held.items())
+
+    hass.states.async_set(NINTENDO_LIMIT, "0")
+    for _ in range(12):
+        freezer.tick(timedelta(minutes=1))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    assert set_value[-1].data == {"entity_id": NINTENDO_LIMIT, "value": 90}
+    assert len(turned_off) == 1
+
+
 async def test_nintendo_lets_go_just_before_midnight(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:

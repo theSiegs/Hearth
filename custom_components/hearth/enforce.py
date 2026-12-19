@@ -2230,6 +2230,12 @@ class Enforcement:
                 )
                 outcome = KEPT_CURRENT
             else:
+                if restore.get("lock_switched_on") and (
+                    switch := fl.daily_limit_switch(self.hass, str(restore["lock_child"]))
+                ):
+                    # The daily limit Hearth switched on goes off with the put-back: an unavailable switch is skipped
+                    # by Home Assistant without an error, so the whole let-go waits until it's back
+                    _require_available(self.hass, switch)
                 # Kept before the call: cut off by a reload, or failed after the write went out, the limit then
                 # reads what Hearth put back while the hold is still in its books (never a parent's change)
                 restore[LOCK_PUT_BACK_AT] = dt_util.utcnow().isoformat()
@@ -2378,6 +2384,12 @@ class Enforcement:
         elif limit is None:
             _LOGGER.warning("Hearth had no limit kept for %s: left as it is (check it in the Nintendo app)", entity_id)
         else:
+            # Home Assistant skips an unavailable entity without an error: a put-back then would be lost with the hold
+            # forgotten. It waits (the hold and what to put back are kept) and is tried again once the Switch is back
+            _require_available(self.hass, entity_id)
+            suspend = restore.get("suspend")
+            if suspend and restore.get("suspend_was") == "off":
+                _require_available(self.hass, suspend)
             # Kept before the call, as for Family Link's daily limit (_unlock_devices)
             restore[SWITCH_PUT_BACK_AT] = dt_util.utcnow().isoformat()
             self._save()
@@ -3058,6 +3070,14 @@ def _forget_pauses(held: Held, packages: set[str]) -> None:
         held.restore[PAUSES_NOT_TAKEN] = not_taken
     else:
         held.restore.pop(PAUSES_NOT_TAKEN, None)
+
+
+def _require_available(hass: HomeAssistant, entity_id: str) -> None:
+    """An entity a call is about to write must be there and available: Home Assistant skips one that isn't without
+    an error, so the write would be lost while Hearth took it as done."""
+    state = hass.states.get(entity_id)
+    if state is None or state.state in ("unavailable", "unknown"):
+        raise HomeAssistantError(f"{entity_id} isn't available; put back once it is")
 
 
 def _not_loaded_yet(hass: HomeAssistant, err: Exception, entity_id: str | None, starting: bool) -> bool:
