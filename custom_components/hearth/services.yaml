@@ -1049,7 +1049,10 @@ raise_cap:
           domain: person
           multiple: true
     category:
-      required: true
+      example: games
+      selector:
+        text:
+    group:
       example: games
       selector:
         text:
@@ -1092,6 +1095,10 @@ raise_cap_end:
           domain: person
           multiple: true
     category:
+      example: games
+      selector:
+        text:
+    group:
       example: games
       selector:
         text:
@@ -1320,6 +1327,12 @@ may_act_as:
     step_up_token:
       selector:
         text:
+    unrecognised:
+      selector:
+        select:
+          options:
+            - guest
+            - household
 glint_ask:
   fields:
     phone:
@@ -1424,3 +1437,17 @@ voice_may:
     shadow:
       selector:
         boolean:
+    unrecognised:
+      selector:
+        select:
+          options:
+            - guest
+            - household
+    could_be:
+      selector:
+        entity:
+          domain: person
+          multiple: true
+    assure_id:
+      selector:
+        text:

@@ -482,7 +482,8 @@
         "actor_source": {"name": "Actor source", "description": "How the actor was found: login, voice_id, whereabouts or none."},
         "confidence": {"name": "Confidence", "description": "How sure a voice id or Whereabouts is, 0 to 1."},
         "panel_person": {"name": "Panel's person", "description": "The panel's own person, if any."},
-        "step_up_token": {"name": "Step-up token", "description": "The token a passed Parent PIN check answered."}
+        "step_up_token": {"name": "Step-up token", "description": "The token a passed Parent PIN check answered."},
+        "unrecognised": {"name": "Unrecognised", "description": "From Whereabouts for a voice nobody named: guest or household."}
       }
     },
     "glint_ask": {
@@ -517,7 +518,7 @@
     },
     "voice_may": {
       "name": "Voice may",
-      "description": "Whether a voice action may run, for a voice assistant (Mantel) to log before a medium or high risk action. Log only: nothing is enforced and nothing changes. Answers allowed, a step up (confirm or approval), the role and risk, and what the answer would be with the person's voice as permission. Administrators and calls with no user only.",
+      "description": "Whether a voice action may run, for a voice assistant (Mantel) to log before a medium or high risk action. Nothing changes here; the caller refuses an answer marked enforced that isn't allowed. Answers allowed, a step up (confirm or approval), the role and risk, and what the answer would be with the person's voice as permission. Administrators and calls with no user only.",
       "fields": {
         "action": {"name": "Action", "description": "The action to run, as domain.service."},
         "person": {"name": "Person", "description": "Who the assistant thinks is speaking, if anyone."},
@@ -528,7 +529,10 @@
         "satellite": {"name": "Satellite", "description": "The voice satellite asked on."},
         "turn_id": {"name": "Turn id", "description": "The caller's id of the turn, echoed in the event."},
         "utterance_id": {"name": "Utterance id", "description": "The caller's id of the utterance, echoed in the event."},
-        "shadow": {"name": "Shadow", "description": "The caller only shadows the action (voice_may never changes anything anyway)."}
+        "shadow": {"name": "Shadow", "description": "The caller only shadows the action (voice_may never changes anything anyway)."},
+        "unrecognised": {"name": "Unrecognised", "description": "From Whereabouts for a voice nobody named: guest or household."},
+        "could_be": {"name": "Could be", "description": "From Whereabouts for a voice nobody named: the people who could have spoken. Only kids among them: kid rules; an adult among them: an unknown speaker (everyday things only)."},
+        "assure_id": {"name": "Assurance id", "description": "A whereabouts.assure check's id; Hearth reads its result from the whereabouts_assurance event."}
       }
     },
     "pause": {
@@ -1557,6 +1561,10 @@
           "name": "Category",
           "description": "The category's id: games, youtube, or one of your own."
         },
+        "group": {
+          "name": "Group",
+          "description": "The same as category (one or the other)."
+        },
         "minutes": {
           "name": "By minutes",
           "description": "Raise the limit by this many minutes (negative lowers it)."
@@ -1590,6 +1598,10 @@
         "category": {
           "name": "Category",
           "description": "The category's id."
+        },
+        "group": {
+          "name": "Group",
+          "description": "The same as category (one or the other)."
         }
       }
     },
