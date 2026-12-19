@@ -417,7 +417,8 @@ async def test_a_parent_s_bonus_while_a_failed_one_is_watched_is_hearth_s_only_w
     freezer.tick(timedelta(minutes=6))
     await sync.async_pending_tick()
     assert sync.own_bonus() == {} and sync.fl_pending == []
-    # Later bonuses are never taken as the failed call's
+    # Later bonuses are never taken as the failed call's (Family Link gone meanwhile: the extra time waits for it)
+    hass.services.async_remove("familylink", "add_time_bonus")
     _phone(hass, bonus=50)
     await sync.async_pending_tick()
     assert sync.own_bonus() == {}

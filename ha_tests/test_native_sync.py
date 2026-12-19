@@ -1021,6 +1021,78 @@ async def test_family_safety_extra_time_unavailable_is_shown_not_raised(
 
 
 
+async def test_family_link_extra_time_waits_for_family_link_and_a_failed_call_is_tried_again_once_settled(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """Family Link's add_time_bonus not there: the extra time waits and is given once it is. A call that failed (it
+    may have gone out) gets no second bonus on top while it's watched; not shown in 10 minutes, it's given again."""
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0, second=0, microsecond=0))
+    await _sam_with_family_link(hass, hass_client_no_auth)
+    _phone(hass)
+    _remaining(hass, 10)
+    hass.services.async_remove("familylink", "add_time_bonus")
+    await _allow_all(hass, dt_util.now().replace(hour=13, minute=0).isoformat())
+    sync = _household(hass).sync
+    assert any(isinstance(r.get("fl_wait"), dict) for r in sync._given.values())
+
+    calls: list[ServiceCall] = []
+
+    async def fails(call: ServiceCall):
+        calls.append(call)
+        raise HomeAssistantError("Family Link did not add the time bonus")
+
+    hass.services.async_register("familylink", "add_time_bonus", fails)
+    freezer.tick(timedelta(minutes=1))
+    await sync.async_pending_tick()
+    assert len(calls) == 1
+    # Watched: no second bonus on top
+    for _ in range(5):
+        freezer.tick(timedelta(minutes=1))
+        await sync.async_pending_tick()
+    assert len(calls) == 1
+    # Not shown within 10 minutes: given again
+    hass.services.async_remove("familylink", "add_time_bonus")
+    given = async_mock_service(hass, "familylink", "add_time_bonus")
+    freezer.tick(timedelta(minutes=6))
+    await sync.async_pending_tick()
+    await sync.async_pending_tick()
+    assert len(given) == 1 and given[0].data["entity_id"] == calls[0].data["entity_id"]
+    # Given: once, not again while the phone doesn't show it yet
+    freezer.tick(timedelta(minutes=1))
+    await sync.async_pending_tick()
+    assert len(given) == 1
+
+
+async def test_family_safety_extra_time_waits_for_family_safety_and_is_tried_again(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """Family Safety's add_time_bonus not there: the extra time waits (fs_wait) and is given once it is, once per
+    platform; its allowed hours aren't moved again by the retry."""
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0, second=0, microsecond=0))
+    await _sam_on_xbox_and_windows(hass, hass_client_no_auth)
+    await _allow_all(hass, dt_util.now().replace(hour=13, minute=0).isoformat())
+    sync = _household(hass).sync
+    assert any(isinstance(r.get("fs_wait"), dict) for r in sync._given.values())
+
+    given: list[ServiceCall] = []
+
+    async def add_time_bonus(call: ServiceCall):
+        given.append(call)
+        return {"added": True, "until": call.data["until"], "applied_until": call.data["until"], "hold_kept": False}
+
+    hass.services.async_register(
+        "microsoft_family_safety", "add_time_bonus", add_time_bonus, supports_response=SupportsResponse.OPTIONAL
+    )
+    freezer.tick(timedelta(minutes=1))
+    await sync.async_pending_tick()
+    assert sorted(c.data["platform"] for c in given) == ["Windows", "Xbox"]
+    # Microsoft hasn't shown it yet: never given twice
+    freezer.tick(timedelta(minutes=1))
+    await sync.async_pending_tick()
+    assert len(given) == 2
+    assert not any(isinstance(r.get("fs_wait"), dict) for r in sync._given.values())
+
+
 def _fs_platform(hass: HomeAssistant, platform: str, hold: str = "none", **extra) -> None:
     """Sam's Allowed Now sensor of a Family Safety platform, 10 of 60 minutes left."""
     hass.states.async_set(

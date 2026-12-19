@@ -1539,7 +1539,11 @@ all. It's not a problem to fix.
     still holds the platform; with `hold_kept: false`, or upstream's `replaced_lock: true` without `hold_kept` (the
     extra time ended the lock), Hearth no longer holds it and doesn't let go of it again later; an answer with
     neither changes nothing. When Microsoft doesn't apply it,
-    the person's status says Family Safety extra time is unavailable and it counts as not given; nothing fails.
+    the person's status says Family Safety extra time is unavailable and it counts as not given; nothing fails. It is
+    tried again each minute until the extra time's end (`fs_wait`), as it is while Family Safety's `add_time_bonus`
+    isn't there, never on a platform given it already; one that may have gone out only once it's no longer possibly
+    given (below); a schema's refusal isn't tried again. Family Link's bonus does the same (`fl_wait`): no second
+    bonus on a device while one of Hearth's there is unsettled or not shown yet.
     **A write that failed may have been applied anyway** (an error or a timeout after Microsoft took it, and a read
     back that couldn't tell, or a call cut off when a settings save reloads Hearth): Hearth writes it down as possibly
     given before the call (person, platform, the `until` it asks for, when; saved, kept across a restart), drops it
