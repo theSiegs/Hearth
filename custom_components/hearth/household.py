@@ -22,8 +22,10 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.core import CoreState, HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
+from homeassistant.util import slugify
 
 from .entry_tasks import entry_task
 from .attention import CHOSEN_PHONE, NOTICE, Action, Item
@@ -308,7 +310,15 @@ def _higher(kept: Reading, new: Reading) -> Reading:
     return Reading(new.source, max(kept.total_s, new.total_s), items, new.rest_group)
 
 
+# A part of recompute failing this many looks in a row raises a repair issue (recompute)
+FAILURES_FOR_ISSUE = 3
+ISSUE_PART_FAILED = "part_failed"
+
+
 class Household:
+    # Tests set it (conftest.py): a part that fails raises there, so nothing breaks quietly
+    raise_part_errors = False
+
     def __init__(self, hass: HomeAssistant, hub: HearthHub) -> None:
         self.hass = hass
         self.hub = hub
@@ -387,6 +397,10 @@ class Household:
         # number (unavailable), and a lower one (a cloud hiccup, the source's own day ending at another hour) never
         # lowers today's count. Kept across a restart (a source still unavailable then loses nothing)
         self._last_totals: dict[str, tuple[date, Reading]] = {}
+        # Parts of recompute that failed: looks in a row, and the day each was last logged (recompute)
+        self._failures: dict[str, int] = {}
+        self._failure_logged: dict[str, date] = {}
+        self._failed_now: set[str] = set()
         self._totals_store: Store[dict[str, Any]] = Store(hass, 1, f"hearth.totals.{hub.entry.entry_id}")
         self.groups: list[Group] = []
         self.sources: list[Source] = []
@@ -1210,6 +1224,58 @@ class Household:
 
     @callback
     def recompute(self) -> None:
+        """Works out everyone's day and their holds (_recompute). A part that fails (one device, source or Switch, one
+        person's day, one follow-on step) is logged once a day and the rest goes on: a person whose day fails keeps
+        their last one, and its holds. A part failing three looks in a row raises a repair issue, which goes away by
+        itself on the first look it works. The people's entities are always told."""
+        self._failed_now = set()
+        new_day = False
+        whole = False
+        try:
+            new_day = self._recompute()
+            whole = True
+        except Exception as err:  # noqa: BLE001 - the next look tries again; the entities are told either way
+            self._part_failed("recompute", "everyone's time", err)
+        finally:
+            self._settle_failures(whole)
+            async_dispatcher_send(self.hass, SIGNAL_PEOPLE, new_day)
+
+    def _part_failed(self, name: str, label: str, err: Exception) -> None:
+        """[name] (labelled [label] for people) failed this look: logged once a day; a repair issue on the third look
+        in a row. Tests set raise_part_errors, so a failure there still fails the test."""
+        if self.raise_part_errors:
+            raise err
+        self._failed_now.add(name)
+        count = self._failures.get(name, 0) + 1
+        self._failures[name] = count
+        today = dt_util.now().date()
+        if self._failure_logged.get(name) != today:
+            self._failure_logged[name] = today
+            _LOGGER.error("Hearth couldn't work out %s this minute; the rest goes on", label, exc_info=err)
+        if count == FAILURES_FOR_ISSUE:
+            ir.async_create_issue(
+                self.hass, DOMAIN, f"{ISSUE_PART_FAILED}_{slugify(name)}", is_fixable=False,
+                severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_PART_FAILED,
+                translation_placeholders={"part": label},
+            )
+
+    def _settle_failures(self, whole: bool) -> None:
+        """After a look that went through ([whole]): every part that didn't fail in it is well again."""
+        if not whole:
+            return
+        for name in [n for n in self._failures if n not in self._failed_now]:
+            del self._failures[name]
+            self._failure_logged.pop(name, None)
+            ir.async_delete_issue(self.hass, DOMAIN, f"{ISSUE_PART_FAILED}_{slugify(name)}")
+
+    def _step(self, name: str, run) -> None:
+        """One of the steps after everyone's day is worked out; one failing never stops the others."""
+        try:
+            run()
+        except Exception as err:  # noqa: BLE001
+            self._part_failed(f"step {name}", f"the step {name}", err)
+
+    def _recompute(self) -> bool:
         self._known_for = None
         self._never_held_for = None
         self._group_packages_cache = None
@@ -1267,139 +1333,148 @@ class Household:
 
         # Hearth's own devices
         for device_id, device in self.hub.devices.items():
-            status = self.hub.state(device_id).status
-            if status is None:
-                continue
-            categories.update(status.get("app_categories") or {})
-            name = device.get("name") or device_id
-            # Yesterday's counts from a device that hasn't posted since midnight don't count today
-            into = (
-                readings if status.get("day") == today.isoformat()
-                else back_readings if backfill and status.get("day") == yesterday
-                else None
-            )
-            if device.get(CONF_KIND) == KIND_TV:
-                profiles = self.device_profile_people(device_id)
-                if into is not None:
-                    for profile_id, usage in (status.get("usage_today") or {}).items():
-                        person = profiles.get(profile_id)
-                        if person:
-                            add(person, device_id, Reading(SOURCE_HEARTH, float(usage.get("seconds") or 0),
-                                                           usage.get("apps") or {}), into)
-                person = profiles.get(status.get("profile_id") or "")
-            else:
-                person = device.get(CONF_PERSON)
-                if person and into is not None:
-                    add(person, device_id, self._device_reading(device_id, status), into, own_items=True)
-            package = status.get("app_package")
-            if person and status.get("screen") == "on" and self.hub.connected(device_id) and package:
-                # A TV's media player says what's on, else the device's own media session: the show (else the title)
-                # is what "together" matches on then
-                # What the app is says video or music before a named artist does: a video app's media session names
-                # the video's channel as its artist
-                app_kind = self._app_media_kind(package, (status.get("app_categories") or {}).get(package))
-                media = (
-                    (self._tv_media(device_id, app_kind) if device.get(CONF_KIND) == KIND_TV else None)
-                    or _status_media(status, app_kind)
+            try:
+                status = self.hub.state(device_id).status
+                if status is None:
+                    continue
+                categories.update(status.get("app_categories") or {})
+                name = device.get("name") or device_id
+                # Yesterday's counts from a device that hasn't posted since midnight don't count today
+                into = (
+                    readings if status.get("day") == today.isoformat()
+                    else back_readings if backfill and status.get("day") == yesterday
+                    else None
                 )
-                entry = Playing(status.get("app"), package, name, status.get("state"), f"hearth:{device_id}", kind="app")
-                for field_name, value in (media or {}).items():
-                    setattr(entry, field_name, value)
-                # A TV's room is its device's; a phone or tablet moves with its person
                 if device.get(CONF_KIND) == KIND_TV:
-                    entry.area_id = hearth_device_area(self.hass, self.hub, device_id)
-                entry.active = hearth_tv_active(status.get("state"), entry.paused)
-                shown = entry.series or entry.title
-                observe(entry, person, device_id, shown or package, None, shown or status.get("app"))
+                    profiles = self.device_profile_people(device_id)
+                    if into is not None:
+                        for profile_id, usage in (status.get("usage_today") or {}).items():
+                            person = profiles.get(profile_id)
+                            if person:
+                                add(person, device_id, Reading(SOURCE_HEARTH, float(usage.get("seconds") or 0),
+                                                               usage.get("apps") or {}), into)
+                    person = profiles.get(status.get("profile_id") or "")
+                else:
+                    person = device.get(CONF_PERSON)
+                    if person and into is not None:
+                        add(person, device_id, self._device_reading(device_id, status), into, own_items=True)
+                package = status.get("app_package")
+                if person and status.get("screen") == "on" and self.hub.connected(device_id) and package:
+                    # A TV's media player says what's on, else the device's own media session: the show (else the title)
+                    # is what "together" matches on then
+                    # What the app is says video or music before a named artist does: a video app's media session names
+                    # the video's channel as its artist
+                    app_kind = self._app_media_kind(package, (status.get("app_categories") or {}).get(package))
+                    media = (
+                        (self._tv_media(device_id, app_kind) if device.get(CONF_KIND) == KIND_TV else None)
+                        or _status_media(status, app_kind)
+                    )
+                    entry = Playing(status.get("app"), package, name, status.get("state"), f"hearth:{device_id}", kind="app")
+                    for field_name, value in (media or {}).items():
+                        setattr(entry, field_name, value)
+                    # A TV's room is its device's; a phone or tablet moves with its person
+                    if device.get(CONF_KIND) == KIND_TV:
+                        entry.area_id = hearth_device_area(self.hass, self.hub, device_id)
+                    entry.active = hearth_tv_active(status.get("state"), entry.paused)
+                    shown = entry.series or entry.title
+                    observe(entry, person, device_id, shown or package, None, shown or status.get("app"))
+            except Exception as err:  # noqa: BLE001 - one device's odd status never stops everyone's time
+                self._part_failed(f"device {device_id}", f"the readings of {device.get('name') or device_id}", err)
 
         # Sources: totals now; live ones are looked at (and timed) below
         for source in self.sources:
-            device = device_key(source, by_id)
-            if source.phone_app:
-                # A phone's app in use, while its screen is: not timed (its own parental controls count it)
-                package = phone_app_playing(self.hass, source)
-                if package is not None:
-                    from .targets import target_of_counted
+            try:
+                device = device_key(source, by_id)
+                if source.phone_app:
+                    # A phone's app in use, while its screen is: not timed (its own parental controls count it)
+                    package = phone_app_playing(self.hass, source)
+                    if package is not None:
+                        from .targets import target_of_counted
 
-                    target, _ = target_of_counted(self, source.person, f"source:{source.id}")
-                    app = self._app_name(package)
-                    # In use while the phone's screen is on and interactive; a phone has no room
-                    observe(Playing(app, package, source.name, "playing", target, kind="app", active=True), source.person,
-                            device, package, None, app)
-            elif source.live:
-                item = now_playing(self.hass, source)
-                if item is not None:
-                    from .targets import target_of_counted
+                        target, _ = target_of_counted(self, source.person, f"source:{source.id}")
+                        app = self._app_name(package)
+                        # In use while the phone's screen is on and interactive; a phone has no room
+                        observe(Playing(app, package, source.name, "playing", target, kind="app", active=True), source.person,
+                                device, package, None, app)
+                elif source.live:
+                    item = now_playing(self.hass, source)
+                    if item is not None:
+                        from .targets import target_of_counted
 
-                    target, _ = target_of_counted(self, source.person, f"source:{source.id}")
-                    entry = Playing(item, None, source.name, "playing", target, item, kind="game")
-                    timed = True
-                    # A live source on a Switch is in its dock's room; any other (Xbox) in its console's
-                    if target.startswith("nintendo:"):
-                        entry.area_id = dock_area(self.hass, options, target.removeprefix("nintendo:"))
-                    else:
-                        entry.area_id = console_area(self.hass, options, source.id, item)
-                        entry.active = console_active(self.hass, options, source.id)
-                        # Only real play is timed: not while its console says paused, or the TV set it's on is off
-                        # (a console left on). Only when that is known: no console found, no TV signal set or one
-                        # that can't be read, and it's timed as before
-                        console = console_of(self.hass, options, source.id, item)
-                        timed = not console_idle(self.hass, options, console, item)
-                        # A TV off never means untimed for good: a console still on after Hearth's two tries to turn
-                        # it off (it can't be, the call fails) is timed again (xbox_off.py, UNTIMED_FOR)
-                        if not timed and not console_paused(self.hass, console):
-                            timed = self.xbox_off.tv_off_too_long(console, now)
-                        if not timed:
-                            entry.active = False
-                    observe(entry, source.person, device, item, source.reading_source if timed else None, item)
-            else:
-                reading = totals_reading(self.hass, source, today)
-                last = self._last_totals.get(source.id)
-                last = last[1] if last is not None and last[0] == today else None
-                if reading is not None:
-                    # Never more than the day so far: a source still showing yesterday's total just after midnight
-                    since_midnight = (now - dt_util.start_of_local_day(now)).total_seconds()
-                    if reading.total_s > since_midnight:
-                        reading = _capped(reading, since_midnight)
-                    # Early in the morning a drop is the source's own new day (its day may end after midnight):
-                    # taken as it is; later in the day a drop never lowers today's count
-                    early = now.hour < TOTALS_NEW_DAY_BY
-                    higher = _higher(last, reading) if last is not None and not early else reading
-                    if higher != last:
-                        self._last_totals[source.id] = (today, higher)
-                        self._totals_store.async_delay_save(self._totals_data, 30)
-                    reading = higher
+                        target, _ = target_of_counted(self, source.person, f"source:{source.id}")
+                        entry = Playing(item, None, source.name, "playing", target, item, kind="game")
+                        timed = True
+                        # A live source on a Switch is in its dock's room; any other (Xbox) in its console's
+                        if target.startswith("nintendo:"):
+                            entry.area_id = dock_area(self.hass, options, target.removeprefix("nintendo:"))
+                        else:
+                            entry.area_id = console_area(self.hass, options, source.id, item)
+                            entry.active = console_active(self.hass, options, source.id)
+                            # Only real play is timed: not while its console says paused, or the TV set it's on is off
+                            # (a console left on). Only when that is known: no console found, no TV signal set or one
+                            # that can't be read, and it's timed as before
+                            console = console_of(self.hass, options, source.id, item)
+                            timed = not console_idle(self.hass, options, console, item)
+                            # A TV off never means untimed for good: a console still on after Hearth's two tries to turn
+                            # it off (it can't be, the call fails) is timed again (xbox_off.py, UNTIMED_FOR)
+                            if not timed and not console_paused(self.hass, console):
+                                timed = self.xbox_off.tv_off_too_long(console, now)
+                            if not timed:
+                                entry.active = False
+                        observe(entry, source.person, device, item, source.reading_source if timed else None, item)
                 else:
-                    reading = last
-                if reading is not None:
-                    add(source.person, device, reading)
+                    reading = totals_reading(self.hass, source, today)
+                    last = self._last_totals.get(source.id)
+                    last = last[1] if last is not None and last[0] == today else None
+                    if reading is not None:
+                        # Never more than the day so far: a source still showing yesterday's total just after midnight
+                        since_midnight = (now - dt_util.start_of_local_day(now)).total_seconds()
+                        if reading.total_s > since_midnight:
+                            reading = _capped(reading, since_midnight)
+                        # Early in the morning a drop is the source's own new day (its day may end after midnight):
+                        # taken as it is; later in the day a drop never lowers today's count
+                        early = now.hour < TOTALS_NEW_DAY_BY
+                        higher = _higher(last, reading) if last is not None and not early else reading
+                        if higher != last:
+                            self._last_totals[source.id] = (today, higher)
+                            self._totals_store.async_delay_save(self._totals_data, 30)
+                        reading = higher
+                    else:
+                        reading = last
+                    if reading is not None:
+                        add(source.person, device, reading)
+            except Exception as err:  # noqa: BLE001 - one source's odd reading never stops everyone's time
+                self._part_failed(f"source {source.id}", f"the readings of {source.name}", err)
 
         # A kid on their Switch (Nintendo's playing sensors): not timed (Nintendo's own minutes count), but together
         enforcers = enforcers_from_options(options)
         for enforcer in enforcers:
-            if enforcer.kind != NINTENDO:
-                continue
-            target = f"nintendo:{enforcer.entity_id}"
-            # A live source on the same Switch says it already
-            if any(p.target == target for p in playing.get(enforcer.person, [])):
-                continue
-            on = [
-                state for entity_id in playing_entities(self.hass, enforcer, enforcers)
-                if (state := self.hass.states.get(entity_id)) is not None and state.state == "on"
-            ]
-            # Their player's minutes growing say it too (switch_play.py)
-            if on or self.enforcement.playing(enforcer) is True:
-                game = next((t for state in on if (t := playing_title(state))), None)
-                # Without the game's name, "together" only on the same console (never two Switches both saying
-                # "Switch")
-                item = game or f"{SWITCH_ITEM}@{switch_console(self.hass, enforcer.entity_id)}"
-                # In a room only while docked; played while their player's minutes grow (switch_play.py)
-                observe(
-                    Playing(game or SWITCH_ITEM, None, switch_name(self.hass, enforcer.entity_id), "playing", target, game,
-                            kind="game", area_id=dock_area(self.hass, options, enforcer.entity_id),
-                            active=self.enforcement.playing(enforcer)),
-                    enforcer.person, target, item, None, game or SWITCH_ITEM,
-                )
+            try:
+                if enforcer.kind != NINTENDO:
+                    continue
+                target = f"nintendo:{enforcer.entity_id}"
+                # A live source on the same Switch says it already
+                if any(p.target == target for p in playing.get(enforcer.person, [])):
+                    continue
+                on = [
+                    state for entity_id in playing_entities(self.hass, enforcer, enforcers)
+                    if (state := self.hass.states.get(entity_id)) is not None and state.state == "on"
+                ]
+                # Their player's minutes growing say it too (switch_play.py)
+                if on or self.enforcement.playing(enforcer) is True:
+                    game = next((t for state in on if (t := playing_title(state))), None)
+                    # Without the game's name, "together" only on the same console (never two Switches both saying
+                    # "Switch")
+                    item = game or f"{SWITCH_ITEM}@{switch_console(self.hass, enforcer.entity_id)}"
+                    # In a room only while docked; played while their player's minutes grow (switch_play.py)
+                    observe(
+                        Playing(game or SWITCH_ITEM, None, switch_name(self.hass, enforcer.entity_id), "playing", target, game,
+                                kind="game", area_id=dock_area(self.hass, options, enforcer.entity_id),
+                                active=self.enforcement.playing(enforcer)),
+                        enforcer.person, target, item, None, game or SWITCH_ITEM,
+                    )
+            except Exception as err:  # noqa: BLE001
+                self._part_failed(f"switch {enforcer.entity_id}", f"what's playing on {enforcer.entity_id}", err)
 
         started, ended = self.live.look(now, today, observations)
         for entry, key in plays:
@@ -1450,73 +1525,79 @@ class Household:
             self.week.new_day(today)
         days: dict[str, PersonDay] = {}
         for person in self.people():
-            # The weekly schedule now: the mode, and what it locks or closes (weekly.py); today's limits
-            self.schedule_now[person] = self.week.now(person, now)
-            # A kid kept home has a day off of their own: the Day off's limits and the other days' budgets
-            day_type = self.home_type(person, today, household_day_type)
-            kind = OTHER_DAY if day_type != household_day_type else household_kind
-            day_limits = self.week.limits_on(person, today, day_type)
-            devices = {device: merge(r) for device, r in readings.get(person, {}).items()}
-            if _LOGGER.isEnabledFor(logging.DEBUG):
-                _LOGGER.debug(
-                    "counting %s: %s", person,
-                    {d: (int(u.total_s), len(u.items)) for d, u in devices.items()},
+            try:
+                # The weekly schedule now: the mode, and what it locks or closes (weekly.py); today's limits
+                self.schedule_now[person] = self.week.now(person, now)
+                # A kid kept home has a day off of their own: the Day off's limits and the other days' budgets
+                day_type = self.home_type(person, today, household_day_type)
+                kind = OTHER_DAY if day_type != household_day_type else household_kind
+                day_limits = self.week.limits_on(person, today, day_type)
+                devices = {device: merge(r) for device, r in readings.get(person, {}).items()}
+                if _LOGGER.isEnabledFor(logging.DEBUG):
+                    _LOGGER.debug(
+                        "counting %s: %s", person,
+                        {d: (int(u.total_s), len(u.items)) for d, u in devices.items()},
+                    )
+                raw = group_seconds(devices, membership, self.outside_all())
+                # Minutes used while unlimited aren't counted (unlimited.py)
+                # Per device too, while a window of today's is there: a total's minutes of a window that arrive after its
+                # settle are told from that device's growth since
+                outside = self.outside_all()
+                by_device = (
+                    {device: group_seconds({device: usage}, membership, outside) for device, usage in devices.items()}
+                    if self.unlimited.windows.get(person)
+                    else None
                 )
-            raw = group_seconds(devices, membership, self.outside_all())
-            # Minutes used while unlimited aren't counted (unlimited.py)
-            # Per device too, while a window of today's is there: a total's minutes of a window that arrive after its
-            # settle are told from that device's growth since
-            outside = self.outside_all()
-            by_device = (
-                {device: group_seconds({device: usage}, membership, outside) for device, usage in devices.items()}
-                if self.unlimited.windows.get(person)
-                else None
-            )
-            # Each app limit's count too, so its minutes while unlimited aren't counted toward it (app_limits.py)
-            counted = self.app_limits.counted_keys(person, devices)
-            if counted:
-                if by_device is not None:
-                    by_device = {
-                        device: {**groups, **self.app_limits.counted_keys(person, {device: devices[device]})}
-                        for device, groups in by_device.items()
-                    }
-                    self.unlimited.start_keys(person, counted, by_device)
-                seconds, app_seconds = self.app_limits.split_counted(
-                    self.unlimited.exclude(person, {**raw, **counted}, now, by_device)
-                )
-            else:
-                seconds, app_seconds = self.unlimited.exclude(person, raw, now, by_device), {}
-            day = PersonDay(person, devices, seconds, playing=playing.get(person, []),
-                            together_s=self.live.together_s.get(person, 0.0), raw_groups=raw, app_seconds=app_seconds)
-            for group in self.groups:
-                day.limits[group.id] = self.limits.state(
-                    person, group.id, seconds.get(group.id, 0.0) / 60, kind, day_limits.get(group.id)
-                )
-            # Today's time, caps and bonus time (time_model.py)
-            self.apply_time_model(person, day.limits, now)
-            if self._settling(now):
+                # Each app limit's count too, so its minutes while unlimited aren't counted toward it (app_limits.py)
+                counted = self.app_limits.counted_keys(person, devices)
+                if counted:
+                    if by_device is not None:
+                        by_device = {
+                            device: {**groups, **self.app_limits.counted_keys(person, {device: devices[device]})}
+                            for device, groups in by_device.items()
+                        }
+                        self.unlimited.start_keys(person, counted, by_device)
+                    seconds, app_seconds = self.app_limits.split_counted(
+                        self.unlimited.exclude(person, {**raw, **counted}, now, by_device)
+                    )
+                else:
+                    seconds, app_seconds = self.unlimited.exclude(person, raw, now, by_device), {}
+                day = PersonDay(person, devices, seconds, playing=playing.get(person, []),
+                                together_s=self.live.together_s.get(person, 0.0), raw_groups=raw, app_seconds=app_seconds)
+                for group in self.groups:
+                    day.limits[group.id] = self.limits.state(
+                        person, group.id, seconds.get(group.id, 0.0) / 60, kind, day_limits.get(group.id)
+                    )
+                # Today's time, caps and bonus time (time_model.py)
+                self.apply_time_model(person, day.limits, now)
+                if self._settling(now):
+                    for group in self.groups:
+                        state = day.limits[group.id]
+                        if (state.minutes_left or 0) > 0 and self.limits.is_reached(person, group.id):
+                            _keep_held(state)
                 for group in self.groups:
                     state = day.limits[group.id]
-                    if (state.minutes_left or 0) > 0 and self.limits.is_reached(person, group.id):
-                        _keep_held(state)
-            for group in self.groups:
-                state = day.limits[group.id]
-                if state.minutes_left == 0:
-                    if self.limits.mark_reached(person, group.id):
-                        self.hass.bus.async_fire(
-                            EVENT_BUDGET_REACHED, {"person": person, "group": group.id, "group_name": group.name}
-                        )
-                        # Hearth's own hold of the group's apps (its devices, and the parental controls after)
-                        self.activity.hold(True, person, group.id, "daily_time" if group.id == ALL else "limit", "hearth")
-                elif state.minutes_left is not None:
-                    if self.limits.clear_reached(person, group.id):
-                        self.activity.hold(False, person, group.id, "time_given", "hearth")
-            all_state = day.limits.get(ALL)
-            # Extra time at bedtime: over once its time is up or All screen time runs out again
-            self.bedtime_lift.check(person, all_state.minutes_left if all_state else None, now)
-            day.locked_by = self._locks_now(person, now)
-            day.locked = bool(day.locked_by)
-            days[person] = day
+                    if state.minutes_left == 0:
+                        if self.limits.mark_reached(person, group.id):
+                            self.hass.bus.async_fire(
+                                EVENT_BUDGET_REACHED, {"person": person, "group": group.id, "group_name": group.name}
+                            )
+                            # Hearth's own hold of the group's apps (its devices, and the parental controls after)
+                            self.activity.hold(True, person, group.id, "daily_time" if group.id == ALL else "limit", "hearth")
+                    elif state.minutes_left is not None:
+                        if self.limits.clear_reached(person, group.id):
+                            self.activity.hold(False, person, group.id, "time_given", "hearth")
+                all_state = day.limits.get(ALL)
+                # Extra time at bedtime: over once its time is up or All screen time runs out again
+                self.bedtime_lift.check(person, all_state.minutes_left if all_state else None, now)
+                day.locked_by = self._locks_now(person, now)
+                day.locked = bool(day.locked_by)
+                days[person] = day
+            except Exception as err:  # noqa: BLE001 - one person's day never stops the others'
+                self._part_failed(f"person {person}", f"{self.person_name(person)}'s time", err)
+                # Their last day stays, and its holds with it
+                if (kept := self.days.get(person)) is not None:
+                    days[person] = kept
         self.days = days
         # Unlimited windows that ended since: told once, with today's time as it is again (unlimited.py)
         self.unlimited.tell_ended()
@@ -1534,15 +1615,15 @@ class Household:
             # With the Xbox and Windows apps a group lists, for Family Safety; never an accessibility app
             return [p for p in self._group_apps(groups_by_id[group_id], membership, with_fs=True) if p not in spared]
 
-        self.allows.prune()
-        self.grants.prune()
-        self._prune_device_extras()
-        self._schedule_late_devices(now)
+        self._step("allows", self.allows.prune)
+        self._step("grants", self.grants.prune)
+        self._step("device extras", self._prune_device_extras)
+        self._step("late devices", lambda: self._schedule_late_devices(now))
         # A parent's changes in their own apps first: they lift what they came from
-        self.sync.detect()
+        self._step("outside changes", self.sync.detect)
         # Hearth's own app limits used up today (app_limits.py), held with the rest below
-        self.app_limits.update(days, now, self._settling(now))
-        self.enforcement.update(
+        self._step("app limits", lambda: self.app_limits.update(days, now, self._settling(now)))
+        self._step("holds", lambda: self.enforcement.update(
             enforcers_from_options(options),
             days,
             apps_of,
@@ -1562,23 +1643,25 @@ class Household:
             blocked_of=self.blocks.blocked_packages,
             fs_blocks_of=self.blocks.fs_blocks,
             app_limited_of=self.app_limits.held_apps,
-        )
+        ))
         # Hearth's app blocks in step with Family Link (an app that showed up, a block or unblock of an adult's)
-        self.blocks.sync()
+        self._step("app blocks", self.blocks.sync)
         # The apps Hearth keeps Always allowed, in step with Family Link (always_allowed.py)
-        self.always.sync()
+        self._step("always allowed", self.always.sync)
         # Tell the adults what loosened in Family Link without Hearth (an unblock, a limit raised or off)
-        self.outside_apps.check()
+        self._step("outside apps", self.outside_apps.check)
         # An adult's allow of All screen time opens Google's and Microsoft's own limits too
-        self.sync.mirror_allows()
+        self._step("allows mirrored", self.sync.mirror_allows)
         # Family Link's daily limit in step with today's time (backstop.py)
-        self.backstop.check()
+        self._step("backstop", self.backstop.check)
         # Family Link's bedtime in step with the lifts (moved while one lasts, put back after)
         if self.bedtime_lift.lifts or self.bedtime_lift.moved:
-            self.bedtime_lift.sync()
+            self._step("bedtime lift", self.bedtime_lift.sync)
         for together, what in [(t, "started") for t in started] + [(t, "ended") for t in ended]:
-            self.hass.bus.async_fire(EVENT_PLAYING_TOGETHER, self._together_event(together, what))
-        async_dispatcher_send(self.hass, SIGNAL_PEOPLE, new_day)
+            self._step("together", lambda: self.hass.bus.async_fire(
+                EVENT_PLAYING_TOGETHER, self._together_event(together, what)  # noqa: B023 - run at once
+            ))
+        return new_day
 
     def _exempt_of(self):
         """person -> the packages Family Link never pauses for them: their paired clients (client_exempt) and the apps

@@ -1767,6 +1767,10 @@
     }
   },
   "issues": {
+    "part_failed": {
+      "title": "Hearth can't work out {part}",
+      "description": "Hearth couldn't work out {part} for the last three minutes. Everything else goes on: the other people's time and holds are worked out as usual, and a person whose time can't be worked out keeps their last time and holds. The details are in Home Assistant's log (Settings, System, Logs, search for Hearth). This message goes away by itself the first minute it works again."
+    },
     "provider_missing": {
       "title": "{provider} isn't there for Hearth",
       "description": "Hearth can't hold or let go of kids' devices through {provider}: its action {service} isn't there. It was looked for since Home Assistant started more than 10 minutes ago, so {provider} isn't installed, didn't load, or is an older version. Hearth keeps trying every 30 seconds, and this message goes away by itself once a call goes through. Check {provider} in Settings, Devices and services, or take it out of Hearth's settings if the household doesn't use it any more."

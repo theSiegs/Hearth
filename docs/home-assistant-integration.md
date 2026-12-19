@@ -296,6 +296,12 @@ carries it.
 
 ## Counting
 
+Hearth works everyone's time and holds out at least once a minute and on every change. One part failing never stops
+the rest: a device, source or Switch whose reading Hearth can't make sense of is left out of that look; a person whose
+day can't be worked out keeps their last one, and its holds; one follow-on step failing (the holds, app blocks, Family
+Link's daily limit or bedtime, the notices) never stops the others. Each is logged once a day; three looks in a row
+raise a repair issue ("Hearth can't work out ...") that goes away by itself the first look it works.
+
 ### Play sessions
 
 Where a source says what's playing **now** (Hearth TVs and phones, Xbox now playing, Switch friend presence, a kid's
