@@ -1,6 +1,6 @@
 # Hearth's boundaries
 
-Hearth is the Home Assistant integration (domain `hearth`, `custom_components/hearth`, version 2026.12.09) that keeps
+Hearth is the Home Assistant integration (domain `hearth`, `custom_components/hearth`, version 2026.12.17) that keeps
 the household's people, roles and kids' screen time, and serves paired devices (Hearth TV, Glint). This page is the
 one-page summary of what it owns, what it offers others, what it reads from others and what it must not do. Each
 interface has its own page; where this page and a detail page differ, the detail page wins, and the code is the last
@@ -76,7 +76,7 @@ Anything not listed on a contract page may change without notice.
 
 | What | Version |
 | --- | --- |
-| Integration | 2026.12.09 (`manifest.json`) |
+| Integration | 2026.12.17 (`manifest.json`) |
 | **Minimum Home Assistant** | **2026.9.0**: the version the tests run on (`pytest-homeassistant-custom-component` 0.13.363). Also in `hacs.json`. |
 | Device API | contract 3 |
 | Panel config | none: Mantel's (`glint.panel-config`, Mantel's docs/contracts/panel-config.md) |

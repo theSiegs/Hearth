@@ -161,7 +161,7 @@ past the limit with a Parent PIN"), and an automation on the event can tell the 
   parents' phones, say) and hands the whole document, as JSON, to a reviewer (a conversation agent, say).
 - **Down**: `hearth.block_video` (an id or a YouTube link), `hearth.block_channel` (a `UC...` id or a `/channel/` link;
   a handle can't be looked up here), `hearth.block_word` (matched against titles only, as HearthTube's own words are),
-  and their `unblock_` twins; optional `label` (videos and channels) for what to show. Each profile's state document carries
+  and their twins `hearth.unblock_video`, `hearth.unblock_channel` and `hearth.unblock_word`; optional `label` (videos and channels) for what to show. Each profile's state document carries
   `youtube_blocks` `{"videos", "channels", "words", "labels"}`; the TV takes it with its next status (within 2 minutes)
   and hands HearthTube its own lists and these together. The kid can't undo
   them; they're taken back here only. A TV that leaves Home Assistant forgets these lists (Hearth's own stay).
@@ -768,7 +768,7 @@ list whose check-off pays out is Hearth's, every other list is Docket's.
 
 - **No approval step.** A reward is granted when the item is checked off by the kid themselves (their own Home
   Assistant user) or by an adult. The adults' phones are told ("Sam finished a chore: Feed the cat: +15 min of Games
-  today"), with **Undo**, which takes the whole reward back (the group can drop to none left, and holds then).
+  today"), with **Undo** (`hearth.chore_undo` with the grant's `key`), which takes the whole reward back, the item staying done (the group can drop to none left, and holds then).
   `hearth_chore_done` (person, chore, group, minutes or cents, key, by) fires on each grant, `hearth_chore_reversed`
   on each take-back.
 - **Who may do what.** A sibling's user is refused on another kid's list. Any other user (a wall tablet signed in as a
@@ -3804,6 +3804,12 @@ Server's or an Assist agent's options. It lets an agent read and change Glint (t
 household's phones without waking them, through a mailbox Hearth keeps for each Glint phone (`glint_agent.py`). The
 contract is Glint's: `docs/contracts/glint-agent-ha.md` (version 1) in the Glint repository.
 
+**`hearth.glint_ask`** (administrators only) is the same read path as a service: with no `phone` it lists the
+phones; with `phone` and `action` (a read such as `start.get` or `hearth.diagnose`, and its `args`) it answers from the
+phone's last published state, or asks the phone when `fresh` is on or the state has no answer, waiting up to `wait_s`
+(0 to 20) seconds; after that the answer is queued and `request` fetches it later. It never changes the phone, and the
+phone's "agents in home assistant" switch must be on.
+
 **The mailbox.** Three [client settings](contracts/client-settings.md) documents in the phone's own device scope, for
 the Glint client it locked at pairing (`com.thesiegs.glint`, or its `.debug` / `.nightly` build):
 
@@ -3910,6 +3916,11 @@ does deleting Hearth. An unreadable store is kept and never stops setup.
 **Ids and logins.** A device Mantel serves as a panel (`("mantel", "panel:<id>")`) is another kind for
 `hub.owned_by_another_kind`, so no TV or phone pairs over its id. "Make this person an adult?" leaves out a login Mantel's options name as a panel's (`panel_logins`, user ids) and a token named as one of
 Mantel's panel devices (`adult_offer.device_login`).
+
+**Pausing TVs while a voice assistant listens.** `hearth.tv_duck` (administrators and calls with no user) pauses a
+Hearth TV that can pause what's playing, or mutes a TV that is on and not muted, in an area or one TV, for 1 to 30
+seconds; `hearth.tv_duck_end` plays or unmutes them sooner. Hearth undoes only what it did. The shape and answer are in
+[mantel.md](contracts/mantel.md); the TV side in [hearth-tv.md, Pause for voice](contracts/hearth-tv.md#pause-for-voice-voice_pause-home-assistant-side-built).
 
 ## Voice may
 
@@ -4144,13 +4155,16 @@ Assistant reads the 21 digits as a number and loses some. Hearth passes it as te
 
 ## Testing
 
-- `pytest-homeassistant-custom-component`, in `ha_tests`: config flow, pairing (happy path, wrong nonce, too often,
-  expiry), entities by kind, a removed device refused, oversized or malformed posts, rate limits, restart persistence,
-  a device going quiet. Later: sources and counting-once rules, budgets and events, approvals, the mailbox's quota.
+- `pytest-homeassistant-custom-component`, in `ha_tests` (about 1,700 tests): every service, command and entity,
+  pairing and the device API, sources and counting once, budgets, holds and the schedule, asks and approvals, the
+  kids' controls and voice rules, the outside integrations missing or unavailable, and the parts in
+  [hardened-components.md](hardened-components.md) with their regression tests. `test_services_doc.py` keeps every
+  service documented field for field in `services.yaml` and `strings.json`; `test_docs_drift.py` keeps the WebSocket
+  commands and the version on the contract pages in step with the code.
 - Running them: Home Assistant's test tools need Linux. On Windows, a container: `docker run --rm -v <repo>:/src:ro
   python:3.14-slim`, then `pip install pytest-homeassistant-custom-component`, copy `custom_components`, `ha_tests`
   and `blueprints` out of `/src`, and run `python -m pytest` in `ha_tests`.
-- One status fixture shared with Hearth's own tests, so the two sides can't drift (not yet).
+- One status fixture shared with Hearth TV's own tests, so the two sides can't drift (not yet).
 - Manual: a real Home Assistant, a real TV, a phone, approval end to end.
 
 ## Releasing

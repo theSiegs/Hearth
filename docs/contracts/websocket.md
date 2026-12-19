@@ -16,7 +16,7 @@ the linked pages; the code is the last word (`websocket.py`, `panel.py`, `todo_w
 | `hearth/ask` | any signed-in user, for their own person | Glint | [home-assistant-integration.md, Ask for more](../home-assistant-integration.md#ask-for-more) |
 | `hearth/approvals/answer` | adults | Glint | [home-assistant-integration.md, Approvals](../home-assistant-integration.md#approvals) |
 | `hearth/pairing` | administrators (any waiting device); other adults only their own phone, with its code | Glint, Hearth's page | [device-api.md](device-api.md) |
-| `hearth/config` | adults | Glint, Hearth's page | [panel-config.md](panel-config.md) |
+| `hearth/config` | adults | Glint, Hearth's page | [home-assistant-integration.md](../home-assistant-integration.md): each section names the key it adds (`app_blocks`, `app_limits`, `app_links`, `capabilities`, `parental_controls`) |
 | `hearth/client_settings/{list,get,set,delete,subscribe}` | by scope, as the page says | Glint | [client-settings.md](client-settings.md) |
 | `hearth/todo/list {person}` | adults | Glint | below |
 | `hearth/todo/check {item, done}` | adults | Glint | below |
@@ -37,6 +37,6 @@ These serve Hearth's own page in Home Assistant and may change with it. Other pr
 - Adults: `hearth/config/set`, `hearth/apps/category`, `hearth/budget`, `hearth/parent_pin`,
   `hearth/nintendo/{bonus,bonus_cancel,apps,app_allowed,let_play}`, `hearth/outside/answer`,
   `hearth/todo/{give,undo,money,caps}`, `hearth/schedule/{get,set,copy,undo,today,resume,mode,mode/remove,bedtime,sync,sync/start,sync/offer}`.
-- Administrators: `hearth/client_settings/clear`, `hearth/panel_hello`.
+- Administrators: `hearth/client_settings/clear`.
 - Adults, for Hearth's page: `hearth/activity`, and the Glint agents' `hearth/glint/{phones,bell,forget}`
   ([home-assistant-integration.md, Glint agents](../home-assistant-integration.md#glint-agents)).
