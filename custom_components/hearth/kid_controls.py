@@ -40,6 +40,7 @@ from homeassistant.helpers import (
 )
 from homeassistant.helpers.event import async_call_later
 
+from .may import fold_aliases, with_core
 from .const import DOMAIN
 from .voice_may import SCREEN_TIME_DOMAINS, serious_action, serious_entity
 
@@ -74,11 +75,16 @@ _ENTITY_ID = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
 _ACTION = re.compile(r"^([a-z0-9_]+)\.[a-z0-9_]+$")
 _DATA = f"{DOMAIN}_kid_controls"
 
-SCHEMA = vol.Schema(
-    {
-        vol.Required("entity_id"): vol.All(cv.ensure_list, vol.Length(min=1, max=MAX_ENTITIES), [cv.string]),
-        vol.Optional("action"): cv.string,
-    }
+SCHEMA = vol.All(
+    # voice_may's word works too (may.py): entity_ids for entity_id
+    fold_aliases({"entity_ids": "entity_id"}),
+    vol.Schema(
+        {
+            vol.Required("entity_id"): vol.All(cv.ensure_list, vol.Length(min=1, max=MAX_ENTITIES), [cv.string]),
+            vol.Optional("entity_ids"): vol.All(cv.ensure_list, vol.Length(min=1, max=MAX_ENTITIES), [cv.string]),
+            vol.Optional("action"): cv.string,
+        }
+    ),
 )
 
 
@@ -324,7 +330,16 @@ def decide(hass: HomeAssistant, entity_ids: Iterable[str], action: str | None = 
         answer["entities"][entity_id] = {"allowed": reason is None, "reason": reason}
     if action is not None:
         answer["action"] = _action_verdict(rule, action)
-    return answer
+    # The shared core (may.py): allowed when the action (if any) and every entity are; the first refusal's reason
+    refusals = [answer["action"]] if action is not None else []
+    refusals += list(answer["entities"].values())
+    first = next((r for r in refusals if not r["allowed"]), None)
+    answer["allowed"] = bool(rule.ready) and first is None
+    answer["reason"] = (first or {}).get("reason") if rule.ready else NOT_READY
+    answer["step_up"] = None
+    answer["level"] = None
+    answer["level_needed"] = None
+    return with_core(answer, ready=bool(rule.ready))
 
 
 def refusal(hass: HomeAssistant, action: str, entity_ids: Iterable[str], unknown_speaker: bool = False) -> str | None:

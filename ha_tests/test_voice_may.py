@@ -326,7 +326,7 @@ async def test_the_event_and_the_log_line_and_nothing_changes(hass: HomeAssistan
     assert len(response["policy_version"]) == 12
     assert set(response) == {
         "allowed", "step_up", "run_as_user_id", "reason", "role", "risk", "mode", "would_allow", "decision_id",
-        "policy_version", "level", "level_needed", "speaker", "enforced",
+        "policy_version", "level", "level_needed", "speaker", "enforced", "ready", "contract",
     }
     [event] = events
     assert event.data["response"] == response

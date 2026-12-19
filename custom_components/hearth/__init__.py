@@ -483,6 +483,10 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     kid_controls.async_register_service(hass)
     # hearth.may_act_as: whether someone may act as a person (play their audiobooks), for Mantel (act_as.py)
     act_as.async_register_service(hass)
+    # hearth.assurance_table: the levels and what each action needs, for Mantel and Access Tiers (may.py)
+    from . import may
+
+    may.async_register_service(hass)
     # hearth.glint_ask: an administrator reads a Glint phone through its agent mailbox (glint_ask.py)
     glint_ask.async_register_service(hass)
     # hearth.tv_duck / tv_duck_end: pause or mute a TV for a few seconds while a voice assistant listens, for Mantel

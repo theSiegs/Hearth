@@ -88,7 +88,7 @@ refused).
   except the kids' controls refusals, which are enforced (`enforced: true`, [kid-controls.md](kid-controls.md)).
 - Built: `hearth.may_act_as` answers the same three fields, reported only (its enforced rules already ask for these
   levels) ([mantel.md](mantel.md)).
-- Not built: a new response-only `hearth.assurance_table` (or a section of `hearth.voice_may`'s answer) gives the table to Mantel
-  and Access Tiers, so they read it instead of copying it.
+- Built: the response-only `hearth.assurance_table` gives this table to Mantel and Access Tiers, so they read it
+  instead of copying it, and all three "may I" answers share one core ([may.md](may.md)).
 - Access Tiers enforces per login: level 3 by a personal login is the login's own rights, and voice turns run as the
   login voice_may names (`run_as_user_id`).

@@ -47,6 +47,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 
+from .may import CONTRACT as MAY_CONTRACT, fold_aliases
 from .auth import ADMIN_OR_SYSTEM, async_check_tier
 from .const import CONF_ROLES, DOMAIN
 
@@ -136,9 +137,14 @@ _OUTCOME_REASON = {ALLOW: "allowed", PHONE: "phone_required", APPROVAL: "approva
 MAX_TEXT = 255
 MAX_ENTITIES = 100
 
-SCHEMA = vol.Schema(
+SCHEMA = vol.All(
+  # may_act_as's words work too (may.py): actor for person, actor_source for source
+  fold_aliases({"actor": "person", "actor_source": "source"}),
+  vol.Schema(
     {
         vol.Optional("person"): vol.Any(None, cv.entity_domain("person")),
+        vol.Optional("actor"): vol.Any(None, cv.entity_domain("person")),
+        vol.Optional("actor_source"): vol.In(SOURCES),
         vol.Optional("confidence"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0, max=1))),
         vol.Optional("source", default="voice_id"): vol.In(SOURCES),
         vol.Optional("action_class"): vol.In(RISKS),
@@ -154,6 +160,7 @@ SCHEMA = vol.Schema(
         # A whereabouts.assure check's id: Hearth reads its result from the whereabouts_assurance event
         vol.Optional("assure_id"): vol.Any(None, vol.All(cv.string, vol.Length(max=MAX_TEXT))),
     }
+  ),
 )
 
 
@@ -484,6 +491,9 @@ def decide(hass: HomeAssistant, options: Any, data: dict[str, Any]) -> dict[str,
         "level_needed": needed,
         "speaker": speaker,
         "enforced": enforced,
+        # The shared core (may.py): ready, contract
+        "ready": True,
+        "contract": MAY_CONTRACT,
     }
 
 

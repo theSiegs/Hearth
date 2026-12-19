@@ -467,9 +467,17 @@
       "name": "Kid may control",
       "description": "Which of these entities a kid may act on, by the household's one kids' controls rule: everything except Hearth's and the screen-time integrations' own, anything labelled kid_blocked (on the entity, its device or its area), and scenes, groups, scripts and automations that would act on those. Refuses everything while the kid_blocked label doesn't exist. Changes nothing.",
       "fields": {
+        "entity_ids": {
+          "name": "Entity ids",
+          "description": "Another name for entity_id, as hearth.voice_may calls it."
+        },
         "entity_id": {"name": "Entities", "description": "The entities a screen would offer a kid."},
         "action": {"name": "Action", "description": "Optional: the service to call, as domain.service."}
       }
+    },
+    "assurance_table": {
+      "name": "Assurance table",
+      "description": "The assurance levels and what each kind of action needs, by role, with the voice floors as set now, for assistants and access control to read instead of copying. Changes nothing."
     },
     "may_act_as": {
       "name": "May act as",
@@ -520,6 +528,14 @@
       "name": "Voice may",
       "description": "Whether a voice action may run, for a voice assistant (Mantel) to log before a medium or high risk action. Nothing changes here; the caller refuses an answer marked enforced that isn't allowed. Answers allowed, a step up (confirm or approval), the role and risk, and what the answer would be with the person's voice as permission. Administrators and calls with no user only.",
       "fields": {
+        "actor": {
+          "name": "Actor",
+          "description": "Another name for person, as hearth.may_act_as calls it."
+        },
+        "actor_source": {
+          "name": "Actor source",
+          "description": "Another name for source, as hearth.may_act_as calls it."
+        },
         "action": {"name": "Action", "description": "The action to run, as domain.service."},
         "person": {"name": "Person", "description": "Who the assistant thinks is speaking, if anyone."},
         "confidence": {"name": "Confidence", "description": "How sure the voice id is, 0 to 1."},

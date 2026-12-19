@@ -22,6 +22,7 @@ from helpers.init import _set_up
 # Every service is ADULTS unless named here
 TIERS = {
     "voice_may": ADMIN_OR_SYSTEM,
+    "assurance_table": ADMIN_OR_SYSTEM,
     "may_act_as": ADMIN_OR_SYSTEM,
     "tv_duck": ADMIN_OR_SYSTEM,
     "tv_duck_end": ADMIN_OR_SYSTEM,

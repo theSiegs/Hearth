@@ -39,10 +39,11 @@ word. The household-wide index is kept by the planning agent; this page is Heart
 | Client settings | `hearth.client-settings/1` | [client-settings.md](client-settings.md) |
 | A kid's YouTube band (`youtube_band` in the person document, set on Hearth's page) and `hearth.watch_digest`'s `new_channels`. HearthTube reads the band through Hearth TV and Glint | 1 | [youtube-band.md](youtube-band.md) |
 | Kids' controls rule: `hearth.kid_may_control` (any user, response only), event `hearth_kid_controls_changed`, labels `kid_blocked` and `voice_everyday` (read, never written; `voice_everyday` passes `kid_blocked` for voice_may's unknown speakers only). Access Tiers, Mantel's panels and Hearth TV enforce it | 1 | [kid-controls.md](kid-controls.md) |
+| The "may I" core: `voice_may`, `may_act_as` and `kid_may_control` answer `{allowed, reason, step_up, level, level_needed, ready, contract}` besides their own fields, with aliases (`actor`/`actor_source` in voice_may, `entity_ids` in kid_may_control); `hearth.assurance_table` (administrators or no user, response only) | may/1 | [may.md](may.md) |
 | WebSocket commands `hearth/...`: the stable ones other projects call, and the page-only ones | | [websocket.md](websocket.md) |
 | Labels on Hearth's chore lists: `list_chores`, `owner_<kid>`, and `list_owner_<kid>` (deprecated, written while readers move) | lists/1 → lists/2 | [list-labels.md](list-labels.md) |
 | Owner labels `owner_<person>` (the house standard, `shepherd/standards/owner-labels.md`): once on each person's "Hearth: <person>" device, always on each kid's chore list. Never on anything Hearth didn't make, never taken off | | [owner-labels.md](owner-labels.md) |
-| Services (66, each described in `services.yaml`) and events (all listed in the integration doc) | | [home-assistant-integration.md](../home-assistant-integration.md), `custom_components/hearth/services.yaml` |
+| Services (67, each described in `services.yaml`) and events (all listed in the integration doc) | | [home-assistant-integration.md](../home-assistant-integration.md), `custom_components/hearth/services.yaml` |
 
 Anything not listed on a contract page may change without notice.
 

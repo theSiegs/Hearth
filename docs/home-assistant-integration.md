@@ -3942,6 +3942,10 @@ seconds; `hearth.tv_duck_end` plays or unmutes them sooner. Hearth undoes only w
 
 ## Voice may
 
+`hearth.voice_may`, `hearth.may_act_as` and `hearth.kid_may_control` also answer one shared core (`allowed`, `reason`,
+`step_up`, `level`, `level_needed`, `ready`, `contract: may/1`), take each other's words as aliases (`actor` and
+`actor_source` here), and `hearth.assurance_table` gives the assurance table to read: [may.md](contracts/may.md).
+
 **`hearth.voice_may`** (response only, `voice_may.py`): whether a voice action may run. A voice assistant (Mantel)
 calls it before a medium or high risk voice action. This is phase A, **log only**: the caller logs the answer and
 enforces nothing, and the service never changes anything (it reads the options, the person states and the entity
@@ -4088,7 +4092,7 @@ automation change. Hearth enforces nothing here; the screens do. Contract and re
   refused as well. The same goes for changing a person's budget and bonus number entities (`number.set_value`).
   Each service names its tier in one place (auth.py), and a deactivated or deleted user is refused in every tier:
   adults (the default above); administrators or no user (`voice_may`, `may_act_as`, `tv_duck`, `tv_duck_end`: Mantel
-  and Voice may); administrators only, never a call with no user nor a user Home Assistant made itself
+  and Voice may), and `assurance_table`; administrators only, never a call with no user nor a user Home Assistant made itself
   (`adult_offer_answer`, `pairing_answer`, `set_play_area`, `get_tv_bluetooth`, `glint_ask`); no user only
   (`kids_time`); anyone (`kid_may_control`, which answers for the caller). `ha_tests/test_auth_tiers.py` calls every
   registered service as each kind of caller.

@@ -1,5 +1,7 @@
 # What a kid may control (contract)
 
+> `hearth.kid_may_control`'s answer also carries the shared "may I" core, and takes `entity_ids` for `entity_id`: [may.md](may.md).
+
 Owner and only writer: Hearth (rules about a person or a device, [person-roles.md](person-roles.md)). One rule for
 every screen: the TVs, the wall panels and kids' phones and tablets. A change made once, a label in Home Assistant,
 is used everywhere. Hearth only answers. The screens enforce it: Access Tiers for kids' logins, Mantel for the panels,

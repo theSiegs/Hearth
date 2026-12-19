@@ -43,6 +43,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 
+from .may import CONTRACT as MAY_CONTRACT
 from .auth import ADMIN_OR_SYSTEM, async_check_tier
 from .const import CONF_ROLES, DOMAIN
 from .voice_may import (
@@ -193,6 +194,9 @@ def decide(hass: HomeAssistant, options: Any, data: dict[str, Any], checked_by: 
             "level": level,
             "level_needed": needed,
             "speaker": speaker,
+            # The shared core (may.py): ready, contract
+            "ready": True,
+            "contract": MAY_CONTRACT,
         }
 
     if target_role not in (ADULT, KID):

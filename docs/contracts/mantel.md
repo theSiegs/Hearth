@@ -1,5 +1,7 @@
 # What Hearth gives Mantel (contract)
 
+> `hearth.may_act_as`'s answer also carries the shared "may I" core: [may.md](may.md).
+
 Mantel (domain `mantel`) is the household integration that serves Glint Panels: wall tablets, their config, voice and
 shared house items. Hearth keeps the Parent PINs, roles and kids' time. Mantel reaches them only as below: no
 `hass.data`, no imports of Hearth's code.
