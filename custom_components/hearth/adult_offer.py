@@ -38,11 +38,12 @@ from typing import TYPE_CHECKING, Any
 import voluptuous as vol
 
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
-from homeassistant.exceptions import ServiceValidationError, Unauthorized
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .auth import ADMIN, async_check_tier
 from .attention import ADMINS, NOTICE, Action, Item, async_note_admins
 from .const import CONF_KIND, CONF_LOCKS, CONF_ROLES, DOMAIN, KIND_MOBILE
 from . import youtube_band
@@ -375,9 +376,7 @@ def async_register_service(hass: HomeAssistant) -> None:
     an adult who isn't an administrator, or anyone else is refused."""
 
     async def adult_offer_answer(call: ServiceCall) -> ServiceResponse:
-        user = await hass.auth.async_get_user(call.context.user_id) if call.context.user_id else None
-        if user is None or not user.is_admin:
-            raise Unauthorized(context=call.context)
+        await async_check_tier(hass, call.context, ADMIN)
         hub = _hub(hass)
         if hub is None:
             raise ServiceValidationError("Hearth isn't set up")

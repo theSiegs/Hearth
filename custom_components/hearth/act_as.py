@@ -39,10 +39,11 @@ import uuid
 import voluptuous as vol
 
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
-from homeassistant.exceptions import ServiceValidationError, Unauthorized
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 
+from .auth import ADMIN_OR_SYSTEM, async_check_tier
 from .const import CONF_ROLES, DOMAIN
 from .voice_may import (
     ADULT,
@@ -237,10 +238,7 @@ def async_register_service(hass: HomeAssistant) -> None:
     """hearth.may_act_as (response only): administrators and calls with no user (Mantel's) only."""
 
     async def may_act_as(call: ServiceCall) -> ServiceResponse:
-        if (user_id := call.context.user_id) is not None:
-            user = await hass.auth.async_get_user(user_id)
-            if user is None or not user.is_active or not user.is_admin:
-                raise Unauthorized(context=call.context, user_id=user_id)
+        await async_check_tier(hass, call.context, ADMIN_OR_SYSTEM)
         entries = hass.config_entries.async_loaded_entries(DOMAIN)
         if not entries:
             raise ServiceValidationError("Hearth isn't loaded")

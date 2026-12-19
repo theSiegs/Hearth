@@ -34,6 +34,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .auth import ADMIN, async_check_tier
 from .const import DOMAIN
 
 if TYPE_CHECKING:
@@ -367,15 +368,13 @@ def async_register_service(hass: HomeAssistant) -> None:
     import voluptuous as vol
 
     from homeassistant.core import ServiceCall, ServiceResponse, SupportsResponse
-    from homeassistant.exceptions import ServiceValidationError, Unauthorized
+    from homeassistant.exceptions import ServiceValidationError
     import homeassistant.helpers.config_validation as cv
 
     schema = vol.Schema({vol.Optional("device_id"): vol.All(cv.ensure_list, [cv.string])})
 
     async def get_tv_bluetooth(call: ServiceCall) -> ServiceResponse:
-        user = await hass.auth.async_get_user(call.context.user_id) if call.context.user_id else None
-        if user is None or not user.is_active or not user.is_admin:
-            raise Unauthorized(context=call.context, user_id=call.context.user_id)
+        await async_check_tier(hass, call.context, ADMIN)
         entries = hass.config_entries.async_loaded_entries(DOMAIN)
         if not entries:
             raise ServiceValidationError("Hearth isn't loaded")

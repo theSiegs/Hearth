@@ -4075,8 +4075,12 @@ automation change. Hearth enforces nothing here; the screens do. Contract and re
   their own) gets Home Assistant's Unauthorized error, for the read-only ones too (`explain`, `get_watch_log`,
   `watch_digest`): a kid doesn't read the watch log. A script a kid starts from a dashboard runs as the kid, so it's
   refused as well. The same goes for changing a person's budget and bonus number entities (`number.set_value`).
-  Two are narrower: `hearth.kids_time` takes calls with no user only, and `hearth.voice_may` those and an
-  administrator's (Mantel and Voice may).
+  Each service names its tier in one place (auth.py), and a deactivated or deleted user is refused in every tier:
+  adults (the default above); administrators or no user (`voice_may`, `may_act_as`, `tv_duck`, `tv_duck_end`: Mantel
+  and Voice may); administrators only, never a call with no user nor a user Home Assistant made itself
+  (`adult_offer_answer`, `pairing_answer`, `set_play_area`, `get_tv_bluetooth`, `glint_ask`); no user only
+  (`kids_time`); anyone (`kid_may_control`, which answers for the caller). `ha_tests/test_auth_tiers.py` calls every
+  registered service as each kind of caller.
 - **Hearth's page** is in every user's sidebar; its commands decide. An administrator, or an adult on Hearth's page,
   uses everything a parent does there: the schedule, budgets and bonuses, app pools and categories, the Switch, their
   own Parent PIN, and every setting except the ones that wire Hearth to the house. Those stay an administrator's: who

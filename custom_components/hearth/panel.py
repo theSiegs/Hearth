@@ -23,7 +23,7 @@ from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
@@ -86,7 +86,7 @@ from .switch_play import WINDOW_MAX, WINDOW_MIN, players
 from .bedtime_sync import fl_capabilities
 from .push import clean_server
 from .activity import call_service
-from .auth import ws_adults_only
+from .auth import ADMIN, async_check_tier, ws_adults_only
 
 URL_PATH = "hearth"
 STATIC_URL = "/hearth_static"
@@ -797,9 +797,7 @@ def async_register_pairing_service(hass: HomeAssistant) -> None:
     else, is refused."""
 
     async def pairing_answer(call: ServiceCall) -> ServiceResponse:
-        user = await hass.auth.async_get_user(call.context.user_id) if call.context.user_id else None
-        if user is None or not user.is_admin:
-            raise Unauthorized(context=call.context)
+        await async_check_tier(hass, call.context, ADMIN)
         if not await async_answer_pairing(
             hass, _hub(hass), call.data["pairing_id"], call.data["answer"], call.data.get("person")
         ):
@@ -827,9 +825,7 @@ def async_register_play_area_service(hass: HomeAssistant) -> None:
     source's or Xbox's; with remove, taken out (play_area.py). Administrators only."""
 
     async def set_play_area(call: ServiceCall) -> ServiceResponse:
-        user = await hass.auth.async_get_user(call.context.user_id) if call.context.user_id else None
-        if user is None or not user.is_admin:
-            raise Unauthorized(context=call.context)
+        await async_check_tier(hass, call.context, ADMIN)
         hub = _hub(hass)
         if hub is None:
             raise ServiceValidationError("Hearth isn't set up")

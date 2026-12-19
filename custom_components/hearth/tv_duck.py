@@ -56,7 +56,7 @@ from homeassistant.core import (
     SupportsResponse,
     callback,
 )
-from homeassistant.exceptions import ServiceValidationError, Unauthorized
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -64,6 +64,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_call_later, async_track_point_in_utc_time
 from homeassistant.util import dt as dt_util
 
+from .auth import ADMIN_OR_SYSTEM, async_check_tier
 from .activity import call_service
 from .const import CAP_VOICE_PAUSE, CONF_KIND, CONF_MEDIA_PLAYERS, DOMAIN, KIND_TV
 
@@ -429,10 +430,7 @@ def _ender(hass: HomeAssistant, entity_id: str):
 
 
 async def _check(hass: HomeAssistant, call: ServiceCall) -> None:
-    if (user_id := call.context.user_id) is not None:
-        user = await hass.auth.async_get_user(user_id)
-        if user is None or not user.is_active or not user.is_admin:
-            raise Unauthorized(context=call.context, user_id=user_id)
+    await async_check_tier(hass, call.context, ADMIN_OR_SYSTEM)
 
 
 def async_register_services(hass: HomeAssistant) -> None:

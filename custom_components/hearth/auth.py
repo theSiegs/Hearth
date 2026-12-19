@@ -3,6 +3,14 @@
 An administrator, or a user whose person is an adult on Hearth's page (a second parent who isn't an administrator).
 A service call with no user (an automation, or a script an automation runs) is the household's own and may too.
 Anyone else (a kid with a Home Assistant user of their own, say) is refused.
+
+Every service names its tier (register_service, async_check_tier), so who may call it is said in one place:
+- ADULTS: no user, or an active administrator or adult (the default);
+- ADMIN_OR_SYSTEM: no user (Mantel's calls), or an active administrator;
+- ADMIN: an active administrator Home Assistant didn't make itself; never a call with no user;
+- SYSTEM: a call with no user only;
+- ANYONE: any caller (an answer for the caller themselves, such as hearth.kid_may_control).
+A user that no longer exists or is deactivated is refused in every tier but ANYONE.
 """
 
 from __future__ import annotations
@@ -18,9 +26,13 @@ from homeassistant.exceptions import Unauthorized
 from .const import CONF_ROLES, DOMAIN
 
 
+ADULTS, ADMIN_OR_SYSTEM, ADMIN, SYSTEM, ANYONE = "adults", "admin_or_system", "admin", "system", "anyone"
+TIERS = (ADULTS, ADMIN_OR_SYSTEM, ADMIN, SYSTEM, ANYONE)
+
+
 def is_adult_user(hass: HomeAssistant, hub, user) -> bool:
-    """An administrator, or a user whose person is an adult on Hearth's page."""
-    if user is None:
+    """An active administrator, or an active user whose person is an adult on Hearth's page."""
+    if user is None or not user.is_active:
         return False
     if user.is_admin:
         return True
@@ -57,19 +69,46 @@ async def async_check_caller(hass: HomeAssistant, call: ServiceCall) -> None:
 async def async_check_context(hass: HomeAssistant, context: Context | None) -> None:
     """async_check_caller for a [context] (an entity's service call, say): no user (or no context) is the
     household's own and may; else an administrator or an adult only."""
+    await async_check_tier(hass, context, ADULTS)
+
+
+async def async_check_tier(hass: HomeAssistant, context: Context | None, tier: str):
+    """Raises Unauthorized unless the caller of [context] is in [tier] (see the module's list). Returns the user (None
+    for a call with no user)."""
+    if tier not in TIERS:
+        raise ValueError(f"unknown tier {tier}")
+    if tier == ANYONE:
+        return None
     user_id = context.user_id if context is not None else None
     if user_id is None:
-        return
-    user = await hass.auth.async_get_user(user_id)
-    if user is None or not is_adult_user(hass, _hub(hass), user):
+        if tier == ADMIN:
+            raise Unauthorized(context=context)
+        return None
+    if tier == SYSTEM:
         raise Unauthorized(context=context, user_id=user_id)
+    user = await hass.auth.async_get_user(user_id)
+    if user is None or not user.is_active:
+        raise Unauthorized(context=context, user_id=user_id)
+    if tier == ADULTS:
+        allowed = is_adult_user(hass, _hub(hass), user)
+    elif tier == ADMIN_OR_SYSTEM:
+        allowed = user.is_admin
+    else:  # ADMIN
+        allowed = user.is_admin and not user.system_generated
+    if not allowed:
+        raise Unauthorized(context=context, user_id=user_id)
+    return user
 
 
-def adults_only(hass: HomeAssistant, handler: Callable[[ServiceCall], Any]) -> Callable[[ServiceCall], Awaitable[Any]]:
-    """A service handler that checks the caller first."""
+def adults_only(
+    hass: HomeAssistant, handler: Callable[[ServiceCall], Any], tier: str = ADULTS
+) -> Callable[[ServiceCall], Awaitable[Any]]:
+    """A service handler that checks the caller first (adults by default, or [tier])."""
+    if tier not in TIERS:
+        raise ValueError(f"unknown tier {tier}")
 
     async def checked(call: ServiceCall) -> Any:
-        await async_check_caller(hass, call)
+        await async_check_tier(hass, call.context, tier)
         result = handler(call)
         return await result if inspect.isawaitable(result) else result
 
@@ -98,6 +137,6 @@ def ws_adults_only(func):
     return check
 
 
-def register_service(hass: HomeAssistant, domain: str, name: str, handler, **kwargs: Any) -> None:
-    """hass.services.async_register, with the caller checked first (adults_only)."""
-    hass.services.async_register(domain, name, adults_only(hass, handler), **kwargs)
+def register_service(hass: HomeAssistant, domain: str, name: str, handler, tier: str = ADULTS, **kwargs: Any) -> None:
+    """hass.services.async_register, with the caller checked first: adults by default, or [tier]."""
+    hass.services.async_register(domain, name, adults_only(hass, handler, tier), **kwargs)

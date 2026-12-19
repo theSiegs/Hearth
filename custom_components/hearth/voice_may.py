@@ -43,10 +43,11 @@ import uuid
 import voluptuous as vol
 
 from homeassistant.core import Event, HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
-from homeassistant.exceptions import ServiceValidationError, Unauthorized
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 
+from .auth import ADMIN_OR_SYSTEM, async_check_tier
 from .const import CONF_ROLES, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -516,10 +517,7 @@ def async_register_service(hass: HomeAssistant) -> None:
     _keep_assurances(hass)
 
     async def voice_may(call: ServiceCall) -> ServiceResponse:
-        if (user_id := call.context.user_id) is not None:
-            user = await hass.auth.async_get_user(user_id)
-            if user is None or not user.is_active or not user.is_admin:
-                raise Unauthorized(context=call.context, user_id=user_id)
+        await async_check_tier(hass, call.context, ADMIN_OR_SYSTEM)
         entries = hass.config_entries.async_loaded_entries(DOMAIN)
         if not entries:
             raise ServiceValidationError("Hearth isn't loaded")
