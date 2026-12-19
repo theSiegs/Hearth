@@ -1915,7 +1915,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> bo
     # Mantel's Parent PIN check (an in-process signal) and its kids' time event (mantel.py)
     entry.async_on_unload(mantel.start_pin_check(hass, hub))
     entry.async_on_unload(mantel.start_kids_time_event(hass, hub))
-    # People and groups come from the entry: when it changes (options, a phone paired), its entities are made again
+    # People and groups come from the entry: when it changes (options, a phone paired), its entities are made again;
+    # a change of only the settings each look reads applies live (LIVE_OPTIONS)
+    hub.applied = (dict(entry.data), dict(entry.options))
     entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     return True
 
@@ -2026,7 +2028,39 @@ async def _panel_platforms(hass: HomeAssistant, entry: HearthConfigEntry) -> Non
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_BT_CAPABLE, capable))
 
 
+def live_options() -> frozenset[str]:
+    """The settings that only change what the next look reads (nothing made at setup reads them, no entity or
+    listener comes or goes with them): a change of only these applies at once, with a look (recompute), not a reload.
+    The look's SIGNAL_PEOPLE moves each device's state document on, so a TV's wait hears it too."""
+    from .always_allowed import CONF_ALWAYS_ALLOWED, CONF_ALWAYS_ALLOWED_BEDTIME
+    from .apps import CONF_ASK_NOTIFY
+    from .backstop import CONF_FL_BACKSTOP_MARGIN
+    from .const import CONF_YOUTUBE_BAND
+    from .late_devices import CONF_LATE_DEVICES
+    from .limits import CONF_APP_GROUPS
+    from .presence_rules import CONF_AWAY_MESSAGES, CONF_AWAY_MESSAGES_APPS
+    from .suggest_push import CONF_SUGGEST_PUSH
+
+    return frozenset({
+        CONF_ALWAYS_ALLOWED, CONF_ALWAYS_ALLOWED_BEDTIME, CONF_ASK_NOTIFY, CONF_FL_BACKSTOP_MARGIN,
+        CONF_APP_GROUPS, CONF_YOUTUBE_BAND, CONF_LATE_DEVICES, CONF_AWAY_MESSAGES, CONF_AWAY_MESSAGES_APPS,
+        CONF_SUGGEST_PUSH,
+    })
+
+
 async def _async_entry_updated(hass: HomeAssistant, entry: HearthConfigEntry) -> None:
+    """The entry changed: a change of only live settings (live_options) is a look; anything else (the entry's data,
+    another setting) reloads the household."""
+    hub = entry.runtime_data
+    before = getattr(hub, "applied", None)
+    data, options = dict(entry.data), dict(entry.options)
+    if before is not None and before[0] == data:
+        changed = {k for k in set(before[1]) | set(options) if before[1].get(k) != options.get(k)}
+        if changed <= live_options():
+            hub.applied = (data, options)
+            if changed:
+                hub.household.recompute()
+            return
     hass.config_entries.async_schedule_reload(entry.entry_id)
 
 

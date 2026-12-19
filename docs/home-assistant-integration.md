@@ -1419,7 +1419,12 @@ last 7 days (`paused: ours`), that Hearth no longer holds (or possibly holds) no
 letting go of a Family Safety hold; a list that can't be read is said in `error`. A pause a parent made from Family
 Safety's own card of an app Hearth paused that week can't be told apart: `dry_run` first.
 
-**Calls cut off or failed after they went out.** A settings save reloads Hearth, which cancels the calls under way;
+**Settings that apply live.** A save that changes only settings Hearth reads on each look applies at once, with a
+look, and no reload: Always allowed (and at bedtime), the away messages and their apps, suggestions on phones, the
+YouTube band, app pools (`app_groups`), late devices, the Family Link backstop margin and the phone for new-app asks.
+Any other change (roles, pools, sources, enforcement, places, profiles, a device paired) reloads Hearth as before.
+
+**Calls cut off or failed after they went out.** A settings save that reloads Hearth cancels the calls under way;
 a provider may also apply a write and answer with an error. Hearth writes down each such write before its call:
 Family Safety's platform locks and unlocks, extra time and request approvals, Xbox and Windows app pauses and resumes,
 and Family Link's bonus time. While its answer isn't known it is Hearth's own (never a parent's change) and possibly
