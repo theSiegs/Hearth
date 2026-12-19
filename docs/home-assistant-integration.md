@@ -3793,7 +3793,9 @@ or reported blocked by Family Safety (other than an app Hearth's own pause block
 Family Safety request for a particular game or app (deny it, or answer it in the Family Safety app). Where the
 Nintendo integration can list a Switch's games (`list_applications`), `hearth_allow` of a game on one of the kid's
 Switches (by name or id) that isn't on that Switch's allow list is refused too: Nintendo blocks a game by its age
-rating unless a parent allow-lists it, and Hearth can't see the rating. These checks are in the tools, not in what the
+rating unless a parent allow-lists it, and Hearth can't see the rating. A Switch that can't be asked then (Nintendo
+not answering) refuses anything that could be a Switch game (anything but an Android package) rather than let it
+through unchecked. These checks are in the tools, not in what the
 model is told.
 
 **Audit.** History events an action logs carry `via` (`mcp` or `voice`) and `user` (the Home Assistant user who acted,

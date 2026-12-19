@@ -25,6 +25,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 import logging
+import re
 import secrets
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -276,17 +277,22 @@ def parent_block_of(household: Household, person: str, *names: Any) -> dict[str,
     return None
 
 
-async def nintendo_block_of(household: Household, person: str, *names: Any) -> dict[str, str] | None:
+async def nintendo_block_of(
+    household: Household, person: str, *names: Any, closed: bool = False
+) -> dict[str, str] | None:
     """A game on one of the person's Switches, by its name or id, that isn't on that Switch's allow list in the
     Nintendo app (list_applications of a Nintendo integration that has it), else None. Nintendo blocks a game by its
     age rating unless a parent put it on the allow list, and Hearth can't see the rating: a game off the list is taken
-    as one a parent may have blocked. A Switch that can't be asked is skipped."""
+    as one a parent may have blocked. A Switch that can't be asked: with [closed] (what's asked for could be a Switch
+    game), the answer is a block that couldn't be checked (`unchecked`), so the allow is refused (fails closed);
+    otherwise it's skipped."""
     from . import nintendo
 
     hass = household.hass
     wanted = {_fold(n) for n in names if n}
     if not wanted or not hass.services.has_service(nintendo.NINTENDO_DOMAIN, nintendo.LIST_APPS):
         return None
+    unasked: list[str] = []
     for switch in nintendo.switches(household, person):
         try:
             response = await call_service(hass,
@@ -298,6 +304,7 @@ async def nintendo_block_of(household: Household, person: str, *names: Any) -> d
             )
         except Exception as err:  # noqa: BLE001 - one Switch not answering mustn't stop the rest
             _LOGGER.debug("Couldn't list the games on %s: %s", switch["name"], err)
+            unasked.append(str(switch["name"]))
             continue
         for app in (response or {}).get("applications") or []:
             if not isinstance(app, dict) or app.get("allowed"):
@@ -309,10 +316,25 @@ async def nintendo_block_of(household: Household, person: str, *names: Any) -> d
                     "in": "the Nintendo app",
                     "switch": switch["name"],
                 }
+    if closed and unasked:
+        text = str(next((n for n in names if n), ""))
+        return {"app": text, "name": text, "in": "the Nintendo app", "switch": unasked[0], "unchecked": "1"}
     return None
 
 
+def could_be_switch_game(package: str) -> bool:
+    """An app Hearth resolved that may be a Switch game: anything but an Android-style package (com.example.app)."""
+    if package.startswith("switch:"):
+        return True
+    return ":" in package or not re.fullmatch(r"[A-Za-z][\w]*(\.[\w]+)+", package)
+
+
 def _refuse_nintendo(block: dict[str, str], who: str) -> HomeAssistantError:
+    if block.get("unchecked"):
+        return HomeAssistantError(
+            f"Hearth couldn't ask {block['switch']} whether {block['name']} is on its allow list in the Nintendo app, "
+            f"so it won't open it for {who} now. Try again in a moment, or allow it in the Nintendo app."
+        )
     return HomeAssistantError(
         f"{block['name']} isn't on the allow list of {block['switch']} in the Nintendo app, so the Switch's own "
         f"restrictions may block it for {who}. Hearth won't open it: only a parent can, in the Nintendo app."
@@ -1023,7 +1045,12 @@ class AllowTool(ActionTool):
         if args.get("app"):
             household = hub.household
             person = find_person(household, args["person"])
-            if (block := await nintendo_block_of(household, person, args["app"])) is not None:
+            try:
+                package, _name = find_app(household, person, args["app"])
+            except HomeAssistantError:
+                package = str(args["app"])  # unknown here: the plan says so
+            closed = could_be_switch_game(package)
+            if (block := await nintendo_block_of(household, person, args["app"], closed=closed)) is not None:
                 raise _refuse_nintendo(block, household.person_name(person))
         return await super().call(hass, hub, caller, args, llm_context)
 

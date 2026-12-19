@@ -40,7 +40,7 @@ from custom_components.hearth.mantel import mantel_panel_logins
 from test_glint_agent import ALEX_PHONE, _household as _glint_household
 from test_init import _set_up
 
-KNOWN_GAPS = set("AFGHIJ")
+KNOWN_GAPS = set("AFHIJ")
 BOUNDARIES = pathlib.Path(__file__).resolve().parent.parent / "docs" / "contracts" / "BOUNDARIES.md"
 
 

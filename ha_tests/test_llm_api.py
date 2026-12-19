@@ -332,3 +332,25 @@ async def test_a_switch_game_off_its_allow_list_is_never_allowed(
     with pytest.raises(HomeAssistantError, match="doesn't know an app called Puzzle Pals"):
         await _call(api, "hearth_allow", person="Sam", app="Puzzle Pals")
     assert (await _call(api, "hearth_allow", person="Sam", app="com.example.other"))["id"]
+
+
+    # The Switch can't be asked (Nintendo down): what could be a Switch game is refused, never allowed unchecked; an
+    # Android app still goes ahead
+    async def down(call: ServiceCall):
+        raise HomeAssistantError("Nintendo didn't answer")
+
+    hass.services.async_register(
+        "nintendo_parental_controls", "list_applications", down, supports_response=SupportsResponse.ONLY
+    )
+    for app in ("0100CCC", "switch:0100CCC"):
+        with pytest.raises(HomeAssistantError, match="couldn't ask Sam's Switch"):
+            await _call(api, "hearth_allow", person="Sam", app=app)
+    assert (await _call(api, "hearth_allow", person="Sam", app="com.example.other"))["id"]
+
+
+def test_what_could_be_a_switch_game() -> None:
+    from custom_components.hearth.llm_api import could_be_switch_game
+
+    assert could_be_switch_game("switch:0100AAA") and could_be_switch_game("0100AAA")
+    assert could_be_switch_game("Blaster Arena") and could_be_switch_game("xbox:abc")
+    assert not could_be_switch_game("com.google.android.youtube") and not could_be_switch_game("com.example.other")
