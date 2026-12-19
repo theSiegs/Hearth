@@ -785,7 +785,8 @@ list whose check-off pays out is Hearth's, every other list is Docket's.
 - **Money** is a balance per kid (`balance_cents` in the summary): what was earned, less what an adult marked paid
   out, plus adjustments. Hearth moves no money.
 - The old Configure > Chores earn time is gone: its lists' open items became one-off tasks with their rewards (a
-  "+N" in the text, else the row's minutes), once. The old to-do list is left as it was.
+  "+N" in the text, else the row's minutes), once. The old to-do list is left as it was. A list that can't be read
+  yet (its integration not loaded, unavailable) is tried again every 10 minutes; only one that's gone is passed over.
 
 **Who enforces.** When one of a person's groups is out of time, its apps are held everywhere the household chose,
 until the group has time again (a bonus, a higher budget, a new day):

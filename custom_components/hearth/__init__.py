@@ -14,7 +14,7 @@ import voluptuous as vol
 
 from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntry, ConfigEntryState
 from homeassistant.const import EVENT_STATE_CHANGED, Platform
-from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
+from homeassistant.core import CoreState, HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -1775,6 +1775,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> bo
             await todos.async_import()
 
         entry.async_on_unload(async_at_started(hass, import_old_chores))
+
+        # A list that couldn't be read then (its integration not loaded yet, unavailable) is tried again every 10
+        # minutes until every row is brought in or found gone
+        async def import_old_chores_again(_now=None) -> None:
+            if todos.imports and hass.state is CoreState.running:
+                await todos.async_import()
+
+        entry.async_on_unload(async_track_time_interval(hass, import_old_chores_again, timedelta(minutes=10)))
 
     @callback
     def todos_new_day(_now) -> None:
