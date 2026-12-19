@@ -13,7 +13,8 @@ explicit choice is never overridden), and nothing of a kid's: no parental-contro
 Nintendo), no screen time source, no lock, no budget, schedule or bonus.
 
 And only a person's own login, never a device's (device_login): not a login a Glint Panel signs in with (a user
-Mantel's options name as a panel login, or a token named as one of Mantel's panel devices), and not one a paired TV signs in with (a token whose name is a paired TV's, or one a Hearth TV made for another TV:
+Mantel's options name as a panel login, or a token named as one of Mantel's panel devices; each one seen is remembered,
+so it stays a device's with Mantel taken out), and not one a paired TV signs in with (a token whose name is a paired TV's, or one a Hearth TV made for another TV:
 "Hearth household: ..."), looked at in the user's tokens and the token the refused read came with. A paired phone
 (kind mobile) is a person's own and doesn't count. The user must also have a phone of their own: at least one companion
 app (mobile_app) registered by that user (phones.user_apps); a user with none (a shared login on a wall tablet or a
@@ -124,8 +125,12 @@ def device_login(hass: HomeAssistant, hub: HearthHub, user, connection=None) -> 
     token a Hearth TV made for another TV."""
     from .mantel import mantel_panel_logins
 
-    # Their logins are in Mantel's options, their names on its devices (mantel.py)
+    # Their logins are in Mantel's options, their names on its devices (mantel.py). The panel logins and names seen are
+    # remembered: with Mantel taken out (its options and devices gone), a panel's login is still never offered
     logins = mantel_panel_logins(hass)
+    offers = getattr(hub, "adult_offers", None)
+    if offers is not None:
+        logins = offers.panel_logins_seen(logins)
     for user_id, _token, name in logins:
         if user_id is not None and user_id == user.id:
             return name
@@ -193,17 +198,38 @@ class AdultOffers:
         self.hub = hub
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.adult_offers.{hub.entry.entry_id}")
         self.people: dict[str, dict[str, Any]] = {}
+        # Mantel's panel logins ([user id, token name, name]) once seen: kept across restarts and Mantel's removal
+        self.panels: list[list[str | None]] = []
 
     async def async_load(self) -> None:
         stored = await self._store.async_load() or {}
         people = stored.get("people")
         self.people = {p: r for p, r in people.items() if isinstance(r, dict)} if isinstance(people, dict) else {}
+        panels = stored.get("panels")
+        self.panels = [
+            [p[0], p[1], str(p[2])]
+            for p in panels if isinstance(p, list) and len(p) == 3 and (isinstance(p[0], str) or isinstance(p[1], str))
+        ] if isinstance(panels, list) else []
+
+    def _data(self) -> dict[str, Any]:
+        return {"people": self.people, "panels": self.panels}
 
     def _save(self) -> None:
-        self._store.async_delay_save(lambda: {"people": self.people}, 1)
+        self._store.async_delay_save(self._data, 1)
 
     async def async_flush(self) -> None:
-        await self._store.async_save({"people": self.people})
+        await self._store.async_save(self._data())
+
+    def panel_logins_seen(
+        self, now: list[tuple[str | None, str | None, str]]
+    ) -> list[tuple[str | None, str | None, str]]:
+        """Mantel's panel logins now, remembered, with every one seen before (a panel's login stays a device's)."""
+        known = {(p[0], p[1]) for p in self.panels}
+        added = [[u, t, n] for u, t, n in now if (u, t) not in known]
+        if added:
+            self.panels += added
+            self._save()
+        return [(p[0], p[1], str(p[2])) for p in self.panels]
 
     def _mark(self, person: str, state: str, user_id: str | None = None, **more: str) -> None:
         record = {**self.people.get(person, {}), "state": state, "at": dt_util.utcnow().isoformat(), **more}

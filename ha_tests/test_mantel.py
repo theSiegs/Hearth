@@ -410,8 +410,19 @@ async def test_mantel_s_panel_logins_are_never_offered_as_an_adult(hass: HomeAss
     other.add_to_hass(hass)
     assert adult_offer.device_login(hass, hub, jordan) == "a Glint Panel"
     assert adult_offer.qualifying_person(hass, hub, jordan) is None
-    # A token named as one of Mantel's panel devices
+    # Mantel's options cleared, or Mantel taken out: a login once seen as a panel's stays a device's
     hass.config_entries.async_update_entry(other, options={})
+    assert adult_offer.device_login(hass, hub, jordan) == "a Glint Panel"
+    assert await hass.config_entries.async_remove(other.entry_id)
+    assert adult_offer.qualifying_person(hass, hub, jordan) is None
+    await hub.adult_offers.async_flush()
+    hub.adult_offers.panels = []
+    await hub.adult_offers.async_load()
+    assert adult_offer.device_login(hass, hub, jordan) == "a Glint Panel"  # kept across a restart
+    # A token named as one of Mantel's panel devices (a household that never saw that panel's login)
+    hub.adult_offers.panels = []
+    other = MockConfigEntry(domain=mantel.MANTEL, title="Mantel", options={})
+    other.add_to_hass(hass)
     assert adult_offer.device_login(hass, hub, jordan) is None
     dr.async_get(hass).async_get_or_create(
         config_entry_id=other.entry_id, identifiers={(mantel.MANTEL, f"panel:{PANEL_ID}")}, name="Hall panel"
