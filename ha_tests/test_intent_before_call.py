@@ -16,12 +16,12 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 from custom_components.hearth import enforce
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.enforce import Held
-from test_enforce import FAMILY_SAFETY, _bonus, _budget, settled  # noqa: F401 - the fixture
+from helpers.enforce import FAMILY_SAFETY, _bonus, _budget, settled  # noqa: F401 - the fixture
 from test_fs_upstream import _failed_extra_time, _held_on_upstream, _household, _upstream, _xbox
-from test_init import _video_apps
+from helpers.init import _video_apps
 from test_native_sync import PHONE, _allow_all, _phone, _remaining, _sam_with_family_link
-from test_people import _household_with_sam
-from test_sources import _option
+from helpers.people import _household_with_sam
+from helpers.sources import _option
 
 FS = "microsoft_family_safety"
 KEY = f"{enforce.FAMILY_SAFETY}|person.sam"
@@ -417,7 +417,8 @@ async def test_a_parent_s_bonus_while_a_failed_one_is_watched_is_hearth_s_only_w
     freezer.tick(timedelta(minutes=6))
     await sync.async_pending_tick()
     assert sync.own_bonus() == {} and sync.fl_pending == []
-    # Later bonuses are never taken as the failed call's
+    # Later bonuses are never taken as the failed call's (Family Link gone meanwhile: the extra time waits for it)
+    hass.services.async_remove("familylink", "add_time_bonus")
     _phone(hass, bonus=50)
     await sync.async_pending_tick()
     assert sync.own_bonus() == {}

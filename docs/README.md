@@ -14,7 +14,9 @@ the provider contract HearthTube reads, household sync between TVs, PIN recipes)
   find them
 - [Where a device is used](contracts/device-presence.md): a phone's or tablet's Last interaction sensor (and whether
   it was on the home network), and the event for a profile switch on a TV, for presence readers
-- [Contracts](contracts/): the device API (`device-api.md`), the time model, client settings, panel config, app facts
+- [Contracts](contracts/): the device API (`device-api.md`), the time model, client settings, the kids' controls
+  rule, the YouTube band, WebSocket commands, list and owner labels, assurance levels and what Hearth gives Mantel.
+  `panel-config.md` (moved to Mantel) and `app-facts.md` (retired) stay only as pointers
 - [Dashboard parity](dashboard-parity.md): Hearth's page next to the parental control integrations' dashboards
 - [Messages and routing](message-routing.md): what Hearth offers a household message router (`hearth.notify` and
   the `hearth_notice` event); routing and archives are other projects' job

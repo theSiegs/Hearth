@@ -983,6 +983,10 @@ get_schedule:
 
 add_time:
   fields:
+    device:
+      example: hearth:tv-0123456789abcdef
+      selector:
+        text:
     person:
       selector:
         entity:
@@ -1049,7 +1053,10 @@ raise_cap:
           domain: person
           multiple: true
     category:
-      required: true
+      example: games
+      selector:
+        text:
+    group:
       example: games
       selector:
         text:
@@ -1092,6 +1099,10 @@ raise_cap_end:
           domain: person
           multiple: true
     category:
+      example: games
+      selector:
+        text:
+    group:
       example: games
       selector:
         text:
@@ -1263,6 +1274,10 @@ kids_time: {}
 # For every screen (kid_controls.py): which entities a kid may act on; any user; response only
 kid_may_control:
   fields:
+    entity_ids:
+      selector:
+        entity:
+          multiple: true
     entity_id:
       required: true
       example: light.kitchen
@@ -1275,6 +1290,8 @@ kid_may_control:
         text:
 
 # For Mantel (voice_may.py): whether a voice action may run, log only; administrators and userless calls only
+assurance_table:
+  fields: {}
 may_act_as:
   fields:
     action:
@@ -1320,6 +1337,12 @@ may_act_as:
     step_up_token:
       selector:
         text:
+    unrecognised:
+      selector:
+        select:
+          options:
+            - guest
+            - household
 glint_ask:
   fields:
     phone:
@@ -1378,6 +1401,14 @@ tv_duck_end:
         text:
 voice_may:
   fields:
+    actor:
+      selector:
+        entity:
+          domain: person
+    actor_source:
+      selector:
+        select:
+          options: [voice_id, room_owner, login, none]
     action:
       required: true
       example: lock.unlock
@@ -1424,3 +1455,17 @@ voice_may:
     shadow:
       selector:
         boolean:
+    unrecognised:
+      selector:
+        select:
+          options:
+            - guest
+            - household
+    could_be:
+      selector:
+        entity:
+          domain: person
+          multiple: true
+    assure_id:
+      selector:
+        text:

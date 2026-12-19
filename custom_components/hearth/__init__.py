@@ -14,7 +14,7 @@ import voluptuous as vol
 
 from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntry, ConfigEntryState
 from homeassistant.const import EVENT_STATE_CHANGED, Platform
-from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
+from homeassistant.core import CoreState, HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -32,6 +32,7 @@ from .entry_tasks import async_wait_for_entry_tasks
 from .entry_tasks import entry_task
 from .api import async_register_views, clear_removed, mark_removed
 from .auth import is_adult_user, register_service
+from .service_words import answered, words
 from .websocket import async_register_commands
 from .pause import async_load_pauses, end_app_pause, pausable, set_app_pause, set_pause
 from .places import ARRIVE, LEAVE
@@ -319,14 +320,17 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         return {"person": person, "group": group, "before": before, "after": budget_values(target, person, group)}
 
     register_service(
-        hass, DOMAIN, SERVICE_ADD_BONUS, add_bonus, schema=ADD_BONUS_SCHEMA, supports_response=SupportsResponse.OPTIONAL
+        hass, DOMAIN, SERVICE_ADD_BONUS, answered(SERVICE_ADD_BONUS, add_bonus),
+        schema=vol.All(words(person="person", what="group"), ADD_BONUS_SCHEMA), supports_response=SupportsResponse.OPTIONAL
     )
     register_service(
-        hass, DOMAIN, SERVICE_REMOVE_BONUS, remove_bonus, schema=REMOVE_BONUS_SCHEMA,
+        hass, DOMAIN, SERVICE_REMOVE_BONUS, answered(SERVICE_REMOVE_BONUS, remove_bonus),
+        schema=vol.All(words(person="person", what="group"), REMOVE_BONUS_SCHEMA),
         supports_response=SupportsResponse.OPTIONAL,
     )
     register_service(
-        hass, DOMAIN, SERVICE_SET_BUDGET, set_budget, schema=SET_BUDGET_SCHEMA, supports_response=SupportsResponse.OPTIONAL
+        hass, DOMAIN, SERVICE_SET_BUDGET, set_budget, schema=vol.All(words(person="person", what="group"), SET_BUDGET_SCHEMA),
+        supports_response=SupportsResponse.OPTIONAL
     )
 
     def loaded_household():
@@ -442,7 +446,10 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     register_service(
         hass, DOMAIN, "get_activity", get_activity, schema=GET_ACTIVITY_SCHEMA, supports_response=SupportsResponse.ONLY
     )
-    register_service(hass, DOMAIN, "pause", pause, schema=PAUSE_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
+    register_service(
+        hass, DOMAIN, "pause", pause, schema=vol.All(words(person="people", what="group"), PAUSE_SCHEMA),
+        supports_response=SupportsResponse.OPTIONAL,
+    )
     register_service(hass, DOMAIN, "pause_end", pause_end, schema=PAUSE_END_SCHEMA)
 
     @callback
@@ -483,6 +490,10 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     kid_controls.async_register_service(hass)
     # hearth.may_act_as: whether someone may act as a person (play their audiobooks), for Mantel (act_as.py)
     act_as.async_register_service(hass)
+    # hearth.assurance_table: the levels and what each action needs, for Mantel and Access Tiers (may.py)
+    from . import may
+
+    may.async_register_service(hass)
     # hearth.glint_ask: an administrator reads a Glint phone through its agent mailbox (glint_ask.py)
     glint_ask.async_register_service(hass)
     # hearth.tv_duck / tv_duck_end: pause or mute a TV for a few seconds while a voice assistant listens, for Mantel
@@ -586,10 +597,12 @@ def _register_app_blocks(hass: HomeAssistant, loaded_household) -> None:
         return {"unblocked": done}
 
     register_service(
-        hass, DOMAIN, "block_app", block_app, schema=BLOCK_APP_SCHEMA, supports_response=SupportsResponse.OPTIONAL
+        hass, DOMAIN, "block_app", block_app, schema=vol.All(words(person="people"), BLOCK_APP_SCHEMA),
+        supports_response=SupportsResponse.OPTIONAL,
     )
     register_service(
-        hass, DOMAIN, "unblock_app", unblock_app, schema=BLOCK_APP_SCHEMA, supports_response=SupportsResponse.OPTIONAL
+        hass, DOMAIN, "unblock_app", unblock_app, schema=vol.All(words(person="people"), BLOCK_APP_SCHEMA),
+        supports_response=SupportsResponse.OPTIONAL,
     )
 
     async def block_outside_app(call: ServiceCall) -> ServiceResponse:
@@ -838,6 +851,9 @@ ADD_TIME_SCHEMA = vol.All(
             vol.Optional("reason"): vol.All(cv.string, vol.Length(max=120)),
             # A bonus for this category only ("+15 min Messaging bonus"); none: the general bonus
             vol.Optional("category"): cv.string,
+            # Only on this device of theirs (a target id: hearth:<id>, fl:<id>, fs:xbox, nintendo:<entity>), as
+            # add_bonus's device: its id (ids) undoes just it with hearth.allow_end
+            vol.Optional("device"): vol.All(cv.string, vol.Length(min=1, max=200)),
         }
     ),
     cv.has_at_least_one_key("person", "people"),
@@ -1215,6 +1231,17 @@ def _register_exception_services(hass: HomeAssistant, loaded_household, group_id
         household = loaded_household()
         people = who(household, call.data)
         category = category_of(household, call.data) if call.data.get("category") else None
+        if call.data.get("device"):
+            # On one device only (device_extra.py), as add_bonus's device
+            extras = [
+                household.add_device_extra(person, call.data["device"].strip(), "bonus", category or ALL,
+                                           call.data["minutes"])
+                for person in people
+            ]
+            return {
+                "id": extras[0].id if len(extras) == 1 else [e.id for e in extras],
+                "until": {p: dt_util.as_local(e.until).isoformat() for p, e in zip(people, extras)},
+            }
         before = _origin_ids_now(household, people)
         for person in people:
             household.add_time(
@@ -1312,8 +1339,8 @@ def _register_exception_services(hass: HomeAssistant, loaded_household, group_id
 
     for name, handler, schema in (
         ("end_grant", end_grant, END_GRANT_SCHEMA),
-        ("add_time", add_time, ADD_TIME_SCHEMA),
-        ("remove_time", remove_time, REMOVE_TIME_SCHEMA),
+        ("add_time", answered("add_time", add_time), vol.All(words(what="category"), ADD_TIME_SCHEMA)),
+        ("remove_time", remove_time, vol.All(words(what="category"), REMOVE_TIME_SCHEMA)),
         ("raise_cap", raise_cap, RAISE_CAP_SCHEMA),
         ("raise_cap_end", raise_cap_end, RAISE_CAP_END_SCHEMA),
         ("unlimited", unlimited, UNLIMITED_SCHEMA),
@@ -1322,13 +1349,15 @@ def _register_exception_services(hass: HomeAssistant, loaded_household, group_id
         register_service(hass, DOMAIN, name, handler, schema=schema, supports_response=SupportsResponse.OPTIONAL)
 
     register_service(
-        hass, DOMAIN, "allow", allow, schema=ALLOW_SCHEMA, supports_response=SupportsResponse.OPTIONAL
+        hass, DOMAIN, "allow", answered("allow", allow), schema=vol.All(words(person="people", what="group"), ALLOW_SCHEMA),
+        supports_response=SupportsResponse.OPTIONAL,
     )
     register_service(
         hass, DOMAIN, "allow_end", allow_end, schema=ALLOW_END_SCHEMA, supports_response=SupportsResponse.OPTIONAL
     )
     register_service(
-        hass, DOMAIN, "explain", explain, schema=EXPLAIN_SCHEMA, supports_response=SupportsResponse.ONLY
+        hass, DOMAIN, "explain", explain, schema=vol.All(words(person="person", what="group"), EXPLAIN_SCHEMA),
+        supports_response=SupportsResponse.ONLY,
     )
     register_service(
         hass,
@@ -1726,9 +1755,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> bo
     # failed is looked for, and adopted if Microsoft applied it anyway (native_sync.py); Hearth's locks by whole hours
     # (upstream's lock_platform takes no end) are ended at midnight (enforce.py): every minute
     async def fs_windows_tick(_now=None) -> None:
-        await hub.household.sync.async_windows_tick()
-        await hub.household.sync.async_pending_tick()
-        await hub.household.enforcement.async_lock_ends_tick()
+        # Each part on its own: one failing (Microsoft down, a plain client error) never skips the others that minute
+        for name, part in (
+            ("allowed hours", hub.household.sync.async_windows_tick),
+            ("extra time looked for", hub.household.sync.async_pending_tick),
+            ("lock ends", hub.household.enforcement.async_lock_ends_tick),
+        ):
+            try:
+                await part()
+            except Exception as err:  # noqa: BLE001 - tried again next minute
+                _LOGGER.warning("Hearth's Family Safety minute (%s) failed, tried again next minute: %s", name, err)
 
     entry.async_on_unload(async_track_time_interval(hass, fs_windows_tick, timedelta(minutes=1)))
 
@@ -1768,6 +1804,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> bo
             await todos.async_import()
 
         entry.async_on_unload(async_at_started(hass, import_old_chores))
+
+        # A list that couldn't be read then (its integration not loaded yet, unavailable) is tried again every 10
+        # minutes until every row is brought in or found gone
+        async def import_old_chores_again(_now=None) -> None:
+            if todos.imports and hass.state is CoreState.running:
+                await todos.async_import()
+
+        entry.async_on_unload(async_track_time_interval(hass, import_old_chores_again, timedelta(minutes=10)))
 
     @callback
     def todos_new_day(_now) -> None:
@@ -1900,7 +1944,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> bo
     # Mantel's Parent PIN check (an in-process signal) and its kids' time event (mantel.py)
     entry.async_on_unload(mantel.start_pin_check(hass, hub))
     entry.async_on_unload(mantel.start_kids_time_event(hass, hub))
-    # People and groups come from the entry: when it changes (options, a phone paired), its entities are made again
+    # People and groups come from the entry: when it changes (options, a phone paired), its entities are made again;
+    # a change of only the settings each look reads applies live (LIVE_OPTIONS)
+    hub.applied = (dict(entry.data), dict(entry.options))
     entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     return True
 
@@ -2011,7 +2057,39 @@ async def _panel_platforms(hass: HomeAssistant, entry: HearthConfigEntry) -> Non
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_BT_CAPABLE, capable))
 
 
+def live_options() -> frozenset[str]:
+    """The settings that only change what the next look reads (nothing made at setup reads them, no entity or
+    listener comes or goes with them): a change of only these applies at once, with a look (recompute), not a reload.
+    The look's SIGNAL_PEOPLE moves each device's state document on, so a TV's wait hears it too."""
+    from .always_allowed import CONF_ALWAYS_ALLOWED, CONF_ALWAYS_ALLOWED_BEDTIME
+    from .apps import CONF_ASK_NOTIFY
+    from .backstop import CONF_FL_BACKSTOP_MARGIN
+    from .const import CONF_YOUTUBE_BAND
+    from .late_devices import CONF_LATE_DEVICES
+    from .limits import CONF_APP_GROUPS
+    from .presence_rules import CONF_AWAY_MESSAGES, CONF_AWAY_MESSAGES_APPS
+    from .suggest_push import CONF_SUGGEST_PUSH
+
+    return frozenset({
+        CONF_ALWAYS_ALLOWED, CONF_ALWAYS_ALLOWED_BEDTIME, CONF_ASK_NOTIFY, CONF_FL_BACKSTOP_MARGIN,
+        CONF_APP_GROUPS, CONF_YOUTUBE_BAND, CONF_LATE_DEVICES, CONF_AWAY_MESSAGES, CONF_AWAY_MESSAGES_APPS,
+        CONF_SUGGEST_PUSH,
+    })
+
+
 async def _async_entry_updated(hass: HomeAssistant, entry: HearthConfigEntry) -> None:
+    """The entry changed: a change of only live settings (live_options) is a look; anything else (the entry's data,
+    another setting) reloads the household."""
+    hub = entry.runtime_data
+    before = getattr(hub, "applied", None)
+    data, options = dict(entry.data), dict(entry.options)
+    if before is not None and before[0] == data:
+        changed = {k for k in set(before[1]) | set(options) if before[1].get(k) != options.get(k)}
+        if changed <= live_options():
+            hub.applied = (data, options)
+            if changed:
+                hub.household.recompute()
+            return
     hass.config_entries.async_schedule_reload(entry.entry_id)
 
 

@@ -5,8 +5,8 @@ from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth.categories import BUILTIN_VALUES, VALUES_FORMAT, values_document
-from test_init import PHONE_ID, TV_ID
-from test_people import _household_with_sam
+from helpers.init import PHONE_ID, TV_ID
+from helpers.people import _household_with_sam
 
 
 def test_the_document_is_the_builtin_table() -> None:

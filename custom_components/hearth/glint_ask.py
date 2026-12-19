@@ -22,8 +22,9 @@ from typing import TYPE_CHECKING, Any
 import voluptuous as vol
 
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
+from .auth import ADMIN, async_check_tier
 from .client_settings import SettingsError
 from .const import DOMAIN
 from .glint_agent import APPLIED, ASKED, EXPIRED, REFUSED, WAIT_FOR, GlintAgent, InboxFull, iso
@@ -220,10 +221,7 @@ def async_register_service(hass: HomeAssistant) -> None:
     """hearth.glint_ask (response only): active administrators only, never a call with no user."""
 
     async def glint_ask(call: ServiceCall) -> ServiceResponse:
-        user_id = call.context.user_id
-        user = await hass.auth.async_get_user(user_id) if user_id else None
-        if user is None or not user.is_active or not user.is_admin or user.system_generated:
-            raise Unauthorized(context=call.context, user_id=user_id)
+        user = await async_check_tier(hass, call.context, ADMIN)
         return await ask(hass, call, user.name)
 
     hass.services.async_register(

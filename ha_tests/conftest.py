@@ -15,6 +15,15 @@ def auto_enable_custom_integrations(enable_custom_integrations):
     yield
 
 
+@pytest.fixture(autouse=True)
+def raise_part_errors(monkeypatch):
+    """A part of Household.recompute that fails raises in tests (it's logged and passed over in Home Assistant), so a
+    bug there still fails the test. test_recompute_isolation.py turns it off."""
+    from custom_components.hearth.household import Household
+
+    monkeypatch.setattr(Household, "raise_part_errors", True)
+
+
 @pytest.fixture
 def aiohttp_client(aiohttp_client):
     """Home Assistant's router stays open after its test server starts, so an integration set up after a client

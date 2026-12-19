@@ -24,9 +24,9 @@ from custom_components.hearth.history import NOTICE_ANSWER
 from custom_components.hearth.hub import pin_lockout
 from custom_components.hearth.notices import APPROVE_FOR
 from test_attention import _household, _hub, _press
-from test_init import PHONE_ID, TV_ID, _pair, _post
-from test_people import _tv_status
-from test_phones import _options
+from helpers.init import PHONE_ID, TV_ID, _pair, _post
+from helpers.people import _tv_status
+from helpers.phones import _options
 from test_suggest_push import KEY, TAG, _check, _video_out
 from test_wait import _wait
 

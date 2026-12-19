@@ -16,9 +16,9 @@ from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.history import MAX_PLAYED, PLAYED, History
 from custom_components.hearth.live import LiveTracker, Observation
 from custom_components.hearth.websocket import summary
-from test_init import TV_ID, _post
-from test_people import KID, _household_with_sam, _tv_status
-from test_sources import XBOX_SENSOR, _minutes_pass, _option, _state
+from helpers.init import TV_ID, _post
+from helpers.people import KID, _household_with_sam, _tv_status
+from helpers.sources import XBOX_SENSOR, _minutes_pass, _option, _state
 
 NINTENDO_LIMIT = "number.sam_s_switch_max_screentime_today"
 SAM_PLAYING = "binary_sensor.sam_s_switch_sam_playing"
@@ -141,6 +141,42 @@ async def test_a_tv_s_media_player_says_the_show(
     await _recompute(hass)
     assert _state(hass, "sensor.hearth_sam_playing") == "HearthTube"
     assert _state(hass, "binary_sensor.hearth_home_playing_together") == "off"
+
+
+async def test_a_video_app_s_channel_isn_t_music(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
+) -> None:
+    """A TV's own media session names a YouTube video's channel as its artist: a video app's play is still a video
+    (the channel kept as its artist), a music app's is music, and an unknown app with an artist is music as before.
+    Each entry says the group it counts in besides daily time."""
+    client, secret = await _household_with_sam(hass, hass_client_no_auth)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "add_group"})
+    await hass.config_entries.options.async_configure(
+        result["flow_id"], {"name": "YouTube", "apps": ["com.thesiegs.hearthtube"]}
+    )
+    await hass.async_block_till_done()
+
+    async def play(package: str, categories: dict | None = None) -> dict:
+        body = _tv_status(600, 300, playing=package)
+        body.update(media_title="A video", media_artist="A channel")
+        if categories:
+            body["app_categories"] = {**body["app_categories"], **categories}
+        assert (await _post(client, secret, body=body)).status == 200
+        await hass.async_block_till_done()
+        return hass.states.get("sensor.hearth_sam_playing").attributes["playing"][0]
+
+    video = await play("com.thesiegs.hearthtube")
+    assert (video["kind"], video["title"], video["artist"]) == ("video", "A video", "A channel")
+    assert video["group"] == "youtube"
+    assert summary(_hub(hass))["playing"][0]["kind"] == "video"
+
+    music = await play("com.example.tunes", {"com.example.tunes": "audio"})
+    assert (music["kind"], music["artist"], music["group"]) == ("music", "A channel", None)
+
+    unknown = await play("com.example.something")
+    assert unknown["kind"] == "music" and unknown["group"] is None
 
 
 async def test_an_adult_s_phone_app_while_the_screen_is_on(

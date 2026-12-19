@@ -9,8 +9,8 @@ from pytest_homeassistant_custom_component.common import async_fire_time_changed
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth.const import DOMAIN
-from test_init import TV_ID, _post
-from test_people import _household_with_sam, _tv_status
+from helpers.init import TV_ID, _post
+from helpers.people import _household_with_sam, _tv_status
 
 
 def _wait(client, secret: str | None, version: str | None = None, timeout: float = 5, device_id: str = TV_ID):

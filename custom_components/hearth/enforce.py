@@ -88,6 +88,7 @@ import voluptuous as vol
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceNotFound, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
@@ -151,6 +152,10 @@ def retry_wait(fails: int) -> timedelta:
     return min(RETRY * 2 ** min(max(0, fails - RETRY_BEFORE_BACKOFF), 8), FAILED_RETRY_MAX)
 # How long after Hearth starts an unavailable entity counts as still loading (later: a real outage, tried every 5 min)
 LOADING_WINDOW = timedelta(minutes=10)
+# A parental control's action still missing this long after Home Assistant started isn't loading: a repair issue says
+# so (no sound, no phone), cleared by itself once a call through it goes through
+ISSUE_PROVIDER_MISSING = "provider_missing"
+PROVIDER_NAMES = {FAMILY_LINK: "Family Link", FAMILY_SAFETY: "Microsoft Family Safety", NINTENDO: "Nintendo parental controls"}
 # Family Link's lock_override_code of a device a parent unlocked
 FL_UNLOCK_CODE = 4
 # Family Safety's hold attribute (Allowed Now sensors, platform lock switches): who decides the lock now
@@ -664,8 +669,12 @@ class Enforcement:
             entry_id, dt_util.utcnow()
         )
         self._wanted: dict[str, set[str]] = {}
+        # The pass that brings holds in step: Family Link and Nintendo here; Family Safety in a lane of its own
+        # (_fs_task), so Microsoft slow or down (its calls may wait minutes) never holds up another platform's hold
         self._task: asyncio.Task | None = None
         self._again = False
+        self._fs_task: asyncio.Task | None = None
+        self._fs_again = False
         # What Hearth last did through each parental control, by enforcer key: {at, held, let_go, outcomes, error}
         self.last: dict[str, dict[str, Any]] = {}
         # Enforcers whose calls are under way, and when changes they cause have surely shown (not a parent's)
@@ -704,6 +713,8 @@ class Enforcement:
         self.cancel_own_switch_extra = None
         # native_sync: the Family Link bonus minutes Hearth itself added today, by device id (() -> dict)
         self.own_fl_bonus = None
+        # ... and those of a person's a device doesn't show yet (person -> dict)
+        self.own_fl_unshown = None
         # The values Hearth's Family Link backstop wrote today (backstop.py sets it): never put back as a weekday's limit
         self.backstop_values = None
         # The action log (activity.py; the household sets it): each hold started and ended
@@ -863,12 +874,12 @@ class Enforcement:
         for cancel in self._refresh.values():
             cancel()
         self._refresh.clear()
-        task = self._task
-        if task is not None and not task.done():
-            task.cancel()
-            # Wait for it to stop, so nothing of this instance saves after the store below (a reload's new
-            # instance loads from it)
-            await asyncio.gather(task, return_exceptions=True)
+        for task in (self._task, self._fs_task):
+            if task is not None and not task.done():
+                task.cancel()
+                # Wait for it to stop, so nothing of this instance saves after the store below (a reload's new
+                # instance loads from it)
+                await asyncio.gather(task, return_exceptions=True)
         await self._store.async_save(self._data())
 
     def held_for(self, person: str) -> dict[str, Any]:
@@ -1427,14 +1438,32 @@ class Enforcement:
             return
         if self._task is not None and not self._task.done():
             self._again = True
+        else:
+            self._task = entry_task(self.hass, self._entry_id, self._async_apply(), "hearth enforcement")
+        if not any(key.startswith(f"{FAMILY_SAFETY}|") for key in (*self._wanted, *self.held)):
             return
-        self._task = entry_task(self.hass, self._entry_id, self._async_apply(), "hearth enforcement")
+        if self._fs_task is not None and not self._fs_task.done():
+            self._fs_again = True
+        else:
+            self._fs_task = entry_task(
+                self.hass, self._entry_id, self._async_apply(FAMILY_SAFETY), "hearth enforcement (Family Safety)"
+            )
 
-    async def _async_apply(self) -> None:
-        self._again = False
+    def _applying(self) -> bool:
+        return any(t is not None and not t.done() for t in (self._task, self._fs_task))
+
+    async def _async_apply(self, lane: str | None = None) -> None:
+        """One pass over what's wanted: [lane] FAMILY_SAFETY does the Family Safety holds only, None the others."""
+        fs_lane = lane == FAMILY_SAFETY
+        if fs_lane:
+            self._fs_again = False
+        else:
+            self._again = False
         now = dt_util.utcnow()
         by_key = {e.key: e for e in self.enforcers}
         for key, want in list(self._wanted.items()):
+            if key.startswith(f"{FAMILY_SAFETY}|") != fs_lane:
+                continue
             held = self.held.setdefault(key, Held())
             # Backed off only while the same is wanted: a new hold (a pause, Sleep) is tried after RETRY as ever
             same = held.failed_for == frozenset(want)
@@ -1482,6 +1511,7 @@ class Enforcement:
                     held.items |= hold
                 held.error, held.failed_at = None, None
                 held.fails, held.failed_for = 0, None
+                provider_back(self.hass, kind)
                 self.hass.bus.async_fire(
                     "hearth_enforced",
                     {
@@ -1505,6 +1535,9 @@ class Enforcement:
                 (_LOGGER.debug if loading else _LOGGER.warning)(
                     "Hearth couldn't %s for %s through %s: %s", "hold" if hold else "let go", person, kind, err
                 )
+                if isinstance(err, ServiceNotFound) and self.past_loading(now):
+                    # Still tried every 30 s (it may yet load), but no longer quietly: missing for good, or failed
+                    provider_missing(self.hass, kind, f"{err.domain}.{err.service}")
                 # Not loaded yet: tried again in 30 s rather than 5 minutes
                 held.error, held.failed_at = str(err)[:200], (now - RETRY + RETRY_NOT_LOADED) if loading else now
                 if not loading:
@@ -1521,10 +1554,14 @@ class Enforcement:
             if not _holding(held) and not held.error and enforcer is None:
                 self.held.pop(key, None)
             self._save()
-        if self._again:
+        if self._fs_again if fs_lane else self._again:
             self._run()
         elif self.on_applied is not None:
             self.on_applied()
+
+    def past_loading(self, now: datetime | None = None) -> bool:
+        """Home Assistant started more than LOADING_WINDOW ago: a missing action isn't loading any more."""
+        return (now or dt_util.utcnow()) - self._started >= LOADING_WINDOW
 
     @callback
     def refresh_soon(self, entity_id: str | None) -> None:
@@ -2113,6 +2150,15 @@ class Enforcement:
             # gave meanwhile (a bedtime lift's) would be in it and read as a parent's
             if self.own_fl_bonus is not None:
                 held.restore["lock_own"] = {str(k): v for k, v in self.own_fl_bonus().items()}
+            # Hearth's own bonus a device doesn't show yet (given since its last poll) is in its count already: as
+            # if shown, so it's never a parent's when it shows
+            person = next(
+                (e.person for e in self.enforcers if e.kind == FAMILY_LINK and e.entity_id == entity_id), None
+            )
+            if self.own_fl_unshown is not None and person is not None:
+                for device_id, minutes in self.own_fl_unshown(person).items():
+                    if device_id in held.restore["lock_bonus"]:
+                        held.restore["lock_bonus"][device_id] += minutes
             # Daily limits switched off: Family Link then only rewrites the weekly row, nothing locks. Hearth switches
             # them on for the hold, and says so, so letting go switches them off again
             switch = fl.daily_limit_switch(self.hass, child)
@@ -2197,6 +2243,12 @@ class Enforcement:
                 )
                 outcome = KEPT_CURRENT
             else:
+                if restore.get("lock_switched_on") and (
+                    switch := fl.daily_limit_switch(self.hass, str(restore["lock_child"]))
+                ):
+                    # The daily limit Hearth switched on goes off with the put-back: an unavailable switch is skipped
+                    # by Home Assistant without an error, so the whole let-go waits until it's back
+                    _require_available(self.hass, switch)
                 # Kept before the call: cut off by a reload, or failed after the write went out, the limit then
                 # reads what Hearth put back while the hold is still in its books (never a parent's change)
                 restore[LOCK_PUT_BACK_AT] = dt_util.utcnow().isoformat()
@@ -2345,6 +2397,12 @@ class Enforcement:
         elif limit is None:
             _LOGGER.warning("Hearth had no limit kept for %s: left as it is (check it in the Nintendo app)", entity_id)
         else:
+            # Home Assistant skips an unavailable entity without an error: a put-back then would be lost with the hold
+            # forgotten. It waits (the hold and what to put back are kept) and is tried again once the Switch is back
+            _require_available(self.hass, entity_id)
+            suspend = restore.get("suspend")
+            if suspend and restore.get("suspend_was") == "off":
+                _require_available(self.hass, suspend)
             # Kept before the call, as for Family Link's daily limit (_unlock_devices)
             restore[SWITCH_PUT_BACK_AT] = dt_util.utcnow().isoformat()
             self._save()
@@ -2511,6 +2569,15 @@ class Enforcement:
                 device_id = str(device.attributes.get("device_id"))
                 bonus = _number(device.attributes.get("bonus_minutes")) or 0
                 own = (own_bonus or {}).get(device_id, 0)
+                if device_id not in base:
+                    # Not read when the hold started (its switch unavailable while Family Link loads, or newly
+                    # listed): what it shows when first read is where it starts, never a parent's change
+                    restore.setdefault("lock_bonus", {})[device_id] = bonus
+                    restore.setdefault("lock_own", {})[device_id] = own
+                    if device.attributes.get("lock_override_code") == FL_UNLOCK_CODE:
+                        restore["lock_unlocked"] = sorted({*unlocked, device_id})
+                    self._save()
+                    continue
                 # A device with no bonus of Hearth's when the hold started had none: all its own is since
                 own_since = max(0, own - own_at_start.get(device_id, 0))
                 if bonus > (base.get(device_id) or 0) + own_since:
@@ -2659,7 +2726,7 @@ class Enforcement:
         unlock, extra time: parent) drops the plan at once: a parent's change stays. Anything else at midnight (the
         lock gone, Hearth's own extra time over it, a lock that can't be read) waits, in case the lock comes back
         (a Family Safety that puts a lock back after extra time), and is dropped once the lock's own end has passed. The platform stays held, as with an end that ran out: letting go later finds nothing locked."""
-        if self._closed or (self._task is not None and not self._task.done()):
+        if self._closed or self._applying():
             return
         now = dt_util.utcnow()
         by_key = {e.key: e for e in self.enforcers}
@@ -3016,6 +3083,33 @@ def _forget_pauses(held: Held, packages: set[str]) -> None:
         held.restore[PAUSES_NOT_TAKEN] = not_taken
     else:
         held.restore.pop(PAUSES_NOT_TAKEN, None)
+
+
+def provider_missing(hass: HomeAssistant, kind: str, service: str) -> None:
+    """The repair issue for a parental control whose action [service] is still missing past LOADING_WINDOW."""
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        f"{ISSUE_PROVIDER_MISSING}_{kind}",
+        is_fixable=False,
+        is_persistent=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_PROVIDER_MISSING,
+        translation_placeholders={"provider": PROVIDER_NAMES.get(kind, kind), "service": service},
+    )
+
+
+def provider_back(hass: HomeAssistant, kind: str) -> None:
+    """A call through the parental control went through: its repair issue, if any, goes."""
+    ir.async_delete_issue(hass, DOMAIN, f"{ISSUE_PROVIDER_MISSING}_{kind}")
+
+
+def _require_available(hass: HomeAssistant, entity_id: str) -> None:
+    """An entity a call is about to write must be there and available: Home Assistant skips one that isn't without
+    an error, so the write would be lost while Hearth took it as done."""
+    state = hass.states.get(entity_id)
+    if state is None or state.state in ("unavailable", "unknown"):
+        raise HomeAssistantError(f"{entity_id} isn't available; put back once it is")
 
 
 def _not_loaded_yet(hass: HomeAssistant, err: Exception, entity_id: str | None, starting: bool) -> bool:

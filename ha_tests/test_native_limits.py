@@ -9,7 +9,7 @@ from pytest_homeassistant_custom_component.common import async_capture_events, a
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth.const import DOMAIN
-from test_enforce import _add_enforcer
+from helpers.enforce import _add_enforcer
 from test_schedule import (
     FAMILY_LINK,
     FAMILY_SAFETY,
@@ -23,7 +23,7 @@ from test_schedule import (
     _with_family_safety,
     _with_switch,
 )
-from test_sources import _option
+from helpers.sources import _option
 
 WEDNESDAY = date(2026, 11, 25)
 FL_KEY = "hearth_native_limit_person.sam_family_link"

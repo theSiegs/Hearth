@@ -85,6 +85,7 @@ test/mocks.mocks.dart
 !custom_components/**/*.py
 !ha_tests/*.py
 !testing/**/*.py
+!ha_tests/helpers/*.py
 sqlite_lib/
 com.thesiegs.hearth.yml
 *.db

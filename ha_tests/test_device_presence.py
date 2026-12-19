@@ -16,7 +16,7 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth.const import DOMAIN
 from test_client_contract import _pair_phone
-from test_init import PHONE_ID, STATUS, TV_ID, _pair, _set_up
+from helpers.init import PHONE_ID, STATUS, TV_ID, _pair, _set_up
 
 SENSOR = "sensor.person_sam_phone_last_interaction"
 IN_USE = {"screen": "on", "app": "Example Game", "app_package": "com.example.game", "seconds_today": 1200}

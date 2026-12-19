@@ -15,10 +15,10 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 from custom_components.hearth import enforce
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.play_area import PLAY_AREAS_SCHEMA, hearth_tv_active, play_areas
-from test_init import TV_ID, _post
+from helpers.init import TV_ID, _post
 from test_now_playing import NINTENDO_LIMIT, SAM_PLAYING, _hub, _options, _recompute, _switch
-from test_people import _household_with_sam, _tv_status
-from test_sources import XBOX_SENSOR, _option
+from helpers.people import _household_with_sam, _tv_status
+from helpers.sources import XBOX_SENSOR, _option
 
 PLAYING = "sensor.hearth_sam_playing"
 CONSOLE = "media_player.playroom_xbox"

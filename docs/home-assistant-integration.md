@@ -161,7 +161,7 @@ past the limit with a Parent PIN"), and an automation on the event can tell the 
   parents' phones, say) and hands the whole document, as JSON, to a reviewer (a conversation agent, say).
 - **Down**: `hearth.block_video` (an id or a YouTube link), `hearth.block_channel` (a `UC...` id or a `/channel/` link;
   a handle can't be looked up here), `hearth.block_word` (matched against titles only, as HearthTube's own words are),
-  and their `unblock_` twins; optional `label` (videos and channels) for what to show. Each profile's state document carries
+  and their twins `hearth.unblock_video`, `hearth.unblock_channel` and `hearth.unblock_word`; optional `label` (videos and channels) for what to show. Each profile's state document carries
   `youtube_blocks` `{"videos", "channels", "words", "labels"}`; the TV takes it with its next status (within 2 minutes)
   and hands HearthTube its own lists and these together. The kid can't undo
   them; they're taken back here only. A TV that leaves Home Assistant forgets these lists (Hearth's own stay).
@@ -295,6 +295,12 @@ entities, so no stale roles stay, and deletes a label only when nothing else (an
 carries it.
 
 ## Counting
+
+Hearth works everyone's time and holds out at least once a minute and on every change. One part failing never stops
+the rest: a device, source or Switch whose reading Hearth can't make sense of is left out of that look; a person whose
+day can't be worked out keeps their last one, and its holds; one follow-on step failing (the holds, app blocks, Family
+Link's daily limit or bedtime, the notices) never stops the others. Each is logged once a day; three looks in a row
+raise a repair issue ("Hearth can't work out ...") that goes away by itself the first look it works.
 
 ### Play sessions
 
@@ -622,7 +628,8 @@ One **daily time** per kid; **categories** may have a **limit** inside it ("Game
 time: it only stops one category from taking the whole day. The categories' limits may add up to more than daily time
 (Games 2 h + YouTube 1 h + Streaming 1 h 30 against 3 h of daily time is normal: they're ceilings, not shares).
 
-Three ways to give more (services, adults only, as every Hearth service: [Security](#security)):
+Three ways to give more (services, adults only, as every Hearth service: [Security](#security); the words they use,
+and the older names, are in the [glossary](glossary.md)):
 
 - **Bonus time**: `hearth.add_time` {`person` or `people`, `minutes` 1-1440, `reason`}; `hearth.remove_time` {`person`
   or `people`, `minutes`} takes back what an adult gave today (never more). It has **no category**: N minutes added to
@@ -768,7 +775,7 @@ list whose check-off pays out is Hearth's, every other list is Docket's.
 
 - **No approval step.** A reward is granted when the item is checked off by the kid themselves (their own Home
   Assistant user) or by an adult. The adults' phones are told ("Sam finished a chore: Feed the cat: +15 min of Games
-  today"), with **Undo**, which takes the whole reward back (the group can drop to none left, and holds then).
+  today"), with **Undo** (`hearth.chore_undo` with the grant's `key`), which takes the whole reward back, the item staying done (the group can drop to none left, and holds then).
   `hearth_chore_done` (person, chore, group, minutes or cents, key, by) fires on each grant, `hearth_chore_reversed`
   on each take-back.
 - **Who may do what.** A sibling's user is refused on another kid's list. Any other user (a wall tablet signed in as a
@@ -785,7 +792,8 @@ list whose check-off pays out is Hearth's, every other list is Docket's.
 - **Money** is a balance per kid (`balance_cents` in the summary): what was earned, less what an adult marked paid
   out, plus adjustments. Hearth moves no money.
 - The old Configure > Chores earn time is gone: its lists' open items became one-off tasks with their rewards (a
-  "+N" in the text, else the row's minutes), once. The old to-do list is left as it was.
+  "+N" in the text, else the row's minutes), once. The old to-do list is left as it was. A list that can't be read
+  yet (its integration not loaded, unavailable) is tried again every 10 minutes; only one that's gone is passed over.
 
 **Who enforces.** When one of a person's groups is out of time, its apps are held everywhere the household chose,
 until the group has time again (a bonus, a higher budget, a new day):
@@ -896,7 +904,9 @@ until the group has time again (a bonus, a higher budget, a new day):
     - A patched Nintendo integration's per-player playing sensor (`<switch>_<player>_playing`) is the same minutes
       growing (on for 10 minutes after each growth, and off and on again within milliseconds at each reading). Where
       the player's minutes sensor is there, Hearth reads the minutes alone, so its flicker never reads as new play. Set
-      in the row (`playing`), its player's minutes are found and used. Friend presence, or a playing sensor without a
+      in the row (`playing`), its player's minutes are found and used; once the patched copy is gone (the sensor has
+      no entity and no state), the player's minutes sensor whose id starts the same way
+      (`sensor.<switch>_<player>_...`) is used, when exactly one does. Friend presence, or a playing sensor without a
       minutes sensor, is read as itself: "on" is playing, "off" is believed once it has stayed off for 2 minutes and is
       fresh; unavailable, unknown or stale is unknown.
     - Any source saying "playing" wins; else any trusted "not playing"; else unknown. **Nothing about playing ever lets
@@ -1410,7 +1420,12 @@ last 7 days (`paused: ours`), that Hearth no longer holds (or possibly holds) no
 letting go of a Family Safety hold; a list that can't be read is said in `error`. A pause a parent made from Family
 Safety's own card of an app Hearth paused that week can't be told apart: `dry_run` first.
 
-**Calls cut off or failed after they went out.** A settings save reloads Hearth, which cancels the calls under way;
+**Settings that apply live.** A save that changes only settings Hearth reads on each look applies at once, with a
+look, and no reload: Always allowed (and at bedtime), the away messages and their apps, suggestions on phones, the
+YouTube band, app pools (`app_groups`), late devices, the Family Link backstop margin and the phone for new-app asks.
+Any other change (roles, pools, sources, enforcement, places, profiles, a device paired) reloads Hearth as before.
+
+**Calls cut off or failed after they went out.** A settings save that reloads Hearth cancels the calls under way;
 a provider may also apply a write and answer with an error. Hearth writes down each such write before its call:
 Family Safety's platform locks and unlocks, extra time and request approvals, Xbox and Windows app pauses and resumes,
 and Family Link's bonus time. While its answer isn't known it is Hearth's own (never a parent's change) and possibly
@@ -1537,7 +1552,11 @@ all. It's not a problem to fix.
     still holds the platform; with `hold_kept: false`, or upstream's `replaced_lock: true` without `hold_kept` (the
     extra time ended the lock), Hearth no longer holds it and doesn't let go of it again later; an answer with
     neither changes nothing. When Microsoft doesn't apply it,
-    the person's status says Family Safety extra time is unavailable and it counts as not given; nothing fails.
+    the person's status says Family Safety extra time is unavailable and it counts as not given; nothing fails. It is
+    tried again each minute until the extra time's end (`fs_wait`), as it is while Family Safety's `add_time_bonus`
+    isn't there, never on a platform given it already; one that may have gone out only once it's no longer possibly
+    given (below); a schema's refusal isn't tried again. Family Link's bonus does the same (`fl_wait`): no second
+    bonus on a device while one of Hearth's there is unsettled or not shown yet.
     **A write that failed may have been applied anyway** (an error or a timeout after Microsoft took it, and a read
     back that couldn't tell, or a call cut off when a settings save reloads Hearth): Hearth writes it down as possibly
     given before the call (person, platform, the `until` it asks for, when; saved, kept across a restart), drops it
@@ -1801,7 +1820,7 @@ The household's choices for this build:
 ### School days and day types
 
 Configure > School days says which budget applies (the first that answers: dates typed in, an entity, a calendar,
-Monday to Friday within the school year). It also knows **half days**: dates typed in, an entity state (`half` or
+Monday to Friday within the school year; an entity reading `unavailable` or `unknown` doesn't answer). It also knows **half days**: dates typed in, an entity state (`half` or
 `half_day` by default), or a calendar event with one of the half-day words. A half day takes the other-day budget
 unless chosen otherwise (as before half days were known: a helper that says `half` wasn't a school day).
 
@@ -1957,7 +1976,7 @@ only when the want differs from what was written (an edit, a new day, a day type
 an adult asks ("Check now", "Put Hearth's back"); a reading never causes a write by itself, and a reading equal to
 what was written is Hearth's own echo. A value no reading shows within 10 minutes didn't take: tried again after 5
 minutes, then doubling to an hour; after three tries the adults are told once. A service not loaded yet is tried again
-in 30 seconds; a schema refusal is `unsupported` and not retried. One target failing never stops another, another
+in 30 seconds (still missing 10 minutes after start, a repair issue says so, as for holds: [BOUNDARIES, Consumes](contracts/BOUNDARIES.md#consumes)); a schema refusal is `unsupported` and not retried. One target failing never stops another, another
 service or another kid, and Hearth's own holds never wait for a sync. Writes are one at a time per kid, 2 seconds
 apart, each followed by a refresh of the integration's entities. Nothing is written in the first minutes after Home
 Assistant starts (as Hearth's other let-gos); then every target is read and compared: what Hearth wrote or wants is
@@ -3787,7 +3806,9 @@ or reported blocked by Family Safety (other than an app Hearth's own pause block
 Family Safety request for a particular game or app (deny it, or answer it in the Family Safety app). Where the
 Nintendo integration can list a Switch's games (`list_applications`), `hearth_allow` of a game on one of the kid's
 Switches (by name or id) that isn't on that Switch's allow list is refused too: Nintendo blocks a game by its age
-rating unless a parent allow-lists it, and Hearth can't see the rating. These checks are in the tools, not in what the
+rating unless a parent allow-lists it, and Hearth can't see the rating. A Switch that can't be asked then (Nintendo
+not answering) refuses anything that could be a Switch game (anything but an Android package) rather than let it
+through unchecked. These checks are in the tools, not in what the
 model is told.
 
 **Audit.** History events an action logs carry `via` (`mcp` or `voice`) and `user` (the Home Assistant user who acted,
@@ -3801,6 +3822,12 @@ Beside `hearth`, Hearth registers a second LLM API, **`glint`** ("Glint", `glint
 Server's or an Assist agent's options. It lets an agent read and change Glint (the phone home screen, Start) on the
 household's phones without waking them, through a mailbox Hearth keeps for each Glint phone (`glint_agent.py`). The
 contract is Glint's: `docs/contracts/glint-agent-ha.md` (version 1) in the Glint repository.
+
+**`hearth.glint_ask`** (administrators only) is the same read path as a service: with no `phone` it lists the
+phones; with `phone` and `action` (a read such as `start.get` or `hearth.diagnose`, and its `args`) it answers from the
+phone's last published state, or asks the phone when `fresh` is on or the state has no answer, waiting up to `wait_s`
+(0 to 20) seconds; after that the answer is queued and `request` fetches it later. It never changes the phone, and the
+phone's "agents in home assistant" switch must be on.
 
 **The mailbox.** Three [client settings](contracts/client-settings.md) documents in the phone's own device scope, for
 the Glint client it locked at pairing (`com.thesiegs.glint`, or its `.debug` / `.nightly` build):
@@ -3909,7 +3936,16 @@ does deleting Hearth. An unreadable store is kept and never stops setup.
 `hub.owned_by_another_kind`, so no TV or phone pairs over its id. "Make this person an adult?" leaves out a login Mantel's options name as a panel's (`panel_logins`, user ids) and a token named as one of
 Mantel's panel devices (`adult_offer.device_login`).
 
+**Pausing TVs while a voice assistant listens.** `hearth.tv_duck` (administrators and calls with no user) pauses a
+Hearth TV that can pause what's playing, or mutes a TV that is on and not muted, in an area or one TV, for 1 to 30
+seconds; `hearth.tv_duck_end` plays or unmutes them sooner. Hearth undoes only what it did. The shape and answer are in
+[mantel.md](contracts/mantel.md); the TV side in [hearth-tv.md, Pause for voice](contracts/hearth-tv.md#pause-for-voice-voice_pause-home-assistant-side-built).
+
 ## Voice may
+
+`hearth.voice_may`, `hearth.may_act_as` and `hearth.kid_may_control` also answer one shared core (`allowed`, `reason`,
+`step_up`, `level`, `level_needed`, `ready`, `contract: may/1`), take each other's words as aliases (`actor` and
+`actor_source` here), and `hearth.assurance_table` gives the assurance table to read: [may.md](contracts/may.md).
 
 **`hearth.voice_may`** (response only, `voice_may.py`): whether a voice action may run. A voice assistant (Mantel)
 calls it before a medium or high risk voice action. This is phase A, **log only**: the caller logs the answer and
@@ -3942,10 +3978,27 @@ the strictest wins; the caller's `action_class` wins only when it's stricter sti
 **Identity.** A `login` with a person names that person (no confidence floor). A `voice_id` with a person names them
 when `confidence` is at least their floor for the risk. Anything else (no person, `room_owner`, `none`, below the
 floor) names no one: an **unrecognised** speaker, with reason `unknown_speaker`, `weak_source` or `below_threshold`.
-It is a **guest** when the caller passes Whereabouts' `unrecognised: "guest"`; otherwise the **household**: the
-strictest role (kid, then adult) among `could_be` (Whereabouts' members who could have spoken), or among everyone on
-Hearth's page when that's missing or names no one with a role. Who is home doesn't count. A person with no role on
-Hearth's page is a guest.
+Which kind comes from Whereabouts' answer, which the caller passes (`unrecognised`, `could_be`); Hearth only looks up
+roles on its page and scores nothing (owner, 2026-12-18):
+
+- a **guest** when Whereabouts says `unrecognised: "guest"`: guest rules;
+- a **likely kid** (role `kid`): a kid named below the floor (or by `room_owner`), or no adult among `could_be`
+  (Whereabouts' members who could have spoken): kid rules, as for a known kid;
+- an **unknown** speaker (role `unknown`): an adult among `could_be`, or a voice id naming an adult below the floor.
+  Everyday things are allowed at any level; serious ones need a known adult (below);
+- Whereabouts **didn't say** (no `unrecognised`, no `could_be`, nobody named by a voice), or `could_be` names no one
+  with a role: it fails closed to the household's strictest role (a kid when there is one), as before.
+
+Who is home doesn't count. A person with no role on Hearth's page is a guest.
+
+**Unknown speakers: everyday and serious.** For an unknown speaker an action is **serious** when its risk is high, its
+domain is `lock`, `alarm_control_panel`, `climate`, `water_heater` or `valve`, or it acts on one of those or on a
+cover whose device class is `garage`, `door` or `gate` (or that has none); a script, automation, scene or group is
+judged by everything it reaches, as the kids' rule does. Serious is refused with step up `phone`, reason `serious`,
+and `enforced: true`. Screen time asks an adult (`approval`), as for a kid. Everything else is **everyday** (lights,
+fans, switches, media, blinds, scenes of those): allowed with `level_needed` 0. The kids' rule still refuses a
+`kid_blocked` entity, with `enforced: true`, unless it or its device also carries the label `voice_everyday` (floor
+heat, the bed's moves): such an entity passes as it is, a script's insides unread, unless it is serious itself.
 
 **Levels** ([assurance-levels.md](contracts/assurance-levels.md), approved, log only). The asker's `level` for this
 action: 3 a `login` (or a recognised voice with a passed `whereabouts.assure` for `kids_limits`, below), 2 a voice id at
@@ -3956,7 +4009,7 @@ raises the level.
 
 **Assure** (`assure_id`, optional): a `whereabouts.assure` check's id. Hearth keeps the last 50
 `whereabouts_assurance` events for 2 minutes (from its first `voice_may` on). A check that passed (`ok`) out of shadow
-mode for `kids_limits` raises a recognised voice to level 3 for a screen time action only; never for anything else
+mode for `kids_limits`, whose event names the request's own `person` (and its `purpose`), raises a recognised voice to level 3 for a screen time action only; never for anything else
 (alarm, system, cameras and network are never by voice). While Whereabouts keeps its purposes in shadow mode, no
 check passes.
 
@@ -3966,6 +4019,7 @@ check passes.
 |---|---|---|---|
 | Adult | allowed | allowed | level 3: by voice, step up `phone` (reason `level_too_low`) |
 | Kid | allowed | allowed | refused; screen time: step up `approval` (reason `screen_time_approval`) |
+| Unknown | allowed | everyday allowed; serious: step up `phone` (reason `serious`, enforced) | step up `phone` (reason `serious`, enforced); screen time: `approval` |
 | Guest | allowed | refused | refused |
 
 **Voice is permission** (per person, off for everyone by default). Off, a recognized voice may restrict the answer but
@@ -3989,13 +4043,15 @@ the outcome: `allowed`, `approval_required`, `not_allowed`. Until 2026-12 the ad
 answered.
 
 **Audit.** Each answer fires **`hearth_voice_decision`** `{request, response}` (the request after validation, with its
-default `source`) and logs one INFO line with the decision id, action, entities, risk, person, source and answer.
+default `source`) and logs one INFO line with the decision id, action, entities, risk, person, source, `could_be`
+(or `unrecognised`), role, level and level needed, and the answer with `enforced`.
 Nothing else is stored.
 
 **Kids' controls, enforced.** For anyone not known to be an adult, voice_may applies the kids' controls rule
 ([kid-controls.md](contracts/kid-controls.md)) to the action and its `entity_ids`. A refusal answers `allowed: false`
 with the rule's reason (`kid_blocked`, `hearth`, `not_ready`, ...) and `enforced: true`: the caller enforces it even in
-log-only mode. An answer that already asks an adult (`step_up: approval`) is left alone. Every answer carries
+log-only mode. For an unknown speaker the rule is read with `voice_everyday` passing `kid_blocked` and serious things
+refused (reason `serious`, step up `phone`); any other refusal of an unknown speaker is `serious` and enforced too. An answer that already asks an adult (`step_up: approval`) is left alone. Every answer carries
 `enforced`, false otherwise.
 
 ## Kid may control
@@ -4035,8 +4091,12 @@ automation change. Hearth enforces nothing here; the screens do. Contract and re
   their own) gets Home Assistant's Unauthorized error, for the read-only ones too (`explain`, `get_watch_log`,
   `watch_digest`): a kid doesn't read the watch log. A script a kid starts from a dashboard runs as the kid, so it's
   refused as well. The same goes for changing a person's budget and bonus number entities (`number.set_value`).
-  Two are narrower: `hearth.kids_time` takes calls with no user only, and `hearth.voice_may` those and an
-  administrator's (Mantel and Voice may).
+  Each service names its tier in one place (auth.py), and a deactivated or deleted user is refused in every tier:
+  adults (the default above); administrators or no user (`voice_may`, `may_act_as`, `tv_duck`, `tv_duck_end`: Mantel
+  and Voice may), and `assurance_table`; administrators only, never a call with no user nor a user Home Assistant made itself
+  (`adult_offer_answer`, `pairing_answer`, `set_play_area`, `get_tv_bluetooth`, `glint_ask`); no user only
+  (`kids_time`); anyone (`kid_may_control`, which answers for the caller). `ha_tests/test_auth_tiers.py` calls every
+  registered service as each kind of caller.
 - **Hearth's page** is in every user's sidebar; its commands decide. An administrator, or an adult on Hearth's page,
   uses everything a parent does there: the schedule, budgets and bonuses, app pools and categories, the Switch, their
   own Parent PIN, and every setting except the ones that wire Hearth to the house. Those stay an administrator's: who
@@ -4122,13 +4182,18 @@ Assistant reads the 21 digits as a number and loses some. Hearth passes it as te
 
 ## Testing
 
-- `pytest-homeassistant-custom-component`, in `ha_tests`: config flow, pairing (happy path, wrong nonce, too often,
-  expiry), entities by kind, a removed device refused, oversized or malformed posts, rate limits, restart persistence,
-  a device going quiet. Later: sources and counting-once rules, budgets and events, approvals, the mailbox's quota.
+- `pytest-homeassistant-custom-component`, in `ha_tests` (about 1,700 tests): every service, command and entity,
+  pairing and the device API, sources and counting once, budgets, holds and the schedule, asks and approvals, the
+  kids' controls and voice rules, the outside integrations missing or unavailable, and the parts in
+  [hardened-components.md](hardened-components.md) with their regression tests. `test_services_doc.py` keeps every
+  service documented field for field in `services.yaml` and `strings.json`; `test_docs_drift.py` keeps the WebSocket
+  commands and the version on the contract pages in step with the code. The shared builders (the household, pairing,
+  people, sources, phones, holds) are in `ha_tests/helpers/`; a new test imports them from there, not from another
+  test file (the old test files re-export them while the rest move).
 - Running them: Home Assistant's test tools need Linux. On Windows, a container: `docker run --rm -v <repo>:/src:ro
   python:3.14-slim`, then `pip install pytest-homeassistant-custom-component`, copy `custom_components`, `ha_tests`
   and `blueprints` out of `/src`, and run `python -m pytest` in `ha_tests`.
-- One status fixture shared with Hearth's own tests, so the two sides can't drift (not yet).
+- One status fixture shared with Hearth TV's own tests, so the two sides can't drift (not yet).
 - Manual: a real Home Assistant, a real TV, a phone, approval end to end.
 
 ## Releasing

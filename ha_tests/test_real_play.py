@@ -18,10 +18,10 @@ from custom_components.hearth import enforce
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.play_area import PLAY_AREAS_SCHEMA, console_idle, is_puck, play_areas, tv_on
 from custom_components.hearth.xbox_off import EVENT_XBOX_TURNED_OFF, OFF_AFTER, UNTIMED_FOR
-from test_init import TV_ID
+from helpers.init import TV_ID
 from test_now_playing import _hub, _options
-from test_people import _household_with_sam
-from test_sources import XBOX_SENSOR, _minutes_pass, _option
+from helpers.people import _household_with_sam
+from helpers.sources import XBOX_SENSOR, _minutes_pass, _option
 
 XBOX = "media_player.playroom_xbox"
 TV_SET = "media_player.playroom_tv_set"

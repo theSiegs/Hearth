@@ -14,7 +14,7 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 from custom_components.hearth import enforce
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.enforce import Held
-from test_enforce import _add_enforcer, _bonus, _budget, settled  # noqa: F401 - the fixture
+from helpers.enforce import _add_enforcer, _bonus, _budget, settled  # noqa: F401 - the fixture
 from test_fs_upstream import (
     ACCOUNT,
     FS,
@@ -29,7 +29,7 @@ from test_fs_upstream import (
     _upstream,
     _xbox,
 )
-from test_people import _household_with_sam
+from helpers.people import _household_with_sam
 from test_targets import _windows
 
 KEY = f"{enforce.FAMILY_SAFETY}|person.sam"
@@ -422,7 +422,7 @@ async def test_hearth_s_own_family_safety_pause_isn_t_a_parent_s_block(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
 ) -> None:
     from test_app_blocks import _call, _recompute
-    from test_sources import _option
+    from helpers.sources import _option
 
     await _household_with_sam(hass, hass_client_no_auth)
     hass.states.async_set("sensor.sam_family_safety", "ok", {"user_id": "ms-sam"})

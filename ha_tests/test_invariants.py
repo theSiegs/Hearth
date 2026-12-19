@@ -35,7 +35,7 @@ from custom_components.hearth.pause import pause_of
 from custom_components.hearth.time_model import account, split_bonus
 
 from test_client_contract import _household as _phones_household, _status
-from test_sources import _option
+from helpers.sources import _option
 
 PURE_SEEDS = list(range(200))
 DAY_SEEDS = list(range(25))

@@ -34,9 +34,9 @@ from custom_components.hearth.time_model import (
     unlimited_span_text,
     unlimited_text,
 )
-from test_init import _post
-from test_people import _household_with_sam, _tv_status
-from test_sources import _option
+from helpers.init import _post
+from helpers.people import _household_with_sam, _tv_status
+from helpers.sources import _option
 
 FAMILY_LINK = "sensor.sam_family_link_daily_screen_time"
 
@@ -651,7 +651,7 @@ async def test_origins_have_ids_links_and_an_end(
     from custom_components.hearth.const import CONF_PERSON
 
     from custom_components.hearth.enforce import SYSTEM_NEVER_PAUSED
-    from test_init import TV_ID
+    from helpers.init import TV_ID
     from test_parent_pin import _adults
 
     client, _secret = await _household_with_sam(hass, hass_client_no_auth)

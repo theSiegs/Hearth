@@ -11,7 +11,7 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth.const import CAP_EVENTS, CAP_NOTICES, CAP_PLAY, CAP_PUSH, DOMAIN, default_caps
 from custom_components.hearth.status import clean_status
-from test_init import PHONE_ID, STATUS, TV_ID, _pair, _post, _set_up
+from helpers.init import PHONE_ID, STATUS, TV_ID, _pair, _post, _set_up
 from test_watch import _events, _started
 
 

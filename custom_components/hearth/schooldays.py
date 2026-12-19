@@ -23,7 +23,7 @@ import logging
 import re
 from typing import Any
 
-from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 from .activity import call_service
@@ -157,7 +157,8 @@ class SchoolDays:
             return True, "date"
         if config.entity:
             state = self.hass.states.get(config.entity)
-            if state is not None and state.state != STATE_UNAVAILABLE:
+            # Unavailable or unknown is no answer: passed on (to the calendar, then the weekday rule)
+            if state is not None and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN):
                 return state.state.lower() in config.school_states, "entity"
         if config.calendar and self._calendar_answer and self._calendar_answer[0] == today:
             answer = self._calendar_answer[1]

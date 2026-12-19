@@ -8,8 +8,8 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth.asks import EVENT_MORE_TIME_REQUESTED
 from test_parent_pin import _adults
-from test_people import _household_with_sam
-from test_phones import _options
+from helpers.people import _household_with_sam
+from helpers.phones import _options
 
 
 async def _sam_signs_in(hass: HomeAssistant, hass_client_no_auth, user) -> None:

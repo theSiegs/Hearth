@@ -25,10 +25,10 @@ from custom_components.hearth.weekly import (
     normalize_changes,
     snap,
 )
-from test_init import _post
-from test_people import KID, _household_with_sam, _tv_status
-from test_phones import _options
-from test_sources import _option
+from helpers.init import _post
+from helpers.people import KID, _household_with_sam, _tv_status
+from helpers.phones import _options
+from helpers.sources import _option
 
 FAMILY_LINK = "sensor.sam_family_link_daily_screen_time"
 # A Monday
@@ -487,7 +487,7 @@ async def test_the_panel_reads_edits_and_undoes(
 async def test_homework_holds_the_switch_and_its_end_lets_go(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:
-    from test_enforce import NINTENDO_LIMIT, _nintendo_services, _nintendo_switch
+    from helpers.enforce import NINTENDO_LIMIT, _nintendo_services, _nintendo_switch
 
     freezer.move_to(dt_util.now().replace(hour=16, minute=50, second=0))
     _nintendo_switch(hass)

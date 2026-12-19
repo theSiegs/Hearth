@@ -30,10 +30,10 @@ from custom_components.hearth.client_settings import (
 from custom_components.hearth.const import DOMAIN
 
 from test_bedtime_lift import _bonus as _bonus_at_bedtime, _sam as _sam_at_bedtime
-from test_init import NONCE, _post, _set_up, _video_apps
+from helpers.init import NONCE, _post, _set_up, _video_apps
 from test_parent_pin import _adults
-from test_people import KID, _household_with_sam, _tv_status
-from test_sources import _option
+from helpers.people import KID, _household_with_sam, _tv_status
+from helpers.sources import _option
 from test_time_model import _call, _set
 
 LAUNCHER = "com.example.launcher"

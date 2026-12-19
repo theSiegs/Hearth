@@ -13,7 +13,7 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth import enforce
 from custom_components.hearth.const import DOMAIN
-from test_enforce import (
+from helpers.enforce import (
     FAMILY_LINK,
     FAMILY_SAFETY,
     NINTENDO_LIMIT,
@@ -24,8 +24,8 @@ from test_enforce import (
     _nintendo_switch,
     settled,  # noqa: F401 - the fixture
 )
-from test_people import _household_with_sam
-from test_sources import _option
+from helpers.people import _household_with_sam
+from helpers.sources import _option
 
 CHILD = "42"
 
@@ -285,6 +285,82 @@ async def test_hearth_s_own_bonus_given_before_the_hold_is_first_compared_is_no_
         await _bonus(hass, "all", 0)
     assert grants == []
     assert household.grants.of("person.sam") == []
+
+
+async def test_hearth_s_bonus_the_device_doesn_t_show_yet_when_a_hold_starts_is_no_parent_s(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """Hearth's bonus was given (the call answered) but the device's next poll hasn't shown it when the hold starts:
+    it's in what the devices show at the hold's start, never a parent's when it shows."""
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0))
+    await _sam_with_family_link(hass, hass_client_no_auth)
+    _phone(hass)
+    grants = async_capture_events(hass, "hearth_parent_grant")
+    household = _household(hass)
+    entry = household.sync.begin_fl_bonus("person.sam", "dev1", 30, 0, "bonus:lab")
+    household.sync.fl_bonus_settled(entry, None)
+    await _budget(hass, "all", 30)
+    held = household.enforcement.held["family_link|person.sam"]
+    assert held.restore["lock_bonus"] == {"dev1": 30}
+    hass.states.async_set(_weekday_limit(), "0", {"child_id": CHILD})
+    await _settle(hass, freezer)
+    _phone(hass, bonus=30)  # the device shows it now
+    await hass.async_block_till_done()
+    await _bonus(hass, "all", 0)
+    assert grants == []
+    # Shown: no longer waiting to show
+    await household.sync.async_pending_tick()
+    assert household.sync.fl_unshown == []
+
+
+async def test_hearth_s_bonus_from_last_night_still_showing_after_midnight_is_no_parent_s(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    freezer.move_to(dt_util.now().replace(hour=23, minute=0))
+    await _sam_with_family_link(hass, hass_client_no_auth)
+    _phone(hass)
+    grants = async_capture_events(hass, "hearth_parent_grant")
+    household = _household(hass)
+    await _budget(hass, "all", 30)
+    hass.states.async_set(_weekday_limit(), "0", {"child_id": CHILD})
+    await _settle(hass, freezer)
+    # A bedtime lift's bonus late in the evening, shown
+    household.sync.note_own_bonus("person.sam", "dev1", 30)
+    _phone(hass, bonus=30)
+    await hass.async_block_till_done()
+    assert grants == []
+    freezer.move_to((dt_util.now() + timedelta(days=1)).replace(hour=0, minute=1))
+    assert household.sync.own_bonus() == {"dev1": 30}
+    household.sync.detect()
+    assert grants == []
+    # Once the device stops showing it, it isn't counted any more
+    _phone(hass, bonus=0)
+    assert household.sync.own_bonus() == {}
+
+
+async def test_a_device_unavailable_when_the_hold_started_is_no_parent_s_change_when_it_comes_back(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """Family Link shows a device's switch unavailable until its first read after a restart: a hold started meanwhile
+    takes what the device shows when it comes back as where it starts (its bonus, an unlock from before), never a
+    parent's change; a change after that still is."""
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0))
+    await _sam_with_family_link(hass, hass_client_no_auth)
+    hass.states.async_set(PHONE, "unavailable", {})
+    grants = async_capture_events(hass, "hearth_parent_grant")
+    await _budget(hass, "all", 30)
+    hass.states.async_set(_weekday_limit(), "0", {"child_id": CHILD})
+    await _settle(hass, freezer)
+    _phone(hass, bonus=20, lock_override_code=enforce.FL_UNLOCK_CODE)
+    await hass.async_block_till_done()
+    await _bonus(hass, "all", 0)
+    assert grants == []
+    held = _household(hass).enforcement.held["family_link|person.sam"]
+    assert enforce.DEVICES in held.items
+    # A parent's bonus on top, seen after that: theirs
+    _phone(hass, bonus=50, lock_override_code=enforce.FL_UNLOCK_CODE)
+    await hass.async_block_till_done()
+    assert [g.data["reason"] for g in grants] == ["bonus time given in the Family Link app"]
 
 
 async def test_ending_a_family_link_bonus_grant_resets_the_bonus(
@@ -943,6 +1019,78 @@ async def test_family_safety_extra_time_unavailable_is_shown_not_raised(
     status = _household(hass).enforcement.status_of("person.sam")["family_safety"]
     assert "unavailable" in status["last"]["error"] and status["last"]["ok"] is False
 
+
+
+async def test_family_link_extra_time_waits_for_family_link_and_a_failed_call_is_tried_again_once_settled(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """Family Link's add_time_bonus not there: the extra time waits and is given once it is. A call that failed (it
+    may have gone out) gets no second bonus on top while it's watched; not shown in 10 minutes, it's given again."""
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0, second=0, microsecond=0))
+    await _sam_with_family_link(hass, hass_client_no_auth)
+    _phone(hass)
+    _remaining(hass, 10)
+    hass.services.async_remove("familylink", "add_time_bonus")
+    await _allow_all(hass, dt_util.now().replace(hour=13, minute=0).isoformat())
+    sync = _household(hass).sync
+    assert any(isinstance(r.get("fl_wait"), dict) for r in sync._given.values())
+
+    calls: list[ServiceCall] = []
+
+    async def fails(call: ServiceCall):
+        calls.append(call)
+        raise HomeAssistantError("Family Link did not add the time bonus")
+
+    hass.services.async_register("familylink", "add_time_bonus", fails)
+    freezer.tick(timedelta(minutes=1))
+    await sync.async_pending_tick()
+    assert len(calls) == 1
+    # Watched: no second bonus on top
+    for _ in range(5):
+        freezer.tick(timedelta(minutes=1))
+        await sync.async_pending_tick()
+    assert len(calls) == 1
+    # Not shown within 10 minutes: given again
+    hass.services.async_remove("familylink", "add_time_bonus")
+    given = async_mock_service(hass, "familylink", "add_time_bonus")
+    freezer.tick(timedelta(minutes=6))
+    await sync.async_pending_tick()
+    await sync.async_pending_tick()
+    assert len(given) == 1 and given[0].data["entity_id"] == calls[0].data["entity_id"]
+    # Given: once, not again while the phone doesn't show it yet
+    freezer.tick(timedelta(minutes=1))
+    await sync.async_pending_tick()
+    assert len(given) == 1
+
+
+async def test_family_safety_extra_time_waits_for_family_safety_and_is_tried_again(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """Family Safety's add_time_bonus not there: the extra time waits (fs_wait) and is given once it is, once per
+    platform; its allowed hours aren't moved again by the retry."""
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0, second=0, microsecond=0))
+    await _sam_on_xbox_and_windows(hass, hass_client_no_auth)
+    await _allow_all(hass, dt_util.now().replace(hour=13, minute=0).isoformat())
+    sync = _household(hass).sync
+    assert any(isinstance(r.get("fs_wait"), dict) for r in sync._given.values())
+
+    given: list[ServiceCall] = []
+
+    async def add_time_bonus(call: ServiceCall):
+        given.append(call)
+        return {"added": True, "until": call.data["until"], "applied_until": call.data["until"], "hold_kept": False}
+
+    hass.services.async_register(
+        "microsoft_family_safety", "add_time_bonus", add_time_bonus, supports_response=SupportsResponse.OPTIONAL
+    )
+    freezer.tick(timedelta(minutes=1))
+    await sync.async_pending_tick()
+    assert sorted(c.data["platform"] for c in given) == ["Windows", "Xbox"]
+    # Microsoft hasn't shown it yet: never given twice
+    freezer.tick(timedelta(minutes=1))
+    await sync.async_pending_tick()
+    assert len(given) == 2
+    assert not any(isinstance(r.get("fs_wait"), dict) for r in sync._given.values())
 
 
 def _fs_platform(hass: HomeAssistant, platform: str, hold: str = "none", **extra) -> None:

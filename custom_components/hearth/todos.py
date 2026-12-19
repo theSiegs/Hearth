@@ -845,22 +845,32 @@ class ChoreBook:
 
     async def async_import(self) -> None:
         """Each old row's open items become one-off tasks of the row's kid, rewarded by their "+N" (else the row's
-        minutes) in the row's group. The old list is left as it is. A list that can't be read now is tried at the next
-        start; one that's gone is passed over."""
+        minutes) in the row's group. The old list is left as it is. A list that can't be read now (no state yet, or
+        unavailable or unknown: Home Assistant would skip it and answer nothing) is tried again later
+        (`import_old_chores` every 10 minutes while any wait); one that's gone (no state and not in the entity registry)
+        is passed over."""
+        from homeassistant.helpers import entity_registry as er
+
         for row in list(self.imports):
             todo = row["todo"]
-            if self.hass.states.get(todo) is None:
+            state = self.hass.states.get(todo)
+            if state is None and er.async_get(self.hass).async_get(todo) is None:
                 _LOGGER.warning("Hearth's old chores list %s is gone; its items weren't brought in", todo)
                 self.imports.remove(row)
                 continue
+            if state is None or state.state in ("unavailable", "unknown"):
+                continue  # not readable now: tried again later
+
             try:
                 response = await call_service(self.hass,
                     "todo", "get_items", {"status": "needs_action"}, target={"entity_id": todo}, blocking=True,
                     return_response=True,
                 )
-            except Exception as err:  # noqa: BLE001 - tried again at the next start
+            except Exception as err:  # noqa: BLE001 - tried again later
                 _LOGGER.warning("Hearth couldn't read the old chores list %s: %s", todo, err)
                 continue
+            if todo not in (response or {}):
+                continue  # skipped (it went unavailable meanwhile): tried again later
             default = row.get("minutes") if isinstance(row.get("minutes"), int) and row.get("minutes") > 0 else 15
             for item in ((response or {}).get(todo) or {}).get("items") or []:
                 summary = str(item.get("summary") or "")

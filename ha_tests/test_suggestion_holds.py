@@ -35,7 +35,7 @@ from custom_components.hearth.targets import display_name
 from test_glance import _person
 from test_suggest_push import _pushes, _video_out
 from test_attention import _household, _hub
-from test_phones import _options
+from helpers.phones import _options
 
 
 def _at(hour: int, minute: int = 0) -> datetime:

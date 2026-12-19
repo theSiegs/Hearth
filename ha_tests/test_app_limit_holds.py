@@ -16,8 +16,8 @@ from custom_components.hearth import enforce
 from custom_components.hearth.always_allowed import GLINT
 from custom_components.hearth.const import DOMAIN
 from test_native_sync import _weekday_limit
-from test_people import _household_with_sam
-from test_sources import _option
+from helpers.people import _household_with_sam
+from helpers.sources import _option
 
 SAM = "person.sam"
 CHILD = "42"

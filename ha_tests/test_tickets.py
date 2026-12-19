@@ -7,7 +7,7 @@ from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth.const import DOMAIN, EVENT_DEVICE_PAIRED
-from test_init import PHONE_ID, STATUS, TV_ID, _pair, _post, _set_up
+from helpers.init import PHONE_ID, STATUS, TV_ID, _pair, _post, _set_up
 
 STUDY_ID = "tv-study-0123456789"
 

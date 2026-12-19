@@ -7,10 +7,10 @@ from pytest_homeassistant_custom_component.common import async_capture_events, a
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth.asks import EVENT_MORE_TIME_ANSWERED, EVENT_MORE_TIME_REQUESTED
-from test_enforce import _add_enforcer
-from test_init import TV_ID, _post
-from test_people import KID, _household_with_sam, _tv_status
-from test_sources import _option
+from helpers.enforce import _add_enforcer
+from helpers.init import TV_ID, _post
+from helpers.people import KID, _household_with_sam, _tv_status
+from helpers.sources import _option
 
 
 async def _ask(client, secret, **body):

@@ -14,10 +14,10 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 from custom_components.hearth import enforce
 from custom_components.hearth.bedtime_lift import moved_start
 from custom_components.hearth.const import DOMAIN
-from test_init import _post
-from test_people import KID, _household_with_sam, _tv_status
-from test_phones import _options
-from test_sources import _option
+from helpers.init import _post
+from helpers.people import KID, _household_with_sam, _tv_status
+from helpers.phones import _options
+from helpers.sources import _option
 from test_weekly import SCHOOL_DAY, _schedule
 
 CHILD = "42"
@@ -578,7 +578,7 @@ async def test_a_reset_that_fails_still_puts_the_start_back_and_is_tried_again(
 
 
 async def _lift_on_tv(hass: HomeAssistant, until: str) -> dict:
-    from test_init import TV_ID
+    from helpers.init import TV_ID
 
     answer = await hass.services.async_call(
         DOMAIN,
@@ -595,7 +595,7 @@ async def test_bedtime_lifted_on_one_tv_only(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:
     from custom_components.hearth.websocket import summary
-    from test_init import TV_ID
+    from helpers.init import TV_ID
 
     client, secret, set_bedtime = await _sam(hass, hass_client_no_auth, freezer, 21, 45)
     household = _household(hass)
@@ -651,7 +651,7 @@ async def test_a_bedtime_lift_needs_a_hearth_device_and_nothing_else(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:
     from homeassistant.exceptions import ServiceValidationError
-    from test_init import TV_ID
+    from helpers.init import TV_ID
 
     await _sam(hass, hass_client_no_auth, freezer, 21, 45)
     household = _household(hass)

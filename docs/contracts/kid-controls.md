@@ -1,5 +1,7 @@
 # What a kid may control (contract)
 
+> `hearth.kid_may_control`'s answer also carries the shared "may I" core, and takes `entity_ids` for `entity_id`: [may.md](may.md).
+
 Owner and only writer: Hearth (rules about a person or a device, [person-roles.md](person-roles.md)). One rule for
 every screen: the TVs, the wall panels and kids' phones and tablets. A change made once, a label in Home Assistant,
 is used everywhere. Hearth only answers. The screens enforce it: Access Tiers for kids' logins, Mantel for the panels,
@@ -81,8 +83,16 @@ Never "allow everything until Hearth answers", and never a list of its own.
 ## Voice: inside `hearth.voice_may`
 
 Voice has one answer: `hearth.voice_may` applies this rule itself (owner, 2026-12-13). When the answer's role isn't
-an adult (a kid, a guest, or an unrecognised voice whose strictest possible role isn't an adult), it checks the
-action and its `entity_ids`. If the rule refuses either, the answer is `allowed: false` with the rule's reason
+an adult (a kid, a likely kid, a guest, or an unknown speaker), it checks the action and its `entity_ids`.
+
+**Unknown speakers** (owner, 2026-12-18): an unrecognised voice an adult could have given (Whereabouts' `could_be` has
+an adult) gets the rule read for them. An entity that carries the label **`voice_everyday`** (id `voice_everyday`,
+name "Voice everyday"), on itself or its device, passes for them as it is, `kid_blocked` or not and a script's
+insides unread, unless it is serious itself; kids are never affected by it. Serious things are refused with reason `serious`: locks, alarm panels, climate, water heaters, valves, and covers
+of class `garage`, `door` or `gate` (or no class), a script or automation that reaches one, and any call voice_may
+counts high (system, cameras, network, purchases). `voice_everyday` is placed by the owner on everyday things that are
+`kid_blocked` only for kids (floor heat, the bed).
+ If the rule refuses either, the answer is `allowed: false` with the rule's reason
 (`kid_blocked`, `hearth`, `screen_time`, `blocked_member`, `not_ready`, ...) and **`enforced: true`**. These refusals
 are enforced: the caller refuses the action even while the rest of voice_may is log only. `would_allow` follows the
 rule too.

@@ -107,6 +107,9 @@ class NativeSync:
         # whose call failed with anything but a refusal, or was cut off, is kept for POSSIBLY_GIVEN_WINDOW: confirmed
         # by the device's bonus rising by the minutes asked (then it's simply Hearth's), else taken out again
         self.fl_pending: list[dict[str, Any]] = []
+        # Family Link bonuses of Hearth's given (the call answered) that the device may not show yet: {person,
+        # device_id, minutes, base, at}; dropped once shown or after POSSIBLY_GIVEN_WINDOW (own_unshown)
+        self.fl_unshown: list[dict[str, Any]] = []
         # One retry of waiting Family Link extra time at a time (the minute tick and a hold let go): never given twice
         self._retrying = False
         # Nintendo extra playing time Hearth itself added today, by Switch (its Max screentime entity): {"day",
@@ -115,14 +118,17 @@ class NativeSync:
         self.sw_added: dict[str, dict[str, Any]] = {}
         household.enforcement.cancel_own_switch_extra = self.cancel_own_switch_extra
         household.enforcement.own_fl_bonus = self.own_bonus
+        household.enforcement.own_fl_unshown = self.own_unshown
 
     async def async_load(self) -> None:
         stored = await self._store.async_load() or {}
         today = dt_util.now().date().isoformat()
+        # Yesterday's too: own_bonus counts it on a device that still shows it after midnight
+        yesterday = (dt_util.now().date() - timedelta(days=1)).isoformat()
         self.fl_added = {
             person: record
             for person, record in (stored.get("fl_added") or {}).items()
-            if isinstance(record, dict) and record.get("day") == today
+            if isinstance(record, dict) and record.get("day") in (today, yesterday)
         }
         given = {}
         for key, record in (stored.get("given") or {}).items():
@@ -158,6 +164,13 @@ class NativeSync:
         ]
         for entry in self.fl_pending:
             entry.pop("pending", None)
+        self.fl_unshown = [
+            entry
+            for entry in stored.get("fl_unshown") or []
+            if isinstance(entry, dict)
+            and all(isinstance(entry.get(f), str) for f in ("person", "device_id", "at"))
+            and isinstance(entry.get("minutes"), int)
+        ]
         self.sw_added = {
             str(entity): record
             for entity, record in (stored.get("sw_added") or {}).items()
@@ -173,6 +186,7 @@ class NativeSync:
             "possibly_given": self.possibly_given,
             "sw_added": self.sw_added,
             "fl_pending": self.fl_pending,
+            "fl_unshown": self.fl_unshown,
         }
 
     def _save(self) -> None:
@@ -182,13 +196,47 @@ class NativeSync:
         await self._store.async_save(self._data())
 
     def own_bonus(self) -> dict[str, float]:
-        """The Family Link bonus minutes Hearth itself added today, by device id."""
-        today = dt_util.now().date().isoformat()
+        """The Family Link bonus minutes Hearth itself added today, by device id; and yesterday's on a device that
+        still shows them past midnight (a bedtime lift's given late in the evening), never a parent's meanwhile."""
+        from . import family_link as fl
+
+        now = dt_util.now()
+        today = now.date().isoformat()
+        yesterday = (now.date() - timedelta(days=1)).isoformat()
         found: dict[str, float] = {}
-        for record in self.fl_added.values():
+        for person, record in self.fl_added.items():
             if record.get("day") == today:
                 for device_id, minutes in record.get("devices", {}).items():
                     found[device_id] = found.get(device_id, 0) + minutes
+            earlier = record if record.get("day") == yesterday else record.get("before") or {}
+            if earlier.get("day") != yesterday or not earlier.get("devices"):
+                continue
+            child = self.household.family_link_child(person)
+            for device in fl.devices(self.hass, child) if child else []:
+                device_id = str(device.attributes.get("device_id"))
+                minutes = earlier["devices"].get(device_id)
+                if minutes and (_number(device.attributes.get("bonus_minutes")) or 0) >= minutes:
+                    found[device_id] = found.get(device_id, 0) + minutes
+        return found
+
+    def own_unshown(self, person: str) -> dict[str, float]:
+        """Hearth's own Family Link bonus minutes a device doesn't show yet, by device id: a call under way, or given
+        since the device's last poll (its bonus_minutes not up by them yet). A hold starting meanwhile counts them in
+        what the devices show (enforce.py lock_bonus), so they're never a parent's once they show."""
+        from . import family_link as fl
+
+        child = self.household.family_link_child(person)
+        devices = {str(d.attributes.get("device_id")): d for d in (fl.devices(self.hass, child) if child else [])}
+        found: dict[str, float] = {}
+        for entry in [*self.fl_pending, *self.fl_unshown]:
+            device = devices.get(entry["device_id"]) if entry["person"] == person else None
+            if device is None:
+                continue
+            showing = _number(device.attributes.get("bonus_minutes"))
+            minutes, base = int(entry["minutes"]), float(entry.get("base") or 0)
+            if showing is not None and (showing >= base + minutes or (showing == minutes and showing != base)):
+                continue  # shown
+            found[entry["device_id"]] = found.get(entry["device_id"], 0) + minutes
         return found
 
     @callback
@@ -198,14 +246,17 @@ class NativeSync:
         today = dt_util.now().date().isoformat()
         mine = self.fl_added.setdefault(person, {"day": today, "devices": {}})
         if mine.get("day") != today:
-            mine.update({"day": today, "devices": {}})
+            _new_day(mine, today)
         mine["devices"][device_id] = mine["devices"].get(device_id, 0) + minutes
         self._save()
 
     @callback
     def forget_own_bonus(self, person: str, device_id: str) -> None:
         """The day's bonus on a device was reset: none of it is Hearth's any more."""
-        if self.fl_added.get(person, {}).get("devices", {}).pop(device_id, None) is not None:
+        mine = self.fl_added.get(person, {})
+        gone = mine.get("devices", {}).pop(device_id, None) is not None
+        gone = (mine.get("before") or {}).get("devices", {}).pop(device_id, None) is not None or gone
+        if gone:
             self._save()
         self._drop_fl_pending(person, device_id)
 
@@ -222,7 +273,7 @@ class NativeSync:
         day = record["day"] if record is not None else dt_util.now().date().isoformat()
         mine = self.fl_added.setdefault(person, {"day": day, "devices": {}})
         if mine.get("day") != day:
-            mine.update({"day": day, "devices": {}})
+            _new_day(mine, day)
         mine["devices"][device_id] = mine["devices"].get(device_id, 0) + minutes
         if record is not None:
             record["devices"][device_id] = record["devices"].get(device_id, 0) + minutes
@@ -241,6 +292,8 @@ class NativeSync:
         out."""
         if err is None:
             self.fl_pending = [e for e in self.fl_pending if e is not entry]
+            # Given: Hearth's until the device shows it (own_unshown), for a hold that starts meanwhile
+            self.fl_unshown.append({k: entry[k] for k in ("person", "device_id", "minutes", "base", "at")})
         elif refused_before_sent(err):
             self.fl_pending = [e for e in self.fl_pending if e is not entry]
             self._take_out_fl_bonus(entry)
@@ -268,6 +321,24 @@ class NativeSync:
         kept = [e for e in self.fl_pending if e.get("pending") or (e["person"], e["device_id"]) != (person, device_id)]
         if len(kept) != len(self.fl_pending):
             self.fl_pending = kept
+            self._save()
+
+    def _drop_shown_fl_bonuses(self) -> None:
+        """Each minute: Hearth's given bonuses a device shows now, or that it never showed within
+        POSSIBLY_GIVEN_WINDOW, are no longer waiting to show."""
+        if not self.fl_unshown:
+            return
+        now = dt_util.utcnow()
+        waiting = {
+            p: self.own_unshown(p) for p in {e["person"] for e in self.fl_unshown}
+        }
+        kept = [
+            e for e in self.fl_unshown
+            if waiting[e["person"]].get(e["device_id"])
+            and (at := _when(e.get("at"))) is not None and now - at < POSSIBLY_GIVEN_WINDOW
+        ]
+        if len(kept) != len(self.fl_unshown):
+            self.fl_unshown = kept
             self._save()
 
     def _confirm_fl_bonuses(self) -> None:
@@ -315,7 +386,7 @@ class NativeSync:
         Link extra time that waited for Hearth's own hold is tried again at once (a hold let go for bonus time)."""
         if self.detect():
             self.household.recompute()
-        if any(isinstance(r.get("fl_wait"), dict) or isinstance(r.get("sw_wait"), dict) for r in self._given.values()):
+        if any(isinstance(r.get(f), dict) for r in self._given.values() for f in ("fl_wait", "sw_wait", "fs_wait")):
             entry_task(self.hass, self.household.hub.entry.entry_id, self._retry_family_link(), "hearth extra time that waited")
 
     @callback
@@ -534,6 +605,7 @@ class NativeSync:
         await self._retry_family_link()
         # Family Link bonuses whose call failed or was cut off: confirmed by the device, or taken out
         self._confirm_fl_bonuses()
+        self._drop_shown_fl_bonuses()
         if not self.possibly_given:
             return
         now = dt_util.utcnow()
@@ -778,7 +850,10 @@ class NativeSync:
                 else:
                     record.pop("fl_wait", None)
             if fl_device is None and switch is None and not switch_only:
-                await self._give_family_safety(person, until, minutes, key[1], record, only=platform, bedtime=bedtime)
+                if await self._give_family_safety(person, until, minutes, key[1], record, only=platform, bedtime=bedtime):
+                    record["fs_wait"] = {"until": dt_util.as_utc(until).isoformat(), "only": platform}
+                else:
+                    record.pop("fs_wait", None)
             if fl_device is None and platform is None and not bedtime:
                 if await self._give_switches(person, until, key[1], record, only=switch):
                     record["sw_wait"] = {"until": dt_util.as_utc(until).isoformat(), "only": switch}
@@ -833,8 +908,10 @@ class NativeSync:
         from .enforce import WHY_SCHEDULE
 
         child = self.household.family_link_child(person)
-        if child is None or not self.hass.services.has_service(FL_DOMAIN, "add_time_bonus"):
+        if child is None:
             return False
+        if not self.hass.services.has_service(FL_DOMAIN, "add_time_bonus"):
+            return True  # Family Link not there (yet): waits, given once it is, until the extra time's end
         held = self.household.enforcement.held.get(f"{FAMILY_LINK}|{person}")
         hearth_holds = bool(held and DEVICES in held.items)
         added: dict[str, int] = {}
@@ -872,6 +949,11 @@ class NativeSync:
                 continue
             else:
                 bonus = max(1, min(1440, minutes - max(0, left)))
+            if self._fl_unsettled(person, info["device_id"]):
+                # A bonus of Hearth's there failed unsure or doesn't show yet: never a second one on top; tried again
+                # once it's confirmed (then the device's minutes cover it) or taken out
+                waiting = True
+                continue
             # Hearth's own before the call (saved): one whose answer is lost or that's cut off is still reset when the
             # extra time is taken back, never a parent's grant (begin_fl_bonus)
             intent = self.begin_fl_bonus(
@@ -889,6 +971,8 @@ class NativeSync:
                 # Shown on Hearth's page; Hearth's own holds are let go anyway
                 _LOGGER.warning("Hearth couldn't add Family Link bonus time on %s: %s", device.entity_id, err)
                 error = str(err)[:200]
+                # Tried again (a schema's refusal never would pass): one that may have gone out only after it's settled
+                waiting = waiting or not isinstance(err, (vol.Invalid, ServiceValidationError))
                 continue
             self.fl_bonus_settled(intent, None)
             self.household.enforcement.refresh_soon(device.entity_id)
@@ -896,6 +980,13 @@ class NativeSync:
         if added or error:
             self.household.enforcement.note(f"{FAMILY_LINK}|{person}", bonus_added=added, reason=why, error=error)
         return waiting
+
+    def _fl_unsettled(self, person: str, device_id: str) -> bool:
+        """A Family Link bonus of Hearth's on the device whose call is under way, failed unsure (fl_pending), or went
+        through but the device doesn't show yet (fl_unshown)."""
+        return any(
+            e.get("person") == person and e.get("device_id") == device_id for e in (*self.fl_pending, *self.fl_unshown)
+        )
 
     async def _retry_family_link(self) -> None:
         """Family Link extra time that waited (_give_family_link): given now to the devices that are free, the rest
@@ -912,7 +1003,7 @@ class NativeSync:
         now = dt_util.now()
         today = now.date().isoformat()
         for key, record in list(self._given.items()):
-            for field in ("fl_wait", "sw_wait"):
+            for field in ("fl_wait", "sw_wait", "fs_wait"):
                 wait = record.get(field)
                 if not isinstance(wait, dict):
                     continue
@@ -927,10 +1018,14 @@ class NativeSync:
                         waiting = await self._give_family_link(
                             key[0], minutes, key[1], record, only=wait.get("only"), bedtime=bool(wait.get("bedtime"))
                         )
+                    elif field == "fs_wait":
+                        waiting = await self._give_family_safety(
+                            key[0], until, minutes, key[1], record, only=wait.get("only"), retry=True
+                        )
                     else:
                         waiting = await self._give_switches(key[0], until, key[1], record, only=wait.get("only"))
-                except Exception:  # noqa: BLE001 - tried again next minute
-                    _LOGGER.exception("Hearth couldn't give extra time that waited")
+                except Exception as err:  # noqa: BLE001 - tried again next minute
+                    _LOGGER.warning("Hearth couldn't give extra time that waited (tried again next minute): %s", err)
                     continue
                 if self._given.get(key) is not record:
                     break  # taken back meanwhile
@@ -1145,34 +1240,47 @@ class NativeSync:
 
     async def _give_family_safety(
         self, person: str, until, minutes: int, why: str, record: dict[str, Any], only: str | None = None,
-        bedtime: bool = False,
-    ) -> None:
+        bedtime: bool = False, retry: bool = False,
+    ) -> bool:
         """Family Safety extra time (its experimental add_time_bonus) on the enforcer's platforms (Xbox, and Windows
         where the installed Family Safety takes it) whose allowance would block within [minutes]; [only]: that one
         platform, held by Hearth or not. Extra time replaces Hearth's own lock there; when Family Safety lets go of
         that lock for good (fs_hold_released), Hearth no longer holds the platform. A failure says Family Safety's
-        extra time is unavailable, isn't retried, and counts as not given. Extra time that runs past the platform's
+        extra time is unavailable. Says whether a platform waits: tried again each minute ([retry]: only the extra time,
+        never on a platform given it already) while Family Safety's add_time_bonus isn't there or its call failed (one
+        that may have gone out once it's no longer possibly given), until the extra time's end; a schema's refusal
+        isn't tried again. Extra time that runs past the platform's
         allowed hours today moves today's end of them too (_fs_move_cutoff): Microsoft's extra time doesn't lift them.
         [bedtime]: a bedtime lift on that platform: only its allowed hours are moved (its daily allowance still
         counts)."""
         enforcer = self._enforcer(person, FAMILY_SAFETY)
         if enforcer is None:
-            return
+            return False
         given: dict[str, Any] = {}
         moved: dict[str, str] = {}
         error = None
+        waiting = False
         bonus = self.hass.services.has_service(FS_DOMAIN, "add_time_bonus")
         for platform in (only,) if only is not None else enforcer.platforms:
             # Family Safety gives extra time on the Xbox and (a newer one) on Windows, never on Mobile
             if platform not in FS_BONUS_PLATFORMS:
                 continue
+            if retry and platform in record["platforms"]:
+                continue
             try:
-                if end := await self._fs_move_cutoff(person, enforcer.entity_id, platform, until, record, why):
+                if not retry and (
+                    end := await self._fs_move_cutoff(person, enforcer.entity_id, platform, until, record, why)
+                ):
                     moved[platform] = end
             except Exception as err:  # noqa: BLE001 - its extra time, and the other platform's, still go on
                 _LOGGER.info("Family Safety's allowed hours on %s for %s not moved: %s", platform, person, err)
                 error = f"Family Safety's allowed hours not moved: {err}"[:200]
-            if bedtime or not bonus or not self._fs_would_block(enforcer, platform, minutes):
+            if bedtime:
+                continue
+            if not bonus or self._fs_unsettled(person, platform):
+                waiting = True  # not there (yet), or a write of Hearth's there still possibly given
+                continue
+            if not self._fs_would_block(enforcer, platform, minutes):
                 continue
             data = {
                 **_fs_target(enforcer.entity_id),
@@ -1209,6 +1317,7 @@ class NativeSync:
                 # Provider errors are plain Exceptions too: the next platform goes on
                 _LOGGER.info("Family Safety extra time on %s for %s unavailable: %s", platform, person, err)
                 error = f"Family Safety extra time unavailable: {err}"[:200]
+                waiting = waiting or not isinstance(err, (vol.Invalid, ServiceValidationError))
                 continue
             self._given_settled(intent, None)
             self.household.enforcement.refresh_soon(enforcer.entity_id)
@@ -1228,6 +1337,7 @@ class NativeSync:
             self.household.enforcement.note(
                 f"{FAMILY_SAFETY}|{person}", extra_time=given, allowed_until=moved, reason=why, error=error
             )
+        return waiting
 
     def _cutoff_elsewhere(self, person: str, platform: str, record: dict[str, Any]) -> dict[str, Any] | None:
         """Another extra time of the person's today that moved the platform's allowed hours (its kept window)."""
@@ -1239,6 +1349,10 @@ class NativeSync:
             ),
             None,
         )
+
+    def _fs_unsettled(self, person: str, platform: str) -> bool:
+        """A Family Safety extra time write of Hearth's on the platform still possibly given (under way or watched)."""
+        return any(e.get("person") == person and e.get("platform") == platform for e in self.possibly_given)
 
     async def _fs_move_cutoff(
         self, person: str, entity_id: str, platform: str, until, record: dict[str, Any], why: str | None = None
@@ -1435,7 +1549,7 @@ class NativeSync:
                 )
                 back.append(platform)
                 self.household.enforcement.refresh_soon(entity_id)
-            except (HomeAssistantError, vol.Invalid) as err:  # put back at midnight anyway
+            except Exception as err:  # noqa: BLE001 - provider errors are plain Exceptions too; put back at midnight anyway
                 error = f"Family Safety's allowed hours left until midnight: {err}"[:200]
                 continue
             key = f"{entity_id}|{platform}|{weekday}"
@@ -1502,7 +1616,7 @@ class NativeSync:
                     self.hass, FS_DOMAIN, SET_INTERVALS, data, blocking=True, person=record["person"],
                     why="allowed_hours_back",
                 )
-            except (HomeAssistantError, vol.Invalid) as err:
+            except Exception as err:  # noqa: BLE001 - provider errors are plain Exceptions too (a timeout, a client error)
                 _LOGGER.info("Family Safety's allowed hours on %s not put back yet: %s", record["platform"], err)
                 record["failed_at"] = dt_util.utcnow().isoformat()
                 self.household.enforcement.note(
@@ -1839,6 +1953,14 @@ def _fs_window_data(
         "end_hour": end // 60,
         "end_minute": end % 60,
     }
+
+
+def _new_day(mine: dict[str, Any], day: str) -> None:
+    """A person's fl_added record starts a new day: the day before is kept as "before" (own_bonus counts it on a
+    device that still shows it after midnight)."""
+    before = {"day": mine.get("day"), "devices": dict(mine.get("devices") or {})}
+    mine.clear()
+    mine.update({"day": day, "devices": {}, "before": before})
 
 
 def _recent_moves(moved: Any) -> list[dict[str, Any]]:

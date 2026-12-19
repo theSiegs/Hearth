@@ -22,10 +22,10 @@ from custom_components.hearth.glance import household_glance
 from custom_components.hearth.pause import pause_of
 
 from test_client_contract import SAM_PHONE, _household as _phones_household, _phone_status
-from test_init import NONCE, _set_up
+from helpers.init import NONCE, _set_up
 from test_parent_pin import _adults
-from test_people import _household_with_sam
-from test_phones import _companion_app
+from helpers.people import _household_with_sam
+from helpers.phones import _companion_app
 from test_time_model import _call, _end
 
 SAM = "person.sam"
@@ -474,8 +474,8 @@ async def test_a_limit_reached_stays_held_while_the_sources_settle(
     from pytest_homeassistant_custom_component.common import async_capture_events, async_fire_time_changed
 
     from custom_components.hearth import household
-    from test_init import _post
-    from test_people import _tv_status
+    from helpers.init import _post
+    from helpers.people import _tv_status
 
     client, secret = await _household_with_sam(hass, hass_client_no_auth)
     reached = async_capture_events(hass, "hearth_budget_reached")
@@ -625,8 +625,8 @@ async def test_a_phone_filling_its_scope_never_blocks_hearth_or_the_others(
 async def test_a_tv_s_accessibility_service_off_is_told_once_after_a_while(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:
-    from test_init import _post as _tv_post
-    from test_people import _tv_status
+    from helpers.init import _post as _tv_post
+    from helpers.people import _tv_status
 
     client, secret = await _household_with_sam(hass, hass_client_no_auth)
     hub = _hub(hass)

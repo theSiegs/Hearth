@@ -17,7 +17,7 @@ from pytest_homeassistant_custom_component.common import async_capture_events
 
 from custom_components.hearth import act_as, mantel, parent_pin
 from custom_components.hearth.const import CONF_ROLES, DOMAIN
-from test_init import _set_up
+from helpers.init import _set_up
 
 ALEX, RIVER, SAM, KIT, JO = "person.alex", "person.river", "person.sam", "person.kit", "person.jo"
 PIN = "4711"

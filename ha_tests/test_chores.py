@@ -19,7 +19,7 @@ from custom_components.hearth.limits import MAX_BONUS, Limits
 from custom_components.hearth.todos import ADULT, Actor, ChoreError
 from custom_components.hearth.time_model import Raise
 from test_attention import _household, _press
-from test_phones import _options
+from helpers.phones import _options
 
 SAM_LIST = "todo.hearth_sam"
 ROBIN_LIST = "todo.hearth_robin"
@@ -520,6 +520,38 @@ async def test_the_old_chores_lists_are_brought_in(hass: HomeAssistant, hass_cli
     tasks = sorted((t["title"], t["reward"]["minutes"], t["reward"]["pool"], t["repeat"]["kind"]) for t in _book(hass).tasks.values())
     assert tasks == [("Bed", 10, "video", "once"), ("Dishes", 30, "video", "once")]
     assert _book(hass).imports == []
+
+
+async def test_an_old_chores_list_not_readable_yet_is_tried_again_and_only_a_gone_one_is_passed_over(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
+) -> None:
+    """Unavailable or unknown (Home Assistant would skip it and answer nothing), or no state yet while it's in the
+    entity registry (its integration not loaded): kept and tried again. No state and not registered: gone."""
+    from homeassistant.helpers import entity_registry as er
+
+    await _kids(hass, hass_client_no_auth)
+    async_mock_service(
+        hass, "todo", "get_items",
+        response={"todo.sam_chores": {"items": [{"uid": "1", "summary": "Dishes +30", "status": "needs_action"}]}},
+        supports_response=SupportsResponse.ONLY,
+    )
+    book = _book(hass)
+    er.async_get(hass).async_get_or_create("todo", "local_todo", "late", suggested_object_id="late_chores")
+    book.queue_imports([
+        {"person": "person.sam", "todo": "todo.sam_chores", "group": "video", "minutes": 10},
+        {"person": "person.sam", "todo": "todo.late_chores", "group": "video", "minutes": 10},
+        {"person": "person.sam", "todo": "todo.gone_chores", "group": "video", "minutes": 10},
+    ])
+    for state in ("unavailable", "unknown"):
+        hass.states.async_set("todo.sam_chores", state)
+        await book.async_import()
+        assert [r["todo"] for r in book.imports] == ["todo.sam_chores", "todo.late_chores"]
+    assert book.tasks == {} or all(t["title"] != "Dishes" for t in book.tasks.values())
+    # Back: brought in, no restart
+    hass.states.async_set("todo.sam_chores", "1")
+    await book.async_import()
+    assert [r["todo"] for r in book.imports] == ["todo.late_chores"]
+    assert any(t["title"] == "Dishes" and t["reward"]["minutes"] == 30 for t in book.tasks.values())
 
 
 def test_chore_minutes_fold_into_the_bonus_and_are_capped(hass: HomeAssistant) -> None:

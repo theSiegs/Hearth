@@ -20,7 +20,7 @@ from pytest_homeassistant_custom_component.common import async_capture_events
 
 from custom_components.hearth import voice_may
 from custom_components.hearth.const import CONF_ROLES, DOMAIN
-from test_init import _set_up
+from helpers.init import _set_up
 
 ALEX, SAM, JO = "person.alex", "person.sam", "person.jo"
 ALEX_USER = "alex-user-id"
@@ -86,14 +86,17 @@ async def test_a_login_skips_the_floor_and_a_voice_id_needs_it(hass: HomeAssista
     login = await _ask(hass, person=ALEX, source="login", confidence=0.1, action=MEDIUM)
     assert login["allowed"] and login["role"] == "adult" and login["run_as_user_id"] == ALEX_USER
     low = await _ask(hass, person=ALEX, confidence=0.5, action=MEDIUM)
-    # Below the floor: unrecognised, the household's strictest role (a kid), and a hint (level 1) is short of 2
-    assert not low["allowed"] and low["role"] == "kid" and low["reason"] == "level_too_low"
+    # Below the floor: unrecognised; a voice naming an adult is an unknown speaker, and a thermostat is serious
+    assert not low["allowed"] and low["role"] == "unknown" and low["reason"] == "serious" and low["enforced"]
     assert (low["level"], low["level_needed"], low["speaker"], low["step_up"]) == (1, 2, "household", "phone")
     assert low["run_as_user_id"] is None
+    # A kid's voice below the floor: a likely kid, kid rules (a hint, level 1, is short of 2)
+    sam = await _ask(hass, person=SAM, confidence=0.5, action=MEDIUM)
+    assert (sam["role"], sam["reason"], sam["enforced"]) == ("kid", "level_too_low", False)
     # The default source is a voice id; the floor follows the risk (medium 0.8, high 0.9)
     assert (await _ask(hass, person=ALEX, confidence=0.8, action=MEDIUM))["allowed"]
     high = await _ask(hass, person=ALEX, confidence=0.85, action=HIGH)
-    assert high["reason"] == "below_threshold" and high["step_up"] is None
+    assert (high["role"], high["reason"], high["step_up"], high["enforced"]) == ("unknown", "serious", "phone", True)
     # At the floor a voice is level 2; high needs 3: "do it on your phone", and no spoken confirm passes it
     voiced = await _ask(hass, person=ALEX, confidence=0.9, action=HIGH)
     assert _answer(voiced) == (False, "phone") and voiced["reason"] == "level_too_low"
@@ -122,23 +125,27 @@ async def test_a_person_s_own_floor(hass: HomeAssistant) -> None:
         ({}, "unknown_speaker"),
         ({"person": ALEX, "source": "room_owner", "confidence": 0.99}, "weak_source"),
         ({"person": ALEX, "source": "none"}, "weak_source"),
-        ({"person": ALEX, "confidence": 0.3}, "below_threshold"),
         ({"person": None, "source": "login"}, "unknown_speaker"),
     ],
 )
 async def test_no_identity_is_the_household_s_strictest_role_or_a_guest(hass: HomeAssistant, data, reason) -> None:
-    # Whereabouts didn't say: every member could have spoken, so kid rules (who's home doesn't matter)
+    # Whereabouts didn't say: every member could have spoken, so it fails closed to kid rules (who's home doesn't
+    # matter); a room's owner is no voice: an adult's room says nothing
     await _hearth(hass, home=(ALEX,), voice=_everyone_on())
     response = await _ask(hass, action=HIGH, **data)
     assert (response["role"], _answer(response), response["reason"]) == ("kid", (False, None), reason)
     assert response["run_as_user_id"] is None and response["would_allow"] is False
     assert response["speaker"] == "household" and response["level_needed"] == 3
-    # The household, only Alex could have spoken: adult rules, but high needs level 3
-    response = await _ask(hass, action=HIGH, unrecognised="household", could_be=[ALEX], **data)
-    assert (response["role"], _answer(response), response["reason"]) == ("adult", (False, "phone"), "level_too_low")
-    assert response["run_as_user_id"] is None
-    # Sam could have too: the strictest, kid; nobody with a role among them: every member's
-    assert (await _ask(hass, action=HIGH, unrecognised="household", could_be=[ALEX, SAM], **data))["role"] == "kid"
+    # The household, an adult could have spoken (Alex only, or Alex and Sam): an unknown speaker, and high risk
+    # needs a known adult: "do it on your phone", enforced
+    for could_be in ([ALEX], [ALEX, SAM]):
+        response = await _ask(hass, action=HIGH, unrecognised="household", could_be=could_be, **data)
+        assert (response["role"], _answer(response), response["reason"], response["enforced"]) == (
+            "unknown", (False, "phone"), "serious", True
+        )
+        assert response["run_as_user_id"] is None
+    # Only Sam could have: a likely kid; nobody with a role among them: every member's, the strictest
+    assert (await _ask(hass, action=HIGH, unrecognised="household", could_be=[SAM], **data))["role"] == "kid"
     assert (await _ask(hass, action=HIGH, unrecognised="household", could_be=[JO], **data))["role"] == "kid"
     # A guest, as Whereabouts says: guest rules
     response = await _ask(hass, action=MEDIUM, unrecognised="guest", **data)
@@ -319,7 +326,7 @@ async def test_the_event_and_the_log_line_and_nothing_changes(hass: HomeAssistan
     assert len(response["policy_version"]) == 12
     assert set(response) == {
         "allowed", "step_up", "run_as_user_id", "reason", "role", "risk", "mode", "would_allow", "decision_id",
-        "policy_version", "level", "level_needed", "speaker", "enforced",
+        "policy_version", "level", "level_needed", "speaker", "enforced", "ready", "contract",
     }
     [event] = events
     assert event.data["response"] == response
@@ -351,8 +358,9 @@ def test_the_policy_defaults_and_its_version() -> None:
 
 
 async def test_a_passed_assure_raises_a_voice_for_screen_time_only(hass: HomeAssistant) -> None:
-    """A whereabouts.assure check for kids_limits that passed out of shadow mode makes a recognised voice level 3 for
-    screen time (an adult's extra time by voice); a shadow one, another purpose, an old one or another action don't."""
+    """A whereabouts.assure check for kids_limits that passed out of shadow mode, of the speaker's own voice, makes a
+    recognised voice level 3 for screen time (an adult's extra time by voice); a shadow one, another purpose or
+    person, one that doesn't say, an old one or another action don't."""
     await _hearth(hass, home=(ALEX, SAM), voice=_everyone_on())
 
     def assurance(check_id: str, **result) -> None:
@@ -374,7 +382,11 @@ async def test_a_passed_assure_raises_a_voice_for_screen_time_only(hass: HomeAss
     assurance("a2", shadow=True)
     assurance("a3", ok=False)
     assurance("a4", purpose="security")
-    for check_id in ("a2", "a3", "a4", "nope"):
+    # Another person's check, or one that doesn't say whose or for what, never counts
+    assurance("a5", person="person.river")
+    assurance("a6", person=None)
+    hass.bus.async_fire(voice_may.ASSURANCE_EVENT, {"id": "a7", "ok": True, "shadow": False, "person": ALEX})
+    for check_id in ("a2", "a3", "a4", "a5", "a6", "a7", "nope"):
         response = await ask(check_id)
         assert (_answer(response), response["level"]) == ((False, "phone"), 2), check_id
     # Not screen time: an assure never raises an alarm disarm
@@ -444,3 +456,99 @@ async def test_without_the_kid_blocked_label_only_an_adult_may(hass: HomeAssista
     assert (kid["allowed"], kid["reason"], kid["enforced"]) == (False, "not_ready", True)
     adult = await _ask(hass, person=ALEX, source="login", **lamp)
     assert (adult["allowed"], adult["enforced"]) == (True, False)
+
+
+async def test_known_or_likely_kids_are_blocked_unknown_speakers_do_everyday_things(hass: HomeAssistant) -> None:
+    """T-170 (owner, 2026-12-18): a known or likely kid is held to the kids' rule as before; an unknown speaker (an
+    adult could have spoken, Whereabouts says) does everyday things, and serious ones need a known adult; a known adult
+    as before. Whereabouts not saying fails closed to kid rules."""
+    await _hearth(hass, home=(), voice=_everyone_on())
+    lr.async_get(hass).async_create("Voice everyday")
+    registry = er.async_get(hass)
+
+    def add(entity_id: str, labels=(), attrs=None) -> None:
+        domain, object_id = entity_id.split(".")
+        entry = registry.async_get_or_create(domain, "demo", object_id, suggested_object_id=object_id)
+        registry.async_update_entity(entry.entity_id, labels=set(labels))
+        hass.states.async_set(entry.entity_id, "off", attrs or {})
+
+    add("switch.floor", labels=("kid_blocked", "voice_everyday"))
+    add("switch.fireplace", labels=("kid_blocked",))
+    add("fan.kitchen")
+    add("light.kitchen")
+    add("lock.front")
+    add("cover.garage", attrs={"device_class": "garage"})
+    add("climate.hall")
+
+    def on(entity_id: str, action: str = "homeassistant.turn_on") -> dict:
+        return {"action": action, "entity_ids": [entity_id]}
+
+    floor, fire, fan, light = on("switch.floor"), on("switch.fireplace"), on("fan.kitchen"), on("light.kitchen")
+    lock, garage = on("lock.front", "lock.unlock"), on("cover.garage", "cover.open_cover")
+    thermostat = on("climate.hall", "climate.set_temperature")
+    alarm = {"action": HIGH}
+    more_time = {"action": "hearth.add_time"}
+
+    def cell(response: dict) -> tuple:
+        return response["role"], response["allowed"], response["step_up"], response["reason"], response["enforced"]
+
+    # A known adult: as before
+    adult = {"person": ALEX, "source": "login"}
+    for ask in (floor, fire, fan, lock, garage, thermostat):
+        assert cell(await _ask(hass, **adult, **ask)) == ("adult", True, None, "allowed", False), ask
+    # A known kid: as before (the floor and the fireplace refused by the kids' rule, enforced; locks allowed)
+    kid = {"person": SAM, "source": "login"}
+    for ask in (floor, fire):
+        assert cell(await _ask(hass, **kid, **ask)) == ("kid", False, None, "kid_blocked", True), ask
+    for ask in (fan, lock, garage):
+        assert cell(await _ask(hass, **kid, **ask)) == ("kid", True, None, "allowed", False), ask
+
+    # A likely kid: only kids could have spoken, or a kid's voice below the floor
+    for likely in ({"unrecognised": "household", "could_be": [SAM]}, {"person": SAM, "confidence": 0.5}):
+        for ask in (floor, fire):
+            response = await _ask(hass, **likely, **ask)
+            assert cell(response)[:2] == ("kid", False) and response["reason"] == "kid_blocked", (likely, ask)
+            assert response["enforced"] and not response["would_allow"]
+        # Anything else as before for a kid at level 0 or 1: medium needs level 2 (log only)
+        response = await _ask(hass, **likely, **fan)
+        assert cell(response) == ("kid", False, "phone", "level_too_low", False), likely
+        assert cell(await _ask(hass, **likely, **light))[:3] == ("kid", True, None), likely
+
+    # An unknown speaker: an adult could have spoken (an adult and a kid, or Whereabouts naming nobody it can rule out)
+    for unknown in (
+        {"unrecognised": "household", "could_be": [ALEX, SAM]},
+        {"unrecognised": "household", "could_be": [ALEX, SAM, JO]},
+        {"could_be": [ALEX]},
+    ):
+        # Everyday: the floor (kid_blocked, but voice_everyday), a fan, a light, at level 0
+        for ask in (floor, fan, light):
+            response = await _ask(hass, **unknown, **ask)
+            assert cell(response) == ("unknown", True, None, "unknown_speaker", False), (unknown, ask)
+            assert (response["level"], response["would_allow"], response["speaker"]) == (0, True, "household")
+            assert response["level_needed"] == 0 or ask is light
+        # kid_blocked and not everyday: refused, enforced
+        response = await _ask(hass, **unknown, **fire)
+        assert cell(response) == ("unknown", False, None, "kid_blocked", True), unknown
+        assert response["would_allow"] is False
+        # Serious: needs a known adult, "do it on your phone", enforced
+        for ask in (lock, garage, thermostat, alarm):
+            response = await _ask(hass, **unknown, **ask)
+            assert cell(response) == ("unknown", False, "phone", "serious", True), (unknown, ask)
+            assert response["would_allow"] is False and response["level_needed"] >= 2
+        # Screen time: an adult decides, as for a kid
+        response = await _ask(hass, **unknown, **more_time)
+        assert cell(response) == ("unknown", False, "approval", "unknown_speaker", False), unknown
+
+    # A voice id naming an adult below the floor: an unknown speaker too
+    response = await _ask(hass, person=ALEX, confidence=0.5, **floor)
+    assert cell(response) == ("unknown", True, None, "below_threshold", False)
+    assert cell(await _ask(hass, person=ALEX, confidence=0.5, **lock))[:4] == ("unknown", False, "phone", "serious")
+
+    # Whereabouts didn't say (nobody named, no could_be): fails closed to kid rules, as before
+    for unsaid in ({}, {"source": "none"}, {"unrecognised": "household"}, {"person": ALEX, "source": "room_owner"}):
+        response = await _ask(hass, **unsaid, **floor)
+        assert cell(response)[:2] == ("kid", False) and response["reason"] == "kid_blocked", unsaid
+        assert response["enforced"]
+    # A guest, as Whereabouts says: as before (low only, the kids' rule)
+    assert cell(await _ask(hass, unrecognised="guest", **floor))[:4] == ("guest", False, None, "kid_blocked")
+    assert cell(await _ask(hass, unrecognised="guest", **fan))[:3] == ("guest", False, None)

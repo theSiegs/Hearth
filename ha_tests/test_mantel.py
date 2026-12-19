@@ -25,7 +25,7 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 from custom_components.hearth import adult_offer, async_remove_config_entry_device, mantel, parent_pin
 from custom_components.hearth.const import DOMAIN, KIND_MOBILE, KIND_PANEL, KIND_TV
 from custom_components.hearth.hub import pin_lockout
-from test_init import _set_up
+from helpers.init import _set_up
 
 PANEL_ID = "panel-0123456789ab"
 OTHER_ID = "panel-ba9876543210"
@@ -418,8 +418,19 @@ async def test_mantel_s_panel_logins_are_never_offered_as_an_adult(hass: HomeAss
     other.add_to_hass(hass)
     assert adult_offer.device_login(hass, hub, jordan) == "a Glint Panel"
     assert adult_offer.qualifying_person(hass, hub, jordan) is None
-    # A token named as one of Mantel's panel devices
+    # Mantel's options cleared, or Mantel taken out: a login once seen as a panel's stays a device's
     hass.config_entries.async_update_entry(other, options={})
+    assert adult_offer.device_login(hass, hub, jordan) == "a Glint Panel"
+    assert await hass.config_entries.async_remove(other.entry_id)
+    assert adult_offer.qualifying_person(hass, hub, jordan) is None
+    await hub.adult_offers.async_flush()
+    hub.adult_offers.panels = []
+    await hub.adult_offers.async_load()
+    assert adult_offer.device_login(hass, hub, jordan) == "a Glint Panel"  # kept across a restart
+    # A token named as one of Mantel's panel devices (a household that never saw that panel's login)
+    hub.adult_offers.panels = []
+    other = MockConfigEntry(domain=mantel.MANTEL, title="Mantel", options={})
+    other.add_to_hass(hass)
     assert adult_offer.device_login(hass, hub, jordan) is None
     dr.async_get(hass).async_get_or_create(
         config_entry_id=other.entry_id, identifiers={(mantel.MANTEL, f"panel:{PANEL_ID}")}, name="Hall panel"
@@ -432,7 +443,7 @@ async def test_mantel_s_panel_logins_are_never_offered_as_an_adult(hass: HomeAss
 
 
 async def test_deleting_hearth_takes_the_role_labels_off_the_people_only(hass: HomeAssistant) -> None:
-    from test_init import _set_up
+    from helpers.init import _set_up
 
     entities = er.async_get(hass)
     alex = entities.async_get_or_create("person", "person", "alex", suggested_object_id="alex").entity_id

@@ -29,9 +29,9 @@ from custom_components.hearth.glint_agent import (
     parse_time,
 )
 
-from test_init import NONCE, _set_up
+from helpers.init import NONCE, _set_up
 from test_parent_pin import _adults
-from test_phones import _options
+from helpers.phones import _options
 
 GLINT = "com.thesiegs.glint"
 CLIENT = {"id": GLINT, "version": "2026.11.15", "contract": 3, "companions": [f"{GLINT}.phone"]}

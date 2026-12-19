@@ -16,9 +16,9 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth import fs_site_list
 from custom_components.hearth.const import DOMAIN
-from test_enforce import _add_enforcer
+from helpers.enforce import _add_enforcer
 from test_schedule import URL, YEAR, _at, _set_up, _tick, settled  # noqa: F401 - the fixture
-from test_sources import _option
+from helpers.sources import _option
 
 FS = "microsoft_family_safety"
 SAM_FS = "sensor.sam_xbox_screen_time"

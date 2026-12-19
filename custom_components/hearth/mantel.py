@@ -25,12 +25,13 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
-from homeassistant.exceptions import ServiceValidationError, Unauthorized
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .auth import SYSTEM, async_check_tier
 from . import parent_pin
 from .act_as import mint_token
 from .const import DOMAIN, SIGNAL_PEOPLE
@@ -204,8 +205,7 @@ def async_register_services(hass: HomeAssistant) -> None:
     """hearth.kids_time: kid_time.kids_document, for calls with no user only (Mantel's)."""
 
     async def kids_time(call: ServiceCall) -> ServiceResponse:
-        if call.context.user_id is not None:
-            raise Unauthorized(context=call.context)
+        await async_check_tier(hass, call.context, SYSTEM)
         from .kid_time import kids_document
 
         entries = hass.config_entries.async_loaded_entries(DOMAIN)

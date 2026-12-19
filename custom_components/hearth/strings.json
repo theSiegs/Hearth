@@ -467,9 +467,17 @@
       "name": "Kid may control",
       "description": "Which of these entities a kid may act on, by the household's one kids' controls rule: everything except Hearth's and the screen-time integrations' own, anything labelled kid_blocked (on the entity, its device or its area), and scenes, groups, scripts and automations that would act on those. Refuses everything while the kid_blocked label doesn't exist. Changes nothing.",
       "fields": {
+        "entity_ids": {
+          "name": "Entity ids",
+          "description": "Another name for entity_id, as hearth.voice_may calls it."
+        },
         "entity_id": {"name": "Entities", "description": "The entities a screen would offer a kid."},
         "action": {"name": "Action", "description": "Optional: the service to call, as domain.service."}
       }
+    },
+    "assurance_table": {
+      "name": "Assurance table",
+      "description": "The assurance levels and what each kind of action needs, by role, with the voice floors as set now, for assistants and access control to read instead of copying. Changes nothing."
     },
     "may_act_as": {
       "name": "May act as",
@@ -482,7 +490,8 @@
         "actor_source": {"name": "Actor source", "description": "How the actor was found: login, voice_id, whereabouts or none."},
         "confidence": {"name": "Confidence", "description": "How sure a voice id or Whereabouts is, 0 to 1."},
         "panel_person": {"name": "Panel's person", "description": "The panel's own person, if any."},
-        "step_up_token": {"name": "Step-up token", "description": "The token a passed Parent PIN check answered."}
+        "step_up_token": {"name": "Step-up token", "description": "The token a passed Parent PIN check answered."},
+        "unrecognised": {"name": "Unrecognised", "description": "From Whereabouts for a voice nobody named: guest or household."}
       }
     },
     "glint_ask": {
@@ -517,8 +526,16 @@
     },
     "voice_may": {
       "name": "Voice may",
-      "description": "Whether a voice action may run, for a voice assistant (Mantel) to log before a medium or high risk action. Log only: nothing is enforced and nothing changes. Answers allowed, a step up (confirm or approval), the role and risk, and what the answer would be with the person's voice as permission. Administrators and calls with no user only.",
+      "description": "Whether a voice action may run, for a voice assistant (Mantel) to log before a medium or high risk action. Nothing changes here; the caller refuses an answer marked enforced that isn't allowed. Answers allowed, a step up (confirm or approval), the role and risk, and what the answer would be with the person's voice as permission. Administrators and calls with no user only.",
       "fields": {
+        "actor": {
+          "name": "Actor",
+          "description": "Another name for person, as hearth.may_act_as calls it."
+        },
+        "actor_source": {
+          "name": "Actor source",
+          "description": "Another name for source, as hearth.may_act_as calls it."
+        },
         "action": {"name": "Action", "description": "The action to run, as domain.service."},
         "person": {"name": "Person", "description": "Who the assistant thinks is speaking, if anyone."},
         "confidence": {"name": "Confidence", "description": "How sure the voice id is, 0 to 1."},
@@ -528,7 +545,10 @@
         "satellite": {"name": "Satellite", "description": "The voice satellite asked on."},
         "turn_id": {"name": "Turn id", "description": "The caller's id of the turn, echoed in the event."},
         "utterance_id": {"name": "Utterance id", "description": "The caller's id of the utterance, echoed in the event."},
-        "shadow": {"name": "Shadow", "description": "The caller only shadows the action (voice_may never changes anything anyway)."}
+        "shadow": {"name": "Shadow", "description": "The caller only shadows the action (voice_may never changes anything anyway)."},
+        "unrecognised": {"name": "Unrecognised", "description": "From Whereabouts for a voice nobody named: guest or household."},
+        "could_be": {"name": "Could be", "description": "From Whereabouts for a voice nobody named: the people who could have spoken. Only kids among them: kid rules; an adult among them: an unknown speaker (everyday things only)."},
+        "assure_id": {"name": "Assurance id", "description": "A whereabouts.assure check's id; Hearth reads its result from the whereabouts_assurance event."}
       }
     },
     "pause": {
@@ -1497,6 +1517,10 @@
       "name": "Give bonus time",
       "description": "Bonus time today: adds minutes to daily time, with no category. The kid may spend it anywhere, minutes past a category's limit included (one bonus shared by every category). Ends at midnight. Family Link, Family Safety and the Switch get as much where they would stop sooner.",
       "fields": {
+        "device": {
+          "name": "Device",
+          "description": "Optional: only on this device of theirs (a target id), as add_bonus's device. Its id undoes just it."
+        },
         "person": {
           "name": "Person",
           "description": "One person."
@@ -1557,6 +1581,10 @@
           "name": "Category",
           "description": "The category's id: games, youtube, or one of your own."
         },
+        "group": {
+          "name": "Group",
+          "description": "The same as category (one or the other)."
+        },
         "minutes": {
           "name": "By minutes",
           "description": "Raise the limit by this many minutes (negative lowers it)."
@@ -1590,6 +1618,10 @@
         "category": {
           "name": "Category",
           "description": "The category's id."
+        },
+        "group": {
+          "name": "Group",
+          "description": "The same as category (one or the other)."
         }
       }
     },
@@ -1755,6 +1787,14 @@
     }
   },
   "issues": {
+    "part_failed": {
+      "title": "Hearth can't work out {part}",
+      "description": "Hearth couldn't work out {part} for the last three minutes. Everything else goes on: the other people's time and holds are worked out as usual, and a person whose time can't be worked out keeps their last time and holds. The details are in Home Assistant's log (Settings, System, Logs, search for Hearth). This message goes away by itself the first minute it works again."
+    },
+    "provider_missing": {
+      "title": "{provider} isn't there for Hearth",
+      "description": "Hearth can't hold or let go of kids' devices through {provider}: its action {service} isn't there. It was looked for since Home Assistant started more than 10 minutes ago, so {provider} isn't installed, didn't load, or is an older version. Hearth keeps trying every 30 seconds, and this message goes away by itself once a call goes through. Check {provider} in Settings, Devices and services, or take it out of Hearth's settings if the household doesn't use it any more."
+    },
     "tv_profile_keys": {
       "title": "Pick the kids' TV profiles again",
       "description": "Hearth used to map TV profiles by their number ({keys}), but each TV numbers its profiles itself: the same number is a different kid on each TV, so one kid could get another's limits. Those mappings are no longer used. Open Hearth's page (Devices, TV profiles) or Hearth's Configure menu and pick whose each profile is. Profiles are now listed by name, one choice for every TV. Removing or replacing the old entries clears this message."

@@ -11,9 +11,9 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth.app_limits import base_slug, plain_name
 from test_app_blocks import CHILD, FAMILY_LINK, GAME, _call, _household, _lists, _recompute, settled  # noqa: F401
-from test_enforce import FAMILY_SAFETY
-from test_people import _household_with_sam
-from test_sources import _option
+from helpers.enforce import FAMILY_SAFETY
+from helpers.people import _household_with_sam
+from helpers.sources import _option
 
 SAM = "person.sam"
 ROBLOX = "com.roblox.client"

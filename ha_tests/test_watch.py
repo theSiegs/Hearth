@@ -12,8 +12,8 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.watch import channel_id_of, clean_word, video_id_of
-from test_init import TV_ID, _post
-from test_people import KID, _household_with_sam, _tv_status
+from helpers.init import TV_ID, _post
+from helpers.people import KID, _household_with_sam, _tv_status
 
 VIDEO = "aBcDeFgHiJk"
 CHANNEL = "UC" + "x" * 22

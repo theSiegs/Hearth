@@ -14,9 +14,9 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.glance import app_name_guess, grant_word, household_glance, news_key, person_glance
-from test_init import NONCE, PHONE_ID, _post
-from test_people import _household_with_sam, _today
-from test_sources import _option
+from helpers.init import NONCE, PHONE_ID, _post
+from helpers.people import _household_with_sam, _today
+from helpers.sources import _option
 
 
 

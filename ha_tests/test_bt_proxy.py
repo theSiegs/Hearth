@@ -17,7 +17,7 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 from custom_components.hearth.bt_proxy import clean_report
 from custom_components.hearth.const import DOMAIN
 
-from test_init import STATUS, TV_ID, _pair, _post, _set_up
+from helpers.init import STATUS, TV_ID, _pair, _post, _set_up
 
 KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 MAC = "02:00:5e:10:00:01"

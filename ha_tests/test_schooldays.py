@@ -8,8 +8,8 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.schooldays import SchoolDays, by_rule, parse_dates, SchoolDaysConfig
-from test_people import _household_with_sam
-from test_sources import _option
+from helpers.people import _household_with_sam
+from helpers.sources import _option
 
 MONDAY = date(2026, 10, 26)
 SATURDAY = date(2026, 10, 24)
@@ -51,6 +51,8 @@ async def test_the_order(hass: HomeAssistant) -> None:
     assert school.decide(date(2026, 10, 27)) == (False, "entity")
     hass.states.async_set("input_select.day_type", "unavailable")
     assert school.decide(date(2026, 10, 27)) == (True, "rule")  # passed on
+    hass.states.async_set("input_select.day_type", "unknown")
+    assert school.decide(date(2026, 10, 27)) == (True, "rule")  # no answer either, never "not a school day"
 
 
 async def test_a_calendar_of_days_off(hass: HomeAssistant) -> None:

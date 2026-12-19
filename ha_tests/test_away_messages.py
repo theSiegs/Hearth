@@ -173,7 +173,7 @@ async def test_messaging_s_limit_out_and_apart_opens_messages_only(
 async def test_school_time_keeps_messages_paused(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:
-    from test_sources import _option
+    from helpers.sources import _option
     from test_messaging import FAMILY_LINK
 
     calls = await sam_out_of_time(hass, hass_client_no_auth, freezer)

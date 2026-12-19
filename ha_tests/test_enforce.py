@@ -15,45 +15,29 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 from custom_components.hearth import enforce
 from custom_components.hearth.const import DOMAIN
 from custom_components.hearth.enforce import essential, hours_to_midnight
-from test_init import _video_apps
-from test_people import _household_with_sam
-from test_sources import _option
-
-FAMILY_LINK = "sensor.sam_family_link_daily_screen_time"
-FAMILY_SAFETY = "sensor.sam_family_safety_account_info"
-
-
-@pytest.fixture(autouse=True)
-def settled(monkeypatch):
-    """Tests don't wait out the minutes after a start in which nothing is let go."""
-    monkeypatch.setattr(enforce, "SETTLE", timedelta(0))
-
-
-async def _budget(hass: HomeAssistant, group: str, minutes: int) -> None:
-    await hass.services.async_call(
-        DOMAIN, "set_budget", {"person": "person.sam", "group": group, "minutes": minutes}, blocking=True
-    )
-    await hass.async_block_till_done()
-
-
-async def _bonus(hass: HomeAssistant, group: str, minutes: int) -> None:
-    await hass.services.async_call(
-        DOMAIN, "add_bonus", {"person": "person.sam", "group": group, "minutes": minutes}, blocking=True
-    )
-    await hass.async_block_till_done()
-
-
-async def _add_enforcer(hass: HomeAssistant, raw: dict) -> None:
-    """An enforcer straight into the options (a typed-in Family Safety account id, which the form's entity picker
-    doesn't take)."""
-    entry = hass.config_entries.async_entries(DOMAIN)[0]
-    enforce_list = [e for e in entry.options.get("enforce", []) if e.get("person") != raw["person"]] + [raw]
-    hass.config_entries.async_update_entry(entry, options={**entry.options, "enforce": enforce_list})
-    await hass.async_block_till_done()
-
-
-def _family_link(hass: HomeAssistant):
-    return async_mock_service(hass, "familylink", "pause_app"), async_mock_service(hass, "familylink", "resume_app")
+from helpers.init import _video_apps
+from helpers.people import _household_with_sam
+from helpers.sources import _option
+from helpers.enforce import (  # noqa: F401 - moved there; re-exported for the tests that import them here
+    FAMILY_LINK,
+    FAMILY_SAFETY,
+    settled,
+    _budget,
+    _bonus,
+    _add_enforcer,
+    _family_link,
+    _older_family_safety,
+    _family_safety_apps,
+    NINTENDO_LIMIT,
+    NINTENDO_SUSPEND,
+    NINTENDO_MODE,
+    _nintendo_switch,
+    _nintendo_services,
+    _pause,
+    _pause_end,
+    FL_DAILY_LIMIT_SWITCH,
+    _family_link_lock_setup,
+)
 
 
 async def test_family_link_pauses_the_group_s_apps_and_resumes_them(
@@ -225,35 +209,6 @@ def test_a_platform_s_own_groups_are_read_only_for_its_chosen_platforms() -> Non
     assert e.platform_groups == () and e.groups_on("Xbox") == e.groups
 
 
-def _older_family_safety(hass: HomeAssistant) -> tuple[list[ServiceCall], list[ServiceCall]]:
-    """Family Safety before entity_id and until: account_id and duration_hours only."""
-    locked: list[ServiceCall] = []
-    unlocked: list[ServiceCall] = []
-
-    async def lock(call: ServiceCall) -> None:
-        locked.append(call)
-
-    async def unlock(call: ServiceCall) -> None:
-        unlocked.append(call)
-
-    platform = vol.In(["Windows", "Xbox", "Mobile"])
-    hass.services.async_register(
-        "microsoft_family_safety",
-        "lock_platform",
-        lock,
-        schema=vol.Schema(
-            {vol.Required("account_id"): str, vol.Required("platform"): platform, vol.Optional("duration_hours"): int}
-        ),
-    )
-    hass.services.async_register(
-        "microsoft_family_safety",
-        "unlock_platform",
-        unlock,
-        schema=vol.Schema({vol.Required("account_id"): str, vol.Required("platform"): platform}),
-    )
-    return locked, unlocked
-
-
 async def test_an_older_family_safety_is_called_as_before(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
 ) -> None:
@@ -312,15 +267,6 @@ async def test_an_unlock_with_nothing_left_to_undo_is_fine(
     assert "family_safety" not in held.attributes or held.attributes["family_safety"]["error"] is None
 
 
-def _family_safety_apps(hass: HomeAssistant):
-    async_mock_service(hass, "microsoft_family_safety", "lock_platform")
-    async_mock_service(hass, "microsoft_family_safety", "unlock_platform")
-    return (
-        async_mock_service(hass, "microsoft_family_safety", "pause_app"),
-        async_mock_service(hass, "microsoft_family_safety", "resume_app"),
-    )
-
-
 async def test_a_group_s_xbox_apps_are_paused_through_family_safety(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
 ) -> None:
@@ -343,6 +289,55 @@ async def test_a_group_s_xbox_apps_are_paused_through_family_safety(
 
     await _bonus(hass, "video", 30)
     assert [c.data for c in resumed] == [{"entity_id": FAMILY_SAFETY, "apps": ["x:videoapp"]}]
+
+
+async def test_family_safety_slow_or_down_never_holds_up_family_link_s_hold(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
+) -> None:
+    """Family Safety may wait minutes per call while Microsoft is down: its holds run in a lane of their own."""
+    import asyncio
+
+    release = asyncio.Event()
+    fs_calls: list[ServiceCall] = []
+
+    async def hanging(call: ServiceCall):
+        fs_calls.append(call)
+        await release.wait()
+
+    for name in ("lock_platform", "unlock_platform", "pause_app", "resume_app"):
+        hass.services.async_register("microsoft_family_safety", name, hanging)
+    fl_paused, _ = _family_link(hass)
+    hass.states.async_set(FAMILY_SAFETY, "Sam", {"user_id": 123456})
+    await _household_with_sam(hass, hass_client_no_auth)
+    await _video_apps(hass, ["com.example.video"])
+    await _option(
+        hass, "enforce", {"person": "person.sam", "family_safety": FAMILY_SAFETY, "family_link": FAMILY_LINK}
+    )
+    # Games run out: Family Safety's lock of the Xbox goes out and waits on Microsoft
+    await hass.services.async_call(
+        DOMAIN, "set_budget", {"person": "person.sam", "group": "games", "minutes": 5}, blocking=True
+    )
+    for _ in range(200):
+        if fs_calls:
+            break
+        await asyncio.sleep(0.01)
+    assert fs_calls
+    # Meanwhile Video runs out: Family Link pauses its apps without waiting for Microsoft
+    await hass.services.async_call(
+        DOMAIN, "set_budget", {"person": "person.sam", "group": "video", "minutes": 10}, blocking=True
+    )
+    def video_paused() -> bool:
+        return any("com.example.video" in c.data["packages"] for c in fl_paused)
+
+    for _ in range(200):
+        if video_paused():
+            break
+        await asyncio.sleep(0.01)
+    # Family Safety's call is still waiting; Family Link's hold is done all the same
+    assert fs_calls and not release.is_set()
+    assert video_paused()
+    release.set()
+    await hass.async_block_till_done()
 
 
 async def test_an_app_on_a_locked_platform_isn_t_paused_too(
@@ -478,6 +473,37 @@ async def test_a_parental_control_still_loading_is_tried_again_in_30_seconds(
     assert household.enforcement.status_of("person.sam")["family_link"]["error"] is None
 
 
+async def test_a_parental_control_missing_past_start_up_raises_a_repair_issue_that_clears_itself(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """Family Link's action still missing 10 minutes after start isn't loading: still tried every 30 s, and a repair
+    issue says so (nothing audible, no phone). It goes by itself once a call through Family Link goes through."""
+    from homeassistant.helpers import issue_registry as ir
+
+    await _household_with_sam(hass, hass_client_no_auth)
+    async_mock_service(hass, "familylink", "resume_app")
+    await _option(hass, "enforce", {"person": "person.sam", "family_link": FAMILY_LINK, "fl_backstop": False})
+    await _budget(hass, "video", 10)
+    household = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.household
+    issues = ir.async_get(hass)
+    issue_id = f"{enforce.ISSUE_PROVIDER_MISSING}_family_link"
+    assert issues.async_get_issue(DOMAIN, issue_id) is None  # just started: loading
+
+    freezer.tick(enforce.LOADING_WINDOW)
+    household.recompute()
+    await hass.async_block_till_done()
+    issue = issues.async_get_issue(DOMAIN, issue_id)
+    assert issue is not None and issue.translation_placeholders["provider"] == "Family Link"
+    assert issue.translation_placeholders["service"] == "familylink.pause_app"
+
+    paused = async_mock_service(hass, "familylink", "pause_app")
+    freezer.tick(enforce.RETRY_NOT_LOADED)
+    household.recompute()
+    await hass.async_block_till_done()
+    assert len(paused) == 1
+    assert issues.async_get_issue(DOMAIN, issue_id) is None
+
+
 async def test_a_sync_error_clears_once_there_s_nothing_to_hold(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:
@@ -524,43 +550,6 @@ def test_a_lock_lasts_until_midnight():
     assert hours_to_midnight(datetime(2026, 10, 26, 20, 30, tzinfo=zone)) == 4
     assert hours_to_midnight(datetime(2026, 10, 26, 23, 50, tzinfo=zone)) == 1
     assert hours_to_midnight(datetime(2026, 10, 26, 0, 0, 1, tzinfo=zone)) == 24
-
-
-NINTENDO_LIMIT = "number.sam_s_switch_max_screentime_today"
-NINTENDO_SUSPEND = "switch.sam_s_switch_suspend_software"
-NINTENDO_MODE = "select.sam_s_switch_restriction_mode"
-
-
-def _nintendo_switch(hass: HomeAssistant, limit: str = "120", suspend: str = "off", mode: str = "daily") -> None:
-    """A Switch as Nintendo Switch Parental Controls makes it: one device, its entities keyed by the device id."""
-    from homeassistant.helpers import device_registry as dr, entity_registry as er
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
-
-    nintendo = MockConfigEntry(domain="nintendo_parental_controls")
-    nintendo.add_to_hass(hass)
-    device = dr.async_get(hass).async_get_or_create(
-        config_entry_id=nintendo.entry_id, identifiers={("nintendo_parental_controls", "abc123")}, name="Sam's Switch"
-    )
-    registry = er.async_get(hass)
-    for entity_id, key, state in (
-        (NINTENDO_LIMIT, "today_max_screentime", limit),
-        (NINTENDO_SUSPEND, "suspend_software", suspend),
-        (NINTENDO_MODE, "timer_mode", mode),
-    ):
-        domain, object_id = entity_id.split(".")
-        registry.async_get_or_create(
-            domain, "nintendo_parental_controls", f"abc123_{key}", device_id=device.id, suggested_object_id=object_id
-        )
-        hass.states.async_set(entity_id, state)
-
-
-def _nintendo_services(hass: HomeAssistant):
-    """After the household is set up: Hearth's number platform brings number.set_value of its own."""
-    return (
-        async_mock_service(hass, "number", "set_value"),
-        async_mock_service(hass, "switch", "turn_on"),
-        async_mock_service(hass, "switch", "turn_off"),
-    )
 
 
 async def test_nintendo_suspends_the_switch_while_games_are_out_of_time(
@@ -679,6 +668,36 @@ async def test_nintendo_s_limit_is_put_back_after_a_restart(
     assert len(turned_off) == 1
 
 
+async def test_nintendo_s_limit_waits_while_the_switch_is_unavailable(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """Home Assistant skips an unavailable entity without an error: letting go then would lose the put-back with the
+    hold forgotten (the Switch left at 0). It waits, still held, and is put back once the Switch is there again."""
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0))
+    _nintendo_switch(hass, limit="90")
+    await _household_with_sam(hass, hass_client_no_auth)
+    set_value, _turned_on, turned_off = _nintendo_services(hass)
+    await _option(hass, "enforce", {"person": "person.sam", "nintendo": NINTENDO_LIMIT})
+    await _budget(hass, "games", 5)
+    assert set_value[-1].data["value"] == 0
+    hass.states.async_set(NINTENDO_LIMIT, "0")
+    freezer.tick(timedelta(minutes=15))
+
+    hass.states.async_set(NINTENDO_LIMIT, "unavailable")
+    await _bonus(hass, "games", 30)
+    assert [c.data["value"] for c in set_value] == [0] and turned_off == []
+    held = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.household.enforcement.held
+    assert any(k.startswith("nintendo|") and h.restore.get("max") == 90 for k, h in held.items())
+
+    hass.states.async_set(NINTENDO_LIMIT, "0")
+    for _ in range(12):
+        freezer.tick(timedelta(minutes=1))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    assert set_value[-1].data == {"entity_id": NINTENDO_LIMIT, "value": 90}
+    assert len(turned_off) == 1
+
+
 async def test_nintendo_lets_go_just_before_midnight(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:
@@ -740,16 +759,6 @@ async def test_a_failed_nintendo_hold_keeps_the_limit_it_found_first(
     monkeypatch.setattr(enforce, "RETRY", timedelta(0))
     await _bonus(hass, "games", 30)
     assert [c.data["value"] for c in set_value] == [120]
-
-
-async def _pause(hass: HomeAssistant, **data) -> None:
-    await hass.services.async_call(DOMAIN, "pause", {"people": ["person.sam"], **data}, blocking=True)
-    await hass.async_block_till_done()
-
-
-async def _pause_end(hass: HomeAssistant, **data) -> None:
-    await hass.services.async_call(DOMAIN, "pause_end", {"people": ["person.sam"], **data}, blocking=True)
-    await hass.async_block_till_done()
 
 
 async def test_a_family_pause_holds_the_switch_until_it_ends(
@@ -915,34 +924,6 @@ async def test_all_screen_time_out_locks_the_family_link_devices(
     await _bonus(hass, "all", 30)
     assert limits[-1].data == {"child_id": "42", "daily_minutes": 120, "day": day}
     assert hass.states.get("sensor.hearth_sam_held_by_parental_controls").state == "0"
-
-
-FL_DAILY_LIMIT_SWITCH = "switch.sam_family_link_daily_limit"
-
-
-async def _family_link_lock_setup(hass: HomeAssistant, hass_client_no_auth, switch: str):
-    """Sam's Family Link child (42) with today's limit 120 and the child's Daily Limit switch in [switch]."""
-    from homeassistant.helpers import entity_registry as er
-
-    _family_link(hass)
-    limits = async_mock_service(hass, "familylink", "set_daily_limit")
-    turned_on = async_mock_service(hass, "switch", "turn_on")
-    turned_off = async_mock_service(hass, "switch", "turn_off")
-    er.async_get(hass).async_get_or_create(
-        "switch", "familylink", "familylink_42_daily_limit", suggested_object_id="sam_family_link_daily_limit"
-    )
-    hass.states.async_set(FL_DAILY_LIMIT_SWITCH, switch, {"child_id": "42"})
-    await _household_with_sam(hass, hass_client_no_auth)
-    hass.states.async_set(
-        FAMILY_LINK,
-        "20",
-        {"unit_of_measurement": "min", "child_id": "42", "apps": [{"package": "com.example.chat", "minutes": 20}]},
-    )
-    weekday = enforce.WEEKDAYS[dt_util.now().weekday()]
-    hass.states.async_set(f"number.sam_family_link_{weekday}_limit", "120", {"child_id": "42"})
-    await _option(hass, "add_source", {"entity_id": FAMILY_LINK, "person": "person.sam"})
-    await _option(hass, "enforce", {"person": "person.sam", "family_link": FAMILY_LINK, "fl_backstop": False})
-    return limits, turned_on, turned_off, weekday
 
 
 async def test_a_lock_switches_family_link_s_daily_limit_on_and_off_again(

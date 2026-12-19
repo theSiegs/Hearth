@@ -19,8 +19,8 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth import enforce, switch_play as sp
 from custom_components.hearth.const import DOMAIN
-from test_enforce import _add_enforcer, _bonus, _budget, _nintendo_services
-from test_people import _household_with_sam
+from helpers.enforce import _add_enforcer, _bonus, _budget, _nintendo_services
+from helpers.people import _household_with_sam
 
 N = "nintendo_parental_controls"
 LIMIT = "number.our_switch_max_screentime_today"
@@ -266,6 +266,40 @@ async def test_a_playing_sensor_without_minutes_catches_at_once(
     assert [c.data["value"] for c in set_value] == [0]
 
 
+async def test_a_row_set_up_with_a_playing_sensor_that_s_gone_reads_the_player_s_minutes(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """A row set up with a patched copy's playing sensor, the patched copy since gone (entity and state removed): the
+    player's minutes are found by name and still catch the kid, never the Switch left unheld for good."""
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0, second=0))
+    _switch(hass)  # core only: no playing sensor at all
+    await _household_with_sam(hass, hass_client_no_auth)
+    set_value, _on, _off = _nintendo_services(hass)
+    await _add_enforcer(hass, {"kind": "nintendo", "person": "person.sam", "entity_id": LIMIT, "playing": [SAM_PLAYING]})
+    await _budget(hass, "games", 5)
+    from custom_components.hearth import switch_play as sp
+
+    enforcer = next(e for e in _hub(hass).household.enforcement.enforcers if e.person == "person.sam")
+    assert sp.sources_of(hass, enforcer) == ([], [SAM_MIN])
+    await _minute(hass, freezer, 2)
+    assert set_value == []
+    await _minute(hass, freezer, 1, sam="25")
+    assert [c.data["value"] for c in set_value] == [0]
+
+
+def test_a_playing_sensor_is_found_by_name_only_when_gone_and_unambiguous(hass: HomeAssistant) -> None:
+    from custom_components.hearth import switch_play as sp
+
+    _switch(hass)
+    assert sp.minutes_by_name(hass, SAM_PLAYING) == SAM_MIN
+    # Not a <...>_playing sensor, or another player's prefix: nothing
+    assert sp.minutes_by_name(hass, "binary_sensor.sam_presence") is None
+    assert sp.minutes_by_name(hass, "binary_sensor.our_switch_robin_playing") is None
+    # Still there (friend presence, a patched copy's): never looked up by name
+    hass.states.async_set(SAM_PLAYING, "off")
+    assert sp.minutes_by_name(hass, SAM_PLAYING) is None
+
+
 async def test_a_hold_from_before_this_version_counts_as_caught(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:
@@ -423,7 +457,7 @@ async def test_the_page_shows_the_hold_and_lets_someone_else_play(
 async def test_the_configure_menu_finds_the_player_by_name_on_a_shared_switch(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
 ) -> None:
-    from test_sources import _option
+    from helpers.sources import _option
 
     _switch(hass)
     await _household_with_sam(hass, hass_client_no_auth)

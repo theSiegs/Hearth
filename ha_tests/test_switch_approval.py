@@ -10,9 +10,9 @@ from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.hearth import switch_approval
 from custom_components.hearth.const import DOMAIN
-from test_init import TV_ID, _post
-from test_people import _tv_status
-from test_phones import _options, _two_adults
+from helpers.init import TV_ID, _post
+from helpers.people import _tv_status
+from helpers.phones import _options, _two_adults
 
 URL = f"/api/hearth/device/{TV_ID}/switch_approval"
 
