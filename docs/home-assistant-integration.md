@@ -628,7 +628,8 @@ One **daily time** per kid; **categories** may have a **limit** inside it ("Game
 time: it only stops one category from taking the whole day. The categories' limits may add up to more than daily time
 (Games 2 h + YouTube 1 h + Streaming 1 h 30 against 3 h of daily time is normal: they're ceilings, not shares).
 
-Three ways to give more (services, adults only, as every Hearth service: [Security](#security)):
+Three ways to give more (services, adults only, as every Hearth service: [Security](#security); the words they use,
+and the older names, are in the [glossary](glossary.md)):
 
 - **Bonus time**: `hearth.add_time` {`person` or `people`, `minutes` 1-1440, `reason`}; `hearth.remove_time` {`person`
   or `people`, `minutes`} takes back what an adult gave today (never more). It has **no category**: N minutes added to

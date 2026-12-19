@@ -1517,6 +1517,10 @@
       "name": "Give bonus time",
       "description": "Bonus time today: adds minutes to daily time, with no category. The kid may spend it anywhere, minutes past a category's limit included (one bonus shared by every category). Ends at midnight. Family Link, Family Safety and the Switch get as much where they would stop sooner.",
       "fields": {
+        "device": {
+          "name": "Device",
+          "description": "Optional: only on this device of theirs (a target id), as add_bonus's device. Its id undoes just it."
+        },
         "person": {
           "name": "Person",
           "description": "One person."

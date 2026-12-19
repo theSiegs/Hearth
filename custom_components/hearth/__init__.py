@@ -32,6 +32,7 @@ from .entry_tasks import async_wait_for_entry_tasks
 from .entry_tasks import entry_task
 from .api import async_register_views, clear_removed, mark_removed
 from .auth import is_adult_user, register_service
+from .service_words import answered, words
 from .websocket import async_register_commands
 from .pause import async_load_pauses, end_app_pause, pausable, set_app_pause, set_pause
 from .places import ARRIVE, LEAVE
@@ -319,14 +320,17 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         return {"person": person, "group": group, "before": before, "after": budget_values(target, person, group)}
 
     register_service(
-        hass, DOMAIN, SERVICE_ADD_BONUS, add_bonus, schema=ADD_BONUS_SCHEMA, supports_response=SupportsResponse.OPTIONAL
+        hass, DOMAIN, SERVICE_ADD_BONUS, answered(SERVICE_ADD_BONUS, add_bonus),
+        schema=vol.All(words(person="person", what="group"), ADD_BONUS_SCHEMA), supports_response=SupportsResponse.OPTIONAL
     )
     register_service(
-        hass, DOMAIN, SERVICE_REMOVE_BONUS, remove_bonus, schema=REMOVE_BONUS_SCHEMA,
+        hass, DOMAIN, SERVICE_REMOVE_BONUS, answered(SERVICE_REMOVE_BONUS, remove_bonus),
+        schema=vol.All(words(person="person", what="group"), REMOVE_BONUS_SCHEMA),
         supports_response=SupportsResponse.OPTIONAL,
     )
     register_service(
-        hass, DOMAIN, SERVICE_SET_BUDGET, set_budget, schema=SET_BUDGET_SCHEMA, supports_response=SupportsResponse.OPTIONAL
+        hass, DOMAIN, SERVICE_SET_BUDGET, set_budget, schema=vol.All(words(person="person", what="group"), SET_BUDGET_SCHEMA),
+        supports_response=SupportsResponse.OPTIONAL
     )
 
     def loaded_household():
@@ -442,7 +446,10 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     register_service(
         hass, DOMAIN, "get_activity", get_activity, schema=GET_ACTIVITY_SCHEMA, supports_response=SupportsResponse.ONLY
     )
-    register_service(hass, DOMAIN, "pause", pause, schema=PAUSE_SCHEMA, supports_response=SupportsResponse.OPTIONAL)
+    register_service(
+        hass, DOMAIN, "pause", pause, schema=vol.All(words(person="people", what="group"), PAUSE_SCHEMA),
+        supports_response=SupportsResponse.OPTIONAL,
+    )
     register_service(hass, DOMAIN, "pause_end", pause_end, schema=PAUSE_END_SCHEMA)
 
     @callback
@@ -590,10 +597,12 @@ def _register_app_blocks(hass: HomeAssistant, loaded_household) -> None:
         return {"unblocked": done}
 
     register_service(
-        hass, DOMAIN, "block_app", block_app, schema=BLOCK_APP_SCHEMA, supports_response=SupportsResponse.OPTIONAL
+        hass, DOMAIN, "block_app", block_app, schema=vol.All(words(person="people"), BLOCK_APP_SCHEMA),
+        supports_response=SupportsResponse.OPTIONAL,
     )
     register_service(
-        hass, DOMAIN, "unblock_app", unblock_app, schema=BLOCK_APP_SCHEMA, supports_response=SupportsResponse.OPTIONAL
+        hass, DOMAIN, "unblock_app", unblock_app, schema=vol.All(words(person="people"), BLOCK_APP_SCHEMA),
+        supports_response=SupportsResponse.OPTIONAL,
     )
 
     async def block_outside_app(call: ServiceCall) -> ServiceResponse:
@@ -842,6 +851,9 @@ ADD_TIME_SCHEMA = vol.All(
             vol.Optional("reason"): vol.All(cv.string, vol.Length(max=120)),
             # A bonus for this category only ("+15 min Messaging bonus"); none: the general bonus
             vol.Optional("category"): cv.string,
+            # Only on this device of theirs (a target id: hearth:<id>, fl:<id>, fs:xbox, nintendo:<entity>), as
+            # add_bonus's device: its id (ids) undoes just it with hearth.allow_end
+            vol.Optional("device"): vol.All(cv.string, vol.Length(min=1, max=200)),
         }
     ),
     cv.has_at_least_one_key("person", "people"),
@@ -1219,6 +1231,17 @@ def _register_exception_services(hass: HomeAssistant, loaded_household, group_id
         household = loaded_household()
         people = who(household, call.data)
         category = category_of(household, call.data) if call.data.get("category") else None
+        if call.data.get("device"):
+            # On one device only (device_extra.py), as add_bonus's device
+            extras = [
+                household.add_device_extra(person, call.data["device"].strip(), "bonus", category or ALL,
+                                           call.data["minutes"])
+                for person in people
+            ]
+            return {
+                "id": extras[0].id if len(extras) == 1 else [e.id for e in extras],
+                "until": {p: dt_util.as_local(e.until).isoformat() for p, e in zip(people, extras)},
+            }
         before = _origin_ids_now(household, people)
         for person in people:
             household.add_time(
@@ -1316,8 +1339,8 @@ def _register_exception_services(hass: HomeAssistant, loaded_household, group_id
 
     for name, handler, schema in (
         ("end_grant", end_grant, END_GRANT_SCHEMA),
-        ("add_time", add_time, ADD_TIME_SCHEMA),
-        ("remove_time", remove_time, REMOVE_TIME_SCHEMA),
+        ("add_time", answered("add_time", add_time), vol.All(words(what="category"), ADD_TIME_SCHEMA)),
+        ("remove_time", remove_time, vol.All(words(what="category"), REMOVE_TIME_SCHEMA)),
         ("raise_cap", raise_cap, RAISE_CAP_SCHEMA),
         ("raise_cap_end", raise_cap_end, RAISE_CAP_END_SCHEMA),
         ("unlimited", unlimited, UNLIMITED_SCHEMA),
@@ -1326,13 +1349,15 @@ def _register_exception_services(hass: HomeAssistant, loaded_household, group_id
         register_service(hass, DOMAIN, name, handler, schema=schema, supports_response=SupportsResponse.OPTIONAL)
 
     register_service(
-        hass, DOMAIN, "allow", allow, schema=ALLOW_SCHEMA, supports_response=SupportsResponse.OPTIONAL
+        hass, DOMAIN, "allow", answered("allow", allow), schema=vol.All(words(person="people", what="group"), ALLOW_SCHEMA),
+        supports_response=SupportsResponse.OPTIONAL,
     )
     register_service(
         hass, DOMAIN, "allow_end", allow_end, schema=ALLOW_END_SCHEMA, supports_response=SupportsResponse.OPTIONAL
     )
     register_service(
-        hass, DOMAIN, "explain", explain, schema=EXPLAIN_SCHEMA, supports_response=SupportsResponse.ONLY
+        hass, DOMAIN, "explain", explain, schema=vol.All(words(person="person", what="group"), EXPLAIN_SCHEMA),
+        supports_response=SupportsResponse.ONLY,
     )
     register_service(
         hass,

@@ -983,6 +983,10 @@ get_schedule:
 
 add_time:
   fields:
+    device:
+      example: hearth:tv-0123456789abcdef
+      selector:
+        text:
     person:
       selector:
         entity:
