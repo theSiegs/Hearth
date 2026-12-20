@@ -6,7 +6,7 @@ import logging
 
 import pytest
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
@@ -29,7 +29,14 @@ def _told(hass: HomeAssistant) -> list[bool]:
     from custom_components.hearth.const import SIGNAL_PEOPLE
 
     told: list[bool] = []
-    async_dispatcher_connect(hass, SIGNAL_PEOPLE, told.append)
+
+    # A callback runs as the signal is sent; a plain function (told.append) would run in an executor thread and
+    # could land after the assert (CI, 2026-12-20)
+    @callback
+    def tell(new_day: bool) -> None:
+        told.append(new_day)
+
+    async_dispatcher_connect(hass, SIGNAL_PEOPLE, tell)
     return told
 
 
