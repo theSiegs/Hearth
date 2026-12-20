@@ -38,6 +38,13 @@ Without Whereabouts' answer (it isn't installed, or it didn't answer), an unreco
 with every member possible, read as the strictest role in the household (a kid). The guest label only ever lowers
 rights; it never raises them.
 
+## Fused assurance (owner, 2026-12-20, T-177)
+
+A family member reaches level 3 without a phone only through a passed `whereabouts.assure` check for the row's
+purpose: `kids_limits` for screen time, `purchases` for a purchase. Whereabouts passes a check only on two independent biometrics agreeing on the same adult, with no signal naming anyone else: a voice named by voice id, and a face match (confidence 0.55 or more, margin 0.10 or more) that is live (a blink), the speaker's face, both within 30 s of each other and of the turn. Room, phone, BLE and presence never count as a signal, only as a veto, and assure's own vetoes stay (someone else possibly in the room, a TV playing, a door just used, data missing); a kid's face or voice in the turn makes it nobody for an adult claim. A login or a Parent PIN is level 3 by itself, outside fusion. Docket's deletes, the alarm, cameras,
+the network, the system, people and zones are not covered: Parent PIN or own phone login only. Both purposes stay in
+shadow mode (nothing passes) until the owner turns them on in Whereabouts.
+
 ## The table
 
 Risk classes are voice_may's (low, medium, high, by domain, entity and integration; the strictest wins).
@@ -50,7 +57,7 @@ Risk classes are voice_may's (low, medium, high, by domain, entity and integrati
 | Someone else's private thing, read aloud | another person's private list or calendar | never by voice in v1 (Mantel M6, may_say) | never | never |
 | Medium risk | locks, covers and garage doors, climate, scenes, scripts, switches, Docket list changes (make, rename, move, sync) | level 2 (medium floor, 0.55) | level 2 (0.55) | refused; an unknown speaker (an adult among `could_be`): everyday at level 0, serious (locks, garage and doors, climate, alarm) refused |
 | High risk: home security and system | alarm panel (disarm included), cameras, network, backups, updates, restarts, people and zones | level 3 by **Parent PIN or own phone login only, never by voice** (assure doesn't count) | refused | refused |
-| High risk: purchases | a service with "purchase" or "buy" | level 3 by Parent PIN or own phone login (voice deferred) | refused | refused |
+| High risk: purchases | a service with "purchase" or "buy" (and nothing else that makes it high) | level 3: own phone login, Parent PIN, or by voice a passed `whereabouts.assure` for `purchases` (owner, 2026-12-20, T-177) | refused | refused |
 | High risk: screen time and kids' limits | anything in `hearth`, `familylink`, Family Safety, Nintendo: more time, pause, Unlimited, unblock, schedule | level 3: own phone login, Parent PIN, or by voice a passed `whereabouts.assure` for `kids_limits` (until assure is on: "do it on your phone") | refused; asks an adult (`approval`), who answers at level 3 | refused |
 | Docket: delete, empty or clear a list; release held changes | | level 3 by Parent PIN or own phone login | refused | refused |
 | Act as someone, low stakes (`hearth.may_act_as`, e.g. play their audiobook) | | level 0, a best guess; refused only when level 2+ says a kid acts as an adult | same | allowed as a guess |
@@ -83,7 +90,7 @@ refused).
 - Built: `hearth.voice_may` answers `level` (the asker's level for this action), `level_needed` and `speaker`
   (`person`, `household` or `guest`), with reason `level_too_low`. `step_up` is `approval` or `phone` (`phone` is
   also where a panel can offer its PIN: voice_may doesn't know the device); the spoken `confirm` is gone. It reads
-  Whereabouts' `unrecognised` and `could_be`, and a passed `kids_limits` assure by its `assure_id`. Log only until the
+  Whereabouts' `unrecognised` and `could_be`, and a passed `kids_limits` or `purchases` assure by its `assure_id`. Log only until the
   owner turns on enforcement, as before ([home-assistant-integration.md, Voice may](../home-assistant-integration.md)),
   except the kids' controls refusals, which are enforced (`enforced: true`, [kid-controls.md](kid-controls.md)).
 - Built: `hearth.may_act_as` answers the same three fields, reported only (its enforced rules already ask for these

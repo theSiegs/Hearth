@@ -4,7 +4,8 @@ household's strictest role (or a guest's, as Whereabouts says), the levels (a lo
 "do it on your phone"), a passed assure for kids_limits, voice is permission off and on, screen time for a kid, the
 stricter risk class winning, who may call it, the event and the log line, and that it never changes anything; the
 kids' controls rule for anyone not known to be an adult, enforced (kid_controls.py); Whereabouts' "sure" putting an
-adult's voice at the floor below high risk (T-175); the policy as a live administrator's setting."""
+adult's voice at the floor below high risk (T-175); the policy as a live administrator's setting; a passed
+assure for purchases on a purchase only (T-177)."""
 
 from __future__ import annotations
 
@@ -643,3 +644,51 @@ async def test_the_voice_policy_is_an_administrator_s_live_setting(hass: HomeAss
         await ws.send_json({"id": 4, "type": "ping"})
         await ws.receive_json()
     assert entry.options["voice"] == voice
+
+
+async def test_a_passed_assure_for_purchases_raises_a_voice_for_a_purchase_only(hass: HomeAssistant) -> None:
+    """T-177 (owner, 2026-12-20): a whereabouts.assure check for purchases (two agreeing biometrics, Whereabouts'
+    rule) makes an adult's recognised voice level 3 for a purchase that nothing else makes high; never for screen time,
+    the alarm, cameras, the system or Docket's deletes, and never for a kid."""
+    await _hearth(hass, home=(ALEX, SAM), voice=_everyone_on())
+    camera = er.async_get(hass).async_get_or_create("camera", "demo", "door", suggested_object_id="door")
+    hass.states.async_set(camera.entity_id, "idle")
+
+    def assurance(check_id: str, **result) -> None:
+        hass.bus.async_fire(
+            voice_may.ASSURANCE_EVENT,
+            {"id": check_id, "purpose": "purchases", "ok": True, "shadow": False, "person": ALEX, **result},
+        )
+
+    async def ask(check_id: str, action: str = "shop.buy_item", person: str = ALEX, **data) -> dict:
+        await hass.async_block_till_done()
+        return await _ask(hass, person=person, confidence=0.95, action=action, assure_id=check_id, **data)
+
+    await _ask(hass, action=LOW)
+    assurance("p1")
+    assurance("k1", purpose="kids_limits")
+    assurance("s1", person=SAM)
+    passed = await ask("p1")
+    assert (_answer(passed), passed["level"], passed["risk"]) == ((True, None), 3, "high")
+    assert (await ask("p1", action="shop.purchase"))["level"] == 3
+    # Without it, or with a shadow or another purpose's check: "do it on your phone"
+    assurance("p2", shadow=True)
+    for check_id in ("nope", "p2", "k1"):
+        response = await ask(check_id)
+        assert (_answer(response), response["level"], response["reason"]) == ((False, "phone"), 2, "level_too_low")
+    # A purchases check doesn't raise screen time, the alarm, a camera, the system or a Docket delete
+    for action, entity_ids in (
+        ("hearth.add_time", []),
+        (HIGH, []),
+        ("alarm_control_panel.buy_time", []),
+        ("shop.buy_item", [camera.entity_id]),
+        ("homeassistant.restart", []),
+        ("docket.delete_list", []),
+    ):
+        assert (await ask("p1", action=action, entity_ids=entity_ids))["level"] == 2, action
+    # A kid: a passed check of their own still leaves a purchase refused
+    kid = await ask("s1", person=SAM)
+    assert (kid["role"], kid["allowed"]) == ("kid", False)
+    # Below high's floor (0.65) a voice isn't raised by it
+    low = await _ask(hass, person=ALEX, confidence=0.6, action="shop.buy_item", assure_id="p1")
+    assert low["level"] == 1 and not low["allowed"]

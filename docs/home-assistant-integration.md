@@ -4005,7 +4005,7 @@ fans, switches, media, blinds, scenes of those): allowed with `level_needed` 0. 
 heat, the bed's moves): such an entity passes as it is, a script's insides unread, unless it is serious itself.
 
 **Levels** ([assurance-levels.md](contracts/assurance-levels.md), approved, log only). The asker's `level` for this
-action: 3 a `login` (or a recognised voice with a passed `whereabouts.assure` for `kids_limits`, below), 2 a voice id at
+action: 3 a `login` (or a recognised voice with a passed `whereabouts.assure` for the action's purpose, below), 2 a voice id at
 its floor, 1 a person named below it or by a `room_owner`, 0 nobody. Each risk needs one (`level_needed`): low 0,
 medium 2, high 3. An answer the role allows but the level doesn't is refused with step up `phone` ("do it on your
 phone": its own login, or a Parent PIN where one can be typed) and reason `level_too_low`. A spoken confirm never
@@ -4013,8 +4013,11 @@ raises the level.
 
 **Assure** (`assure_id`, optional): a `whereabouts.assure` check's id. Hearth keeps the last 50
 `whereabouts_assurance` events for 2 minutes (from its first `voice_may` on). A check that passed (`ok`) out of shadow
-mode for `kids_limits`, whose event names the request's own `person` (and its `purpose`), raises a recognised voice to level 3 for a screen time action only; never for anything else
-(alarm, system, cameras and network are never by voice). While Whereabouts keeps its purposes in shadow mode, no
+mode, whose event names the request's own `person` and the action's `purpose`, raises a recognised voice to level 3:
+`kids_limits` for a screen time action, `purchases` for a purchase (a service named "purchase" or "buy" that nothing else
+makes high; owner, 2026-12-20, T-177). Never for anything else: Docket's deletes, the alarm, system, cameras, network,
+people and zones are never by voice. Whereabouts passes a check only on two agreeing biometrics (a voice and a live face
+match of the same adult, within 30 s; [assurance-levels.md](contracts/assurance-levels.md), Fused assurance). While Whereabouts keeps its purposes in shadow mode, no
 check passes.
 
 **Roles.**

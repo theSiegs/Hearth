@@ -20,7 +20,8 @@ fires one `hearth_voice_decision` event and logs one line.
   - Whereabouts didn't say (no person, no `unrecognised`, no `could_be`): every member could have spoken, and it
     fails closed to the household's strictest role, as before.
 - Assurance levels (docs/contracts/assurance-levels.md): the asker's `level` for this action (0 none, 1 a hint, 2 a
-  voice at the floor, 3 a login, or a voice with a passed whereabouts.assure for kids_limits on a screen time action)
+  voice at the floor, 3 a login, or a voice with a passed whereabouts.assure for the action's purpose: kids_limits on a
+  screen time action, purchases on a purchase; owner, 2026-12-20, T-177)
   and the `level_needed` (low 0, medium 2, high 3). Below it the answer is refused with reason `level_too_low`.
 - Roles: an adult does high risk only at level 3, so by voice it's "do it on your phone" (step_up `phone`); a kid asks
   for approval for screen time and is refused the rest of high; a guest (no role, or no one known) does only low risk.
@@ -83,6 +84,8 @@ VOICE_SURE = "sure"
 # whereabouts.assure: its event, the one purpose that can raise a voice to level 3, and how long a check counts
 ASSURANCE_EVENT = "whereabouts_assurance"
 ASSURE_KIDS_LIMITS = "kids_limits"
+# ... and the one for a purchase (a service named "purchase" or "buy", high for no other reason): owner, 2026-12-20
+ASSURE_PURCHASES = "purchases"
 ASSURE_KEEP_SECONDS = 120
 MAX_ASSURANCES = 50
 
@@ -233,11 +236,11 @@ def _stricter_risk(a: str, b: str) -> str:
     return a if RISKS.index(a) >= RISKS.index(b) else b
 
 
-def _domain_risk(domain: str, service: str) -> tuple[str, bool]:
-    """(risk, screen time) of a service in [domain]."""
+def _domain_risk(domain: str, service: str, purchases: bool = True) -> tuple[str, bool]:
+    """(risk, screen time) of a service in [domain]; without [purchases], a purchase's words don't count."""
     if domain in SCREEN_TIME_DOMAINS:
         return HIGH, True
-    if any(word in service for word in PURCHASE_WORDS):
+    if purchases and any(word in service for word in PURCHASE_WORDS):
         return HIGH, False
     if domain in HIGH_DOMAINS or (domain == "homeassistant" and service in SYSTEM_SERVICES):
         return HIGH, False
@@ -273,11 +276,20 @@ def serious_action(domain: str, service: str) -> bool:
     return domain in SERIOUS_DOMAINS or _domain_risk(domain, service)[0] == HIGH
 
 
-def classify(hass: HomeAssistant, action: str, entity_ids: list[str]) -> tuple[str, bool]:
+def is_purchase(hass: HomeAssistant, action: str, entity_ids: list[str]) -> bool:
+    """Whether [action] is a purchase and nothing else makes it high: a purchase's assure covers only that."""
+    service = action.split(".", 1)[1]
+    if not any(word in service for word in PURCHASE_WORDS):
+        return False
+    risk, screen_time = classify(hass, action, entity_ids, purchases=False)
+    return risk != HIGH and not screen_time
+
+
+def classify(hass: HomeAssistant, action: str, entity_ids: list[str], purchases: bool = True) -> tuple[str, bool]:
     """Hearth's (risk, screen time) of [action] on [entity_ids]: the strictest of the action's domain and each
     entity's (its domain and the integration it belongs to)."""
     domain, service = action.split(".", 1)
-    risk, screen_time = _domain_risk(domain, service)
+    risk, screen_time = _domain_risk(domain, service, purchases)
     if domain in GENERIC_DOMAINS and entity_ids and risk == MEDIUM:
         # homeassistant.turn_on and the like (what Assist's intents call) act on whatever they target: the
         # entities decide, not the generic domain.
@@ -285,7 +297,7 @@ def classify(hass: HomeAssistant, action: str, entity_ids: list[str]) -> tuple[s
     registry = er.async_get(hass)
     for entity_id in entity_ids:
         entity_domain = entity_id.split(".", 1)[0]
-        one, screen = _domain_risk(entity_domain, service)
+        one, screen = _domain_risk(entity_domain, service, purchases)
         entry = registry.async_get(entity_id)
         if entry is not None and entry.platform in SCREEN_TIME_DOMAINS:
             one, screen = HIGH, True
@@ -354,8 +366,8 @@ def _stricter(a: tuple[bool, str | None], b: tuple[bool, str | None]) -> tuple[b
     return a if _RANK[a] >= _RANK[b] else b
 
 
-def _assured(hass: HomeAssistant, assure_id: Any, person: str | None) -> bool:
-    """Whether whereabouts.assure check [assure_id] passed for kids_limits, out of shadow mode, in the last
+def _assured(hass: HomeAssistant, assure_id: Any, person: str | None, purpose: str) -> bool:
+    """Whether whereabouts.assure check [assure_id] passed for [purpose], out of shadow mode, in the last
     ASSURE_KEEP_SECONDS (as its whereabouts_assurance event said), for [person] itself: a check of someone else's
     voice, or one that doesn't say whose or for what, never counts."""
     if not isinstance(assure_id, str) or not assure_id:
@@ -367,7 +379,7 @@ def _assured(hass: HomeAssistant, assure_id: Any, person: str | None) -> bool:
     return (
         result.get("ok") is True
         and result.get("shadow") is False
-        and result.get("purpose") == ASSURE_KIDS_LIMITS
+        and result.get("purpose") == purpose
         and person is not None
         and result.get("person") == person
     )
@@ -436,8 +448,16 @@ def decide(hass: HomeAssistant, options: Any, data: dict[str, Any]) -> dict[str,
     serious = unknown_refused == SERIOUS
     # Everyday things need no level from an unknown speaker; everything else keeps the risk's
     everyday = unknown_role == UNKNOWN and risk != HIGH and unknown_refused is None and not screen_time
-    # A passed assure raises a recognised voice to level 3, for screen time only (kids_limits)
-    assured = accepted and screen_time and source == "voice_id" and _assured(hass, data.get("assure_id"), person)
+    # A passed assure raises a recognised voice to level 3 for its purpose only: screen time (kids_limits) or a
+    # purchase (purchases); never the alarm, cameras, the network, the system, people and zones, or Docket's deletes
+    purpose = (
+        ASSURE_KIDS_LIMITS
+        if screen_time
+        else ASSURE_PURCHASES if is_purchase(hass, data["action"], data.get("entity_ids") or []) else None
+    )
+    assured = (
+        accepted and purpose is not None and source == "voice_id" and _assured(hass, data.get("assure_id"), person, purpose)
+    )
     level = level_of(source, accepted, person is not None and source != "none", assured)
     needed = LEVEL_NEEDED[risk]
 
