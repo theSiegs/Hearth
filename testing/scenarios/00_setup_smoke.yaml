@@ -10,7 +10,7 @@ steps:
   # Robin's tablet is newly supervised: no time data yet, so its limit reads unknown with no `enabled`
   - state: {entity: sensor.robin_tablet_daily_limit, save: robin_tab}
   - expect: {value: $robin_tab.state, equals: unknown}
-  - expect: {value: $robin_tab.attributes.enabled, is_null: true}
+  - expect: {value: $robin_tab.attributes.enabled, exists: false}
   # The Google TV has no lock: no device switch (the phone's, named the same way, is there: not a typo)
   - state: {entity: switch.sam_phone, save: phone_switch}
   - expect: {value: $phone_switch.attributes.device_id, equals: samphone01}

@@ -3601,7 +3601,7 @@ What step 1 built. Every endpoint answers local network addresses only (403 othe
    device's own stable id (8-64 of `A-Z a-z 0-9 _ -`, made once and kept); `kind` is `tv` (the default) or `mobile`;
    `nonce` is 32-128 of the same characters, random, made for this pairing and never shown. Answers
    `{"pairing_id", "code", "expires_in"}` (seconds, 600). The device shows `code`. 404 `not_set_up` when the household
-   isn't set up, 429 `try_later` when this address asked in the last 10 seconds or five devices are already waiting,
+   isn't set up (503 `not_set_up` while it is there but loading or reloading: try again shortly), 429 `try_later` when this address asked in the last 10 seconds or five devices are already waiting,
    400 `bad_request` for a malformed body or an unknown kind.
 2. Home Assistant shows a discovered **Hearth** device named `name`; an administrator checks the codes match and
    confirms. Asking again from the same device replaces its earlier request.

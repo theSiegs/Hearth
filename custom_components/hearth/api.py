@@ -276,6 +276,12 @@ class PairStartView(HomeAssistantView):
             return _error(HTTPStatus.FORBIDDEN, "not_local")
         hub = _hub(hass)
         if hub is None:
+            # A household that is there but not loaded (a reload after a settings change, a restart): try again
+            # shortly. None there at all (or removed): 404, as before.
+            if not removed(hass) and any(
+                entry.source != SOURCE_IGNORE for entry in hass.config_entries.async_entries(DOMAIN)
+            ):
+                return _error(HTTPStatus.SERVICE_UNAVAILABLE, "not_set_up")
             return _error(HTTPStatus.NOT_FOUND, "not_set_up")
         body = await _json_body(request)
         if not isinstance(body, dict):

@@ -118,7 +118,8 @@ def family_safety(seed: int) -> dict[str, Any]:
     school = {d: _fs_day(120, 7 * 60, 21 * 60) for d in FS_WEEKDAYS}
     for d in ("friday", "saturday"):
         school[d] = _fs_day(180, 7 * 60, 22 * 60)
-    xbox = {d: _fs_day(90, 8 * 60, 20 * 60 + 30) for d in FS_WEEKDAYS}
+    # All day, so the lab (it runs at night) tests Hearth's own Xbox hold, never Microsoft's allowed hours
+    xbox = {d: _fs_day(90, 0, 24 * 60) for d in FS_WEEKDAYS}
     apps = []
     for app_id, name in FS_APPS:
         apps.append({

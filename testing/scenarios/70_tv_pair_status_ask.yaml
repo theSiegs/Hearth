@@ -5,6 +5,7 @@ steps:
   - use: kids_family_link
   # The TV's Sam profile is Sam (by its household ref), so the state document and the ask are Sam's
   - ws: {msg: {type: hearth/config/set, key: profiles, value: {"name:sam": person.lab_hearth_sam}}}
+  # That setting reloads Hearth: the pair waits it out (503 not_set_up meanwhile, tried again each second)
   - tv: {device: labtv001, name: Lab TV, do: pair}
   - tv:
       device: labtv001

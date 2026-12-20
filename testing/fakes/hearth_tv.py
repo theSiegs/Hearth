@@ -33,20 +33,25 @@ class FakeTV:
     async def pair(self, person: str | None = None) -> str:
         """Asks to pair and approves it as the lab's administrator; returns the secret."""
         nonce = secrets.token_hex(16)
-        status, started = await self.lab.rest(
-            "POST",
-            "/api/hearth/pair",
-            json={
-                "device_id": self.device_id,
-                "kind": "tv",
-                "name": self.name,
-                "model": "Lab box",
-                "version": CLIENT["version"],
-                "nonce": nonce,
-                "client": CLIENT,
-            },
-            auth=False,
-        )
+        # A settings change just before reloads Hearth: 503 not_set_up until it's back, so try again as a TV does
+        for _ in range(30):
+            status, started = await self.lab.rest(
+                "POST",
+                "/api/hearth/pair",
+                json={
+                    "device_id": self.device_id,
+                    "kind": "tv",
+                    "name": self.name,
+                    "model": "Lab box",
+                    "version": CLIENT["version"],
+                    "nonce": nonce,
+                    "client": CLIENT,
+                },
+                auth=False,
+            )
+            if status != 503:
+                break
+            await asyncio.sleep(1)
         if status != 200:
             raise LabError(f"pair: {status} {started}")
         flow = next(

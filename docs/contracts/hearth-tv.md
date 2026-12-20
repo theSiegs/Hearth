@@ -113,7 +113,7 @@ profiles never see or answer it (TV: HaUnpairAsk.java).
   answers 410 too. The mark is kept in memory only: after a restart Home Assistant has no Hearth routes and answers
   its own 404. It goes when a household is set up again, and it never shows while any household entry is still
   there (loading, reloading, failed, switched off): those answer 503 `not_set_up` as before (HA: api.py `removed`,
-  `_no_hub`; `ha_tests/test_removed.py`). Pairing routes are unchanged (`POST /api/hearth/pair` 404 `not_set_up`).
+  `_no_hub`; `ha_tests/test_removed.py`). `POST /api/hearth/pair` answers 404 `not_set_up` with no household (or a removed one), and 503 `not_set_up` while one is there but not loaded.
 - TV: a 410 `removed` to a status post puts the question to an adult (TV: HaIntegration.java `saysRemoved`,
   HaUnpairAsk.java); a 410 to the long poll waits as on an error, and the next status post hears it. 404 (Home
   Assistant's own: the integration isn't loaded) and 503 `not_set_up` count toward the 7 days and 200 answers, by

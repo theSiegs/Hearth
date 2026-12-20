@@ -71,6 +71,9 @@ async def test_an_unload_or_a_reload_never_answers_removed(
     # Unloaded (a restart or an update under way)
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert await _answer(await _post(client, secret)) == loading
+    # A device pairing just then is told to try again, not that there's no household
+    response = await client.post("/api/hearth/pair", json={"device_id": "LabTV02", "name": "Den", "nonce": "p" * 40})
+    assert await _answer(response) == loading
     assert await _answer(await _wait(client, secret, version="0000000000000000")) == loading
     assert not api.removed(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
