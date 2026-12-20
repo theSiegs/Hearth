@@ -4043,8 +4043,10 @@ the outcome: `allowed`, `approval_required`, `not_allowed`. Until 2026-12 the ad
 
 **Policy** (the options' `voice`; no settings on Hearth's page yet, but an administrator sets it with
 `hearth/config/set` key `voice`, applied on the next ask without a reload; missing or malformed values are the defaults):
-`{"mode": "log_only", "floors": {"low": 0.6, "medium": 0.8, "high": 0.9}, "people": {"person.x": {"floor": 0.7 or
-{"high": 0.95}, "voice_is_permission": false}}}`. `mode` is `log_only` only (`enforce` is reserved and read as
+`{"mode": "log_only", "floors": {"low": 0.5, "medium": 0.55, "high": 0.65}, "people": {"person.x": {"floor": 0.7 or
+{"high": 0.95}, "voice_is_permission": false}}}`. The default floors are on the voice model's scale (real matches
+score 0.5 to 0.75, the worst cross-match between household members 0.47; owner, 2026-12-20; until then 0.6, 0.8 and
+0.9, set on Alexa's scale). `mode` is `log_only` only (`enforce` is reserved and read as
 `log_only` for now). `policy_version` is a 12-hex hash of the effective policy, so a log line says which policy
 answered.
 

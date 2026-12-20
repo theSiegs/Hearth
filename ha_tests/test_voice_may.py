@@ -86,20 +86,20 @@ async def test_a_login_skips_the_floor_and_a_voice_id_needs_it(hass: HomeAssista
     await _hearth(hass, home=(), voice=_everyone_on())
     login = await _ask(hass, person=ALEX, source="login", confidence=0.1, action=MEDIUM)
     assert login["allowed"] and login["role"] == "adult" and login["run_as_user_id"] == ALEX_USER
-    low = await _ask(hass, person=ALEX, confidence=0.5, action=MEDIUM)
+    low = await _ask(hass, person=ALEX, confidence=0.4, action=MEDIUM)
     # Below the floor: unrecognised; a voice naming an adult is an unknown speaker, and a thermostat is serious
     assert not low["allowed"] and low["role"] == "unknown" and low["reason"] == "serious" and low["enforced"]
     assert (low["level"], low["level_needed"], low["speaker"], low["step_up"]) == (1, 2, "household", "phone")
     assert low["run_as_user_id"] is None
     # A kid's voice below the floor: a likely kid, kid rules (a hint, level 1, is short of 2)
-    sam = await _ask(hass, person=SAM, confidence=0.5, action=MEDIUM)
+    sam = await _ask(hass, person=SAM, confidence=0.4, action=MEDIUM)
     assert (sam["role"], sam["reason"], sam["enforced"]) == ("kid", "level_too_low", False)
-    # The default source is a voice id; the floor follows the risk (medium 0.8, high 0.9)
-    assert (await _ask(hass, person=ALEX, confidence=0.8, action=MEDIUM))["allowed"]
-    high = await _ask(hass, person=ALEX, confidence=0.85, action=HIGH)
+    # The default source is a voice id; the floor follows the risk (medium 0.55, high 0.65)
+    assert (await _ask(hass, person=ALEX, confidence=0.55, action=MEDIUM))["allowed"]
+    high = await _ask(hass, person=ALEX, confidence=0.6, action=HIGH)
     assert (high["role"], high["reason"], high["step_up"], high["enforced"]) == ("unknown", "serious", "phone", True)
     # At the floor a voice is level 2; high needs 3: "do it on your phone", and no spoken confirm passes it
-    voiced = await _ask(hass, person=ALEX, confidence=0.9, action=HIGH)
+    voiced = await _ask(hass, person=ALEX, confidence=0.65, action=HIGH)
     assert _answer(voiced) == (False, "phone") and voiced["reason"] == "level_too_low"
     assert (voiced["level"], voiced["level_needed"], voiced["speaker"]) == (2, 3, "person")
     # No confidence is below any floor
@@ -114,9 +114,9 @@ async def test_a_person_s_own_floor(hass: HomeAssistant) -> None:
     await _hearth(hass, home=(), voice=voice)
     assert (await _ask(hass, person=ALEX, confidence=0.55, action=HIGH))["level"] == 2
     assert (await _ask(hass, person=SAM, confidence=0.9, action=LOW))["reason"] == "below_threshold"
-    # The household's medium floor is 0.7 now; a malformed high one stays 0.9
+    # The household's medium floor is 0.7 now; a malformed high one stays 0.65
     assert (await _ask(hass, person=SAM, confidence=0.75, action=MEDIUM))["reason"] == "allowed"
-    assert (await _ask(hass, person=SAM, confidence=0.85, action=HIGH))["reason"] == "below_threshold"
+    assert (await _ask(hass, person=SAM, confidence=0.6, action=HIGH))["reason"] == "below_threshold"
 
 
 @pytest.mark.parametrize(
@@ -348,13 +348,13 @@ async def test_the_event_and_the_log_line_and_nothing_changes(hass: HomeAssistan
 
 def test_the_policy_defaults_and_its_version() -> None:
     default = voice_may.effective_policy({})
-    assert default == {"mode": "log_only", "floors": {"low": 0.6, "medium": 0.8, "high": 0.9}, "people": {}}
+    assert default == {"mode": "log_only", "floors": {"low": 0.5, "medium": 0.55, "high": 0.65}, "people": {}}
     # Malformed is the default; enforce is reserved and read as log_only
     for raw in ("x", None, {"floors": "x", "people": ["x"], "mode": "enforce"}, {"floors": {"low": True}}):
         assert voice_may.effective_policy({"voice": raw}) == default
     assert voice_may.policy_version(default) == voice_may.policy_version(voice_may.effective_policy({"voice": {}}))
     assert voice_may.policy_version(default) != voice_may.policy_version(
-        voice_may.effective_policy({"voice": {"floors": {"low": 0.5}}})
+        voice_may.effective_policy({"voice": {"floors": {"low": 0.45}}})
     )
 
 
@@ -567,15 +567,15 @@ async def test_whereabouts_sure_puts_an_adult_s_voice_at_the_floor_below_high_ri
     def cell(response: dict) -> tuple:
         return response["role"], response["level"], response["allowed"], response["reason"], response["enforced"]
 
-    # The kitchen turn (0.61 against medium's 0.8): an unknown speaker, the fireplace refused
+    # A turn below medium's floor (0.5 against 0.55): an unknown speaker, the fireplace refused
     refused = ("unknown", 1, False, "kid_blocked", True)
-    assert cell(await _ask(hass, person=ALEX, confidence=0.61, **fire)) == refused
+    assert cell(await _ask(hass, person=ALEX, confidence=0.5, **fire)) == refused
     # Whereabouts sure for Alex: as a voice at the floor
     sure = {"voice_level": "sure", "voice_level_person": ALEX}
     at_floor = cell(await _ask(hass, person=ALEX, confidence=0.8, **fire))
     assert at_floor == ("adult", 2, True, "allowed", False)
-    assert cell(await _ask(hass, person=ALEX, confidence=0.61, **fire, **sure)) == at_floor
-    assert (await _ask(hass, person=ALEX, confidence=0.61, **fire, **sure))["speaker"] == "person"
+    assert cell(await _ask(hass, person=ALEX, confidence=0.5, **fire, **sure)) == at_floor
+    assert (await _ask(hass, person=ALEX, confidence=0.5, **fire, **sure))["speaker"] == "person"
     # With no confidence at all, too (the grade already rests on the voice naming them)
     assert cell(await _ask(hass, person=ALEX, **fire, **sure)) == at_floor
     # Low risk: the role is the adult's
@@ -591,25 +591,25 @@ async def test_whereabouts_sure_puts_an_adult_s_voice_at_the_floor_below_high_ri
         {"voice_level": "sure", "voice_level_person": None},
         {"voice_level": "sure"},
     ):
-        assert cell(await _ask(hass, person=ALEX, confidence=0.61, **fire, **other)) == refused, other
+        assert cell(await _ask(hass, person=ALEX, confidence=0.5, **fire, **other)) == refused, other
     # Only a voice id: a room owner stays a hint
-    owner = {"person": ALEX, "source": "room_owner", "confidence": 0.61, **fire}
+    owner = {"person": ALEX, "source": "room_owner", "confidence": 0.5, **fire}
     assert cell(await _ask(hass, **owner, **sure)) == cell(await _ask(hass, **owner))
     assert not (await _ask(hass, **owner, **sure))["allowed"]
     # High risk: unchanged (a voice at 0.61 is no adult for the alarm; at 0.9 it's still "do it on your phone")
-    high = await _ask(hass, person=ALEX, confidence=0.61, action=HIGH, **sure)
+    high = await _ask(hass, person=ALEX, confidence=0.5, action=HIGH, **sure)
     assert (high["role"], high["allowed"], high["step_up"], high["reason"]) == ("unknown", False, "phone", "serious")
     # A kid is never raised: Sam graded sure is still a likely kid below the floor, the fireplace refused
-    kid = await _ask(hass, person=SAM, confidence=0.61, **fire, voice_level="sure", voice_level_person=SAM)
+    kid = await _ask(hass, person=SAM, confidence=0.5, **fire, voice_level="sure", voice_level_person=SAM)
     assert cell(kid) == ("kid", 1, False, "kid_blocked", True)
     # A guest (no role) neither
-    jo = await _ask(hass, person=JO, confidence=0.5, action=LOW, voice_level="sure", voice_level_person=JO)
+    jo = await _ask(hass, person=JO, confidence=0.4, action=LOW, voice_level="sure", voice_level_person=JO)
     assert jo["level"] == 1 and jo["speaker"] == "household"
     # An unknown grade is refused outright
     with pytest.raises((vol.Invalid, HomeAssistantError)):
-        await _ask(hass, person=ALEX, confidence=0.61, **fire, voice_level="certain", voice_level_person=ALEX)
+        await _ask(hass, person=ALEX, confidence=0.5, **fire, voice_level="certain", voice_level_person=ALEX)
     with pytest.raises((vol.Invalid, HomeAssistantError)):
-        await _ask(hass, person=ALEX, confidence=0.61, **fire, voice_level="sure", voice_level_person="light.kitchen")
+        await _ask(hass, person=ALEX, confidence=0.5, **fire, voice_level="sure", voice_level_person="light.kitchen")
     # The log line says what Whereabouts said
     assert any("whereabouts sure" in r.getMessage() for r in caplog.records if r.name.endswith("voice_may"))
 
@@ -620,11 +620,11 @@ async def test_the_voice_policy_is_an_administrator_s_live_setting(hass: HomeAss
     await _fireplace(hass)
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     hub = entry.runtime_data
-    fire = {"action": "switch.turn_on", "entity_ids": ["switch.fireplace"], "person": ALEX, "confidence": 0.61}
+    fire = {"action": "switch.turn_on", "entity_ids": ["switch.fireplace"], "person": ALEX, "confidence": 0.5}
     assert not (await _ask(hass, **fire))["allowed"]
     ws = await hass_ws_client(hass)
     voice = _everyone_on()
-    voice["people"][ALEX]["floor"] = {"medium": 0.6}
+    voice["people"][ALEX]["floor"] = {"medium": 0.45}
     await ws.send_json({"id": 1, "type": "hearth/config/set", "key": "voice", "value": voice})
     assert (await ws.receive_json())["success"]
     await hass.async_block_till_done()

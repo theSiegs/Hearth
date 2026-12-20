@@ -62,7 +62,8 @@ CONF_VOICE = "voice"
 
 LOW, MEDIUM, HIGH = "low", "medium", "high"
 RISKS = (LOW, MEDIUM, HIGH)
-DEFAULT_FLOORS = {LOW: 0.6, MEDIUM: 0.8, HIGH: 0.9}
+# On the voice model's scale (real matches 0.5-0.75; worst cross-match in the house 0.47): owner, 2026-12-20, T-175
+DEFAULT_FLOORS = {LOW: 0.5, MEDIUM: 0.55, HIGH: 0.65}
 MODE_LOG_ONLY = "log_only"
 # Reserved for a later phase; read as log_only until then
 MODE_ENFORCE = "enforce"
