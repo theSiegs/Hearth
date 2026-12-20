@@ -56,5 +56,5 @@ def test_the_live_settings_are_only_ones_read_on_each_look() -> None:
     # Adding one here means: nothing made at setup reads it, and no entity or listener comes or goes with it
     assert live_options() == {
         "always_allowed", "always_allowed_bedtime", "ask_notify", "fl_backstop_margin", "app_groups", "youtube_band",
-        "late_devices", "away_messages", "away_messages_apps", "suggest_push",
+        "late_devices", "away_messages", "away_messages_apps", "suggest_push", "voice",
     }

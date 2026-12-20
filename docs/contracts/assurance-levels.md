@@ -17,7 +17,7 @@ needs both: the role must allow it, and the asker must be known at the level the
 | --- | --- | --- |
 | 0 | none | nobody known: an unrecognised voice, a guest, a panel's own login, `source: none`. Whereabouts says which kind of unknown (below) |
 | 1 | hint | a guess: the room's owner (`room_owner`), presence, the panel's `panel_person`, a voice or Whereabouts name **below** the person's floor for the action |
-| 2 | recognised | a voice id or a Whereabouts name **at or above** the person's floor for the action's risk: 0.6 low, 0.8 medium, 0.9 high (voice_may's floors, per-person overrides kept) |
+| 2 | recognised | a voice id or a Whereabouts name **at or above** the person's floor for the action's risk: 0.6 low, 0.8 medium, 0.9 high (voice_may's floors, per-person overrides kept); or an **adult's** voice id below it at low or medium risk when Whereabouts' `who_spoke` graded the turn `sure` for that same person (owner, 2026-12-20, T-175; never at high risk, never for a kid) |
 | 3 | proven | the person's own Home Assistant login (their phone, their tablet; never a shared panel's login), a Parent PIN step-up token (one use, 2 minutes), or, **only where the table says so**, a passed `whereabouts.assure` for that purpose (once assure is out of shadow mode) |
 
 A level is counted per action, because the floor depends on the action's risk: a 0.85 voice match is level 2 for a

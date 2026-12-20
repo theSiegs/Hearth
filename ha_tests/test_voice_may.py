@@ -3,7 +3,8 @@ each role at each risk, a login skipping the confidence floor, a weak or missing
 household's strictest role (or a guest's, as Whereabouts says), the levels (a login 3, a voice 2, high risk needing 3:
 "do it on your phone"), a passed assure for kids_limits, voice is permission off and on, screen time for a kid, the
 stricter risk class winning, who may call it, the event and the log line, and that it never changes anything; the
-kids' controls rule for anyone not known to be an adult, enforced (kid_controls.py)."""
+kids' controls rule for anyone not known to be an adult, enforced (kid_controls.py); Whereabouts' "sure" putting an
+adult's voice at the floor below high risk (T-175); the policy as a live administrator's setting."""
 
 from __future__ import annotations
 
@@ -552,3 +553,93 @@ async def test_known_or_likely_kids_are_blocked_unknown_speakers_do_everyday_thi
     # A guest, as Whereabouts says: as before (low only, the kids' rule)
     assert cell(await _ask(hass, unrecognised="guest", **floor))[:4] == ("guest", False, None, "kid_blocked")
     assert cell(await _ask(hass, unrecognised="guest", **fan))[:3] == ("guest", False, None)
+
+
+async def test_whereabouts_sure_puts_an_adult_s_voice_at_the_floor_below_high_risk(hass: HomeAssistant, caplog) -> None:
+    """T-175 (owner, 2026-12-20): an adult's voice id below the floor counts as at it for low and medium risk when
+    Whereabouts graded the turn sure for that same person; never at high risk, never for a kid, and any other grade or
+    another person changes nothing."""
+    caplog.set_level(logging.INFO, logger="custom_components.hearth.voice_may")
+    await _hearth(hass, home=(), voice=_everyone_on())
+    await _fireplace(hass)
+    fire = {"action": "switch.turn_on", "entity_ids": ["switch.fireplace"]}
+
+    def cell(response: dict) -> tuple:
+        return response["role"], response["level"], response["allowed"], response["reason"], response["enforced"]
+
+    # The kitchen turn (0.61 against medium's 0.8): an unknown speaker, the fireplace refused
+    refused = ("unknown", 1, False, "kid_blocked", True)
+    assert cell(await _ask(hass, person=ALEX, confidence=0.61, **fire)) == refused
+    # Whereabouts sure for Alex: as a voice at the floor
+    sure = {"voice_level": "sure", "voice_level_person": ALEX}
+    at_floor = cell(await _ask(hass, person=ALEX, confidence=0.8, **fire))
+    assert at_floor == ("adult", 2, True, "allowed", False)
+    assert cell(await _ask(hass, person=ALEX, confidence=0.61, **fire, **sure)) == at_floor
+    assert (await _ask(hass, person=ALEX, confidence=0.61, **fire, **sure))["speaker"] == "person"
+    # With no confidence at all, too (the grade already rests on the voice naming them)
+    assert cell(await _ask(hass, person=ALEX, **fire, **sure)) == at_floor
+    # Low risk: the role is the adult's
+    lamp = await _ask(hass, person=ALEX, confidence=0.3, action=LOW, **sure)
+    assert (lamp["role"], lamp["level"], lamp["allowed"]) == ("adult", 2, True)
+    # Any other grade, another person, or no person graded: as before
+    for other in (
+        {"voice_level": "fused", "voice_level_person": ALEX},
+        {"voice_level": "unsure", "voice_level_person": ALEX},
+        {"voice_level": "nobody", "voice_level_person": ALEX},
+        {"voice_level": None, "voice_level_person": ALEX},
+        {"voice_level": "sure", "voice_level_person": SAM},
+        {"voice_level": "sure", "voice_level_person": None},
+        {"voice_level": "sure"},
+    ):
+        assert cell(await _ask(hass, person=ALEX, confidence=0.61, **fire, **other)) == refused, other
+    # Only a voice id: a room owner stays a hint
+    owner = {"person": ALEX, "source": "room_owner", "confidence": 0.61, **fire}
+    assert cell(await _ask(hass, **owner, **sure)) == cell(await _ask(hass, **owner))
+    assert not (await _ask(hass, **owner, **sure))["allowed"]
+    # High risk: unchanged (a voice at 0.61 is no adult for the alarm; at 0.9 it's still "do it on your phone")
+    high = await _ask(hass, person=ALEX, confidence=0.61, action=HIGH, **sure)
+    assert (high["role"], high["allowed"], high["step_up"], high["reason"]) == ("unknown", False, "phone", "serious")
+    # A kid is never raised: Sam graded sure is still a likely kid below the floor, the fireplace refused
+    kid = await _ask(hass, person=SAM, confidence=0.61, **fire, voice_level="sure", voice_level_person=SAM)
+    assert cell(kid) == ("kid", 1, False, "kid_blocked", True)
+    # A guest (no role) neither
+    jo = await _ask(hass, person=JO, confidence=0.5, action=LOW, voice_level="sure", voice_level_person=JO)
+    assert jo["level"] == 1 and jo["speaker"] == "household"
+    # An unknown grade is refused outright
+    with pytest.raises((vol.Invalid, HomeAssistantError)):
+        await _ask(hass, person=ALEX, confidence=0.61, **fire, voice_level="certain", voice_level_person=ALEX)
+    with pytest.raises((vol.Invalid, HomeAssistantError)):
+        await _ask(hass, person=ALEX, confidence=0.61, **fire, voice_level="sure", voice_level_person="light.kitchen")
+    # The log line says what Whereabouts said
+    assert any("whereabouts sure" in r.getMessage() for r in caplog.records if r.name.endswith("voice_may"))
+
+
+async def test_the_voice_policy_is_an_administrator_s_live_setting(hass: HomeAssistant, hass_ws_client) -> None:
+    """hearth/config/set "voice": applied on the next ask, without a reload (an adult's own floor put back, T-175)."""
+    await _hearth(hass, home=(), voice=_everyone_on())
+    await _fireplace(hass)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    hub = entry.runtime_data
+    fire = {"action": "switch.turn_on", "entity_ids": ["switch.fireplace"], "person": ALEX, "confidence": 0.61}
+    assert not (await _ask(hass, **fire))["allowed"]
+    ws = await hass_ws_client(hass)
+    voice = _everyone_on()
+    voice["people"][ALEX]["floor"] = {"medium": 0.6}
+    await ws.send_json({"id": 1, "type": "hearth/config/set", "key": "voice", "value": voice})
+    assert (await ws.receive_json())["success"]
+    await hass.async_block_till_done()
+    assert entry.runtime_data is hub
+    assert (await _ask(hass, **fire))["allowed"]
+    # Back to the household's floor
+    del voice["people"][ALEX]["floor"]
+    await ws.send_json({"id": 2, "type": "hearth/config/set", "key": "voice", "value": voice})
+    assert (await ws.receive_json())["success"]
+    await hass.async_block_till_done()
+    assert entry.runtime_data is hub and not (await _ask(hass, **fire))["allowed"]
+    # A malformed floor is refused, the policy kept
+    for bad in ({"floors": {"medium": 1.5}}, {"floors": {"medium": True}}, {"people": {"light.x": {}}}, {"x": 1}):
+        await ws.send_json({"id": 3, "type": "hearth/config/set", "key": "voice", "value": bad})
+        assert not (await ws.receive_json())["success"], bad
+        await ws.send_json({"id": 4, "type": "ping"})
+        await ws.receive_json()
+    assert entry.options["voice"] == voice

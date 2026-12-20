@@ -1469,3 +1469,15 @@ voice_may:
     assure_id:
       selector:
         text:
+    voice_level:
+      selector:
+        select:
+          options:
+            - sure
+            - fused
+            - unsure
+            - nobody
+    voice_level_person:
+      selector:
+        entity:
+          domain: person
