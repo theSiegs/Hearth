@@ -4,7 +4,13 @@ Contract: docs/contracts/kid-controls.md. A deny list: a kid may act on any enti
 - it is Hearth's own, or of a screen-time integration Hearth drives (reason `hearth`, `screen_time`);
 - it, its device or its area carries the label `kid_blocked` (`kid_blocked`);
 - it is a scene, group, script or automation that would act on a blocked entity (`blocked_member`), calls a Hearth or
-  screen-time service (`blocked_action`), holds a template (`template`), or whose config can't be read (`unreadable`).
+  screen-time service (`blocked_action`), has a template in an action name or a target (`template`), or whose config
+  can't be read (`unreadable`).
+A script an adult labelled `kid_script` is signed off as a whole: its templated targets pass (unless they list
+entities themselves: area_entities(), states.<domain> and the like) and `kid_blocked` on what it reaches is waived;
+Hearth's and the screen-time integrations' entities and services, a templated action name, an unreadable config and a
+loop still refuse it. An allowed script's answer lists `field_entities`, the fields whose value it uses as an entity,
+for the surface to check per call.
 Nothing is guessed from device classes or names. It fails closed: with the `kid_blocked` label missing or Hearth not
 loaded, nothing is allowed (`not_ready`); an entity Home Assistant doesn't know is refused (`unknown`).
 
@@ -28,7 +34,7 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.const import EVENT_STATE_CHANGED, Platform
 from homeassistant.core import Event, HassJob, HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
 from homeassistant.helpers import (
     area_registry as ar,
@@ -51,6 +57,8 @@ EVENT_KID_CONTROLS_CHANGED = f"{DOMAIN}_kid_controls_changed"
 LABEL = "kid_blocked"
 # On a kid_blocked entity or device: everyday for an unknown speaker all the same (voice_may)
 EVERYDAY_LABEL = "voice_everyday"
+# On a script: an adult signed it off for kids as a whole (templated targets, kid_blocked members)
+KID_SCRIPT_LABEL = "kid_script"
 MAX_ENTITIES = 500
 CHANGE_DELAY = 1.0
 
@@ -72,6 +80,14 @@ READ_ONLY_DOMAINS = frozenset({"sensor", "binary_sensor", "weather", "image", "e
 SCRIPT_SERVICES = frozenset({"turn_on", "turn_off", "toggle", "reload"})
 
 _ENTITY_ID = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
+# Text in a template that could be an entity id (overlapping: states.light.kitchen gives light.kitchen too)
+_ID_IN_TEXT = re.compile(r"(?=(?<![a-z0-9_])([a-z0-9_]+\.[a-z0-9_]+)(?![a-z0-9_]))")
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# A template that lists entities by itself: what it reaches can't be read from the script
+_ENUMERATES = re.compile(
+    r"\b(?:area_entities|device_entities|label_entities|floor_entities|integration_entities|expand|state_attr)\b"
+    r"|\bstates\s*[.|\[]"
+)
 _ACTION = re.compile(r"^([a-z0-9_]+)\.[a-z0-9_]+$")
 _DATA = f"{DOMAIN}_kid_controls"
 
@@ -104,10 +120,13 @@ def _domain_reason(domain: str) -> str | None:
 class Rule:
     """One reading of the rule; verdicts are kept for the reading only (one service call)."""
 
-    def __init__(self, hass: HomeAssistant, unknown_speaker: bool = False) -> None:
+    def __init__(self, hass: HomeAssistant, unknown_speaker: bool = False, signed: bool = False) -> None:
         self.hass = hass
         # Read for an unknown speaker: voice_everyday passes kid_blocked, and serious things are refused
         self.unknown_speaker = unknown_speaker
+        # Reading a kid_script script: kid_blocked waived, templated targets passed (an adult signed it off)
+        self.signed = signed
+        self._signed_rule: Rule | None = None
         self.entities = er.async_get(hass)
         self.devices = dr.async_get(hass)
         self.areas = ar.async_get(hass)
@@ -157,6 +176,8 @@ class Rule:
                 return KID_BLOCKED
         if self.unknown_speaker and serious_entity(domain, self._device_class(entry, state)):
             return SERIOUS
+        if domain == "script" and not self.signed and entry is not None and KID_SCRIPT_LABEL in entry.labels:
+            return self._signed().reason(entity_id)
         if domain in PROGRAM_DOMAINS:
             return self._program(entity_id, domain)
         if entry is not None and entry.platform == TEMPLATE_PLATFORM and domain not in READ_ONLY_DOMAINS:
@@ -167,11 +188,20 @@ class Rule:
                 return BLOCKED_MEMBER
         return None
 
+    def _signed(self) -> Rule:
+        if self._signed_rule is None:
+            self._signed_rule = Rule(self.hass, self.unknown_speaker, signed=True)
+        return self._signed_rule
+
+    def _blocks(self, labels: Iterable[str]) -> bool:
+        """Whether [labels] block a kid: kid_blocked, unless an adult signed off the script being read."""
+        return not self.signed and LABEL in labels
+
     def _labelled(self, entry: er.RegistryEntry) -> bool:
-        if LABEL in entry.labels:
+        if self._blocks(entry.labels):
             return True
         device = self.devices.async_get(entry.device_id) if entry.device_id else None
-        if device is not None and LABEL in device.labels:
+        if device is not None and self._blocks(device.labels):
             return True
         area_id = entry.area_id or (device.area_id if device is not None else None)
         return self._area_labelled(area_id)
@@ -191,15 +221,40 @@ class Rule:
 
     def _area_labelled(self, area_id: str | None) -> bool:
         area = self.areas.async_get_area(area_id) if area_id else None
-        return area is not None and LABEL in area.labels
+        return area is not None and self._blocks(area.labels)
 
-    def _program(self, entity_id: str, domain: str) -> str | None:
+    def _raw(self, entity_id: str, domain: str) -> dict[str, Any] | None:
         component = self.hass.data.get(domain)
         program = component.get_entity(entity_id) if component is not None else None
         raw = getattr(program, "raw_config", None)
-        if not isinstance(raw, dict):
+        return raw if isinstance(raw, dict) else None
+
+    def _program(self, entity_id: str, domain: str) -> str | None:
+        raw = self._raw(entity_id, domain)
+        if raw is None:
             return UNREADABLE
         return self._judge(entity_id, raw, self._referenced(entity_id, domain))
+
+    def field_entities(self, entity_id: str) -> list[str]:
+        """A script's fields whose value it uses as an entity: an entity, device, area, floor, label or target
+        selector, or a text field (or one with no selector) that a template in a target or action name uses. The
+        surface checks a call's values for these itself."""
+        raw = self._raw(entity_id, "script")
+        fields = raw.get("fields") if raw is not None else None
+        if not isinstance(fields, dict):
+            return []
+        found = _Found()
+        found.walk({key: value for key, value in raw.items() if key != "fields"})
+        used: set[str] = set()
+        for text in found.target_templates + found.action_templates:
+            used |= _reach(text, found.variables)[0]
+        names = []
+        for name, spec in fields.items():
+            selector = spec.get("selector") if isinstance(spec, dict) else None
+            kind = next(iter(selector), None) if isinstance(selector, dict) and selector else None
+            if kind in _ENTITY_SELECTORS or (kind in (None, "text") and name in used):
+                names.append(str(name))
+        return sorted(names)
 
     def _template(self, entity_id: str, entry: er.RegistryEntry) -> str | None:
         """A template entity can run actions like a script (a template switch's turn_on). Its actions are read from
@@ -213,13 +268,23 @@ class Rule:
         parts = {key: value for key, value in config_entry.options.items() if _has_action(value)}
         return self._judge(entity_id, parts, _EMPTY_REFERENCES)
 
-    def _judge(self, entity_id: str, config: dict[str, Any], found: dict[str, list[str]]) -> str | None:
-        strings: list[str] = []
-        actions: list[str] = []
-        targets: dict[str, list[str]] = {kind: list(ids) for kind, ids in found.items()}
-        _walk(config, strings, actions, targets)
-        if any("{{" in s or "{%" in s for s in strings):
+    def _judge(self, entity_id: str, config: dict[str, Any], referenced: dict[str, list[str]]) -> str | None:
+        found = _Found()
+        for kind, ids in referenced.items():
+            found.targets[kind].extend(ids)
+        found.walk(config)
+        strings, actions, targets = found.strings, found.actions, found.targets
+        # A template in an action name (or a key) could call anything; in a target it could reach anything, unless
+        # an adult signed the script off and the template doesn't list entities by itself
+        if found.action_templates:
             return TEMPLATE
+        if found.target_templates and (
+            not self.signed or any(_reach(text, found.variables)[1] for text in found.target_templates)
+        ):
+            return TEMPLATE
+        # Entity ids written inside templates are judged like any other text naming an entity
+        for text in found.templates:
+            strings.extend(_ID_IN_TEXT.findall(text))
         for action in actions:
             if (match := _ACTION.match(action)) and _domain_reason(match.group(1)):
                 return BLOCKED_ACTION
@@ -228,40 +293,70 @@ class Rule:
             if match and match.group(1) == "script" and action.split(".", 1)[1] not in SCRIPT_SERVICES:
                 # script.<name> called as a service runs that script
                 strings.append(action)
-        members = self._members(targets, strings)
+        members = self._members(targets, strings, found.scopes)
         if members is None or any(self.reason(member) for member in members if member != entity_id):
             return BLOCKED_MEMBER
         return None
 
-    def _members(self, found: dict[str, list[str]], strings: list[str]) -> set[str] | None:
+    def _members(
+        self,
+        found: dict[str, list[str]],
+        strings: list[str],
+        scopes: dict[tuple[str, str], set[str | None]] | None = None,
+    ) -> set[str] | None:
         """Every entity a program may act on or read: its targets (entities, devices, areas, floors, labels) and any
         text in it naming an entity that exists (a scene.apply's entities, data). None when it reaches a device,
-        area or label marked kid_blocked."""
+        area or label marked kid_blocked. A device, area, floor or label that is only an entity domain's action's
+        target (light.turn_off on an area) reaches only that domain's entities in it, as Home Assistant does."""
+        scopes = scopes or {}
         entity_ids = set(found["entities"])
         for text in strings:
             if _ENTITY_ID.match(text) and (self.entities.async_get(text) or self.hass.states.get(text)):
                 entity_ids.add(text)
-        areas = set(found["areas"])
+
+        def scope(kind: str, target_id: str) -> frozenset[str] | None:
+            domains = scopes.get((kind, target_id))
+            return None if not domains or None in domains else frozenset(d for d in domains if d is not None)
+
+        def add(into: dict[str, frozenset[str] | None], key: str, domains: frozenset[str] | None) -> None:
+            if key in into:
+                old = into[key]
+                into[key] = None if old is None or domains is None else old | domains
+            else:
+                into[key] = domains
+
+        def take(entries: Iterable[er.RegistryEntry], domains: frozenset[str] | None) -> None:
+            entity_ids.update(e.entity_id for e in entries if domains is None or e.domain in domains)
+
+        areas: dict[str, frozenset[str] | None] = {}
+        devices: dict[str, frozenset[str] | None] = {}
+        for area_id in found["areas"]:
+            add(areas, area_id, scope("areas", area_id))
         for floor_id in found["floors"]:
-            areas.update(area.id for area in ar.async_entries_for_floor(self.areas, floor_id))
-        devices = set(found["devices"])
+            for area in ar.async_entries_for_floor(self.areas, floor_id):
+                add(areas, area.id, scope("floors", floor_id))
+        for device_id in found["devices"]:
+            add(devices, device_id, scope("devices", device_id))
         for label_id in found["labels"]:
-            if label_id == LABEL:
+            if self._blocks((label_id,)):
                 return None
-            entity_ids.update(e.entity_id for e in er.async_entries_for_label(self.entities, label_id))
-            devices.update(d.id for d in dr.async_entries_for_label(self.devices, label_id))
-            areas.update(a.id for a in ar.async_entries_for_label(self.areas, label_id))
-        for area_id in areas:
+            domains = scope("labels", label_id)
+            take(er.async_entries_for_label(self.entities, label_id), domains)
+            for device in dr.async_entries_for_label(self.devices, label_id):
+                add(devices, device.id, domains)
+            for area in ar.async_entries_for_label(self.areas, label_id):
+                add(areas, area.id, domains)
+        for area_id, domains in areas.items():
             if self._area_labelled(area_id):
                 return None
-            entity_ids.update(e.entity_id for e in er.async_entries_for_area(self.entities, area_id))
+            take(er.async_entries_for_area(self.entities, area_id), domains)
             for device in dr.async_entries_for_area(self.devices, area_id):
-                devices.add(device.id)
-        for device_id in devices:
+                add(devices, device.id, domains)
+        for device_id, domains in devices.items():
             device = self.devices.async_get(device_id)
-            if device is not None and LABEL in device.labels:
+            if device is not None and self._blocks(device.labels):
                 return None
-            entity_ids.update(e.entity_id for e in er.async_entries_for_device(self.entities, device_id))
+            take(er.async_entries_for_device(self.entities, device_id), domains)
         return entity_ids
 
     def _referenced(self, entity_id: str, domain: str) -> dict[str, list[str]]:
@@ -293,22 +388,131 @@ def _has_action(value: Any) -> bool:
     return False
 
 
-def _walk(value: Any, strings: list[str], actions: list[str], targets: dict[str, list[str]]) -> None:
-    if isinstance(value, dict):
-        for key, item in value.items():
-            if isinstance(key, str):
-                strings.append(key)
+# Keys whose value names the action itself: a template there refuses, signed off or not
+_ACTION_KEYS = frozenset({"action", "service", "service_template", "event"})
+# Keys whose value names what an action acts on: a template anywhere in them is a templated target
+_TARGET_TEMPLATE_KEYS = frozenset({*_TARGET_KEYS, "scene"})
+# Keys whose value as a whole must not be one template (it could hold any target): an action's target and data, a
+# scene.apply's or group.set's entities
+_WHOLE_KEYS = frozenset({"target", "data", "data_template", "entities"})
+_ENTITY_SELECTORS = frozenset({"entity", "device", "area", "floor", "label", "target"})
+# An action of one of these domains acts only on that domain's entities in an area, device, floor or label it targets
+_ENTITY_DOMAINS = frozenset(platform.value for platform in Platform)
+
+
+def _is_template(text: str) -> bool:
+    return "{{" in text or "{%" in text
+
+
+class _Found:
+    """What a program's config holds: its text, actions and targets, and its templates by where they are."""
+
+    def __init__(self) -> None:
+        self.strings: list[str] = []
+        self.actions: list[str] = []
+        self.targets: dict[str, list[str]] = {kind: [] for kind in _KINDS}
+        self.templates: list[str] = []
+        # In an action name or a key: never passed
+        self.action_templates: list[str] = []
+        # In a target (or a call to a script, whose data may become its targets): passed only when signed off
+        self.target_templates: list[str] = []
+        # Every `variables` entry and repeat's for_each, by name: what a template may read through a name
+        self.variables: dict[str, list[str]] = {}
+        # (kind, id) of each device, area, floor and label: the entity domain of each action targeting it, None
+        # where it is anything else (another action, a condition, a trigger)
+        self.scopes: dict[tuple[str, str], set[str | None]] = {}
+
+    def walk(self, value: Any, where: list[str] | None = None, domain: str | None = None) -> None:
+        if isinstance(value, dict):
+            runs_script = _runs_script(value)
+            step = _step_domain(value)
+            here = step if step is not False else domain
+            for key, item in value.items():
+                if not isinstance(key, str):
+                    continue
+                self.strings.append(key)
+                if _is_template(key):
+                    self.templates.append(key)
+                    self.action_templates.append(key)
                 if key in ("action", "service") and isinstance(item, str):
-                    actions.append(item)
+                    self.actions.append(item)
                 if (kind := _TARGET_KEYS.get(key)) is not None:
                     ids = item if isinstance(item, (list, tuple)) else [item]
-                    targets[kind].extend(i for i in ids if isinstance(i, str))
-            _walk(item, strings, actions, targets)
-    elif isinstance(value, (list, tuple)):
-        for item in value:
-            _walk(item, strings, actions, targets)
-    elif isinstance(value, str):
-        strings.append(value)
+                    # A templated id is no id: it's judged as a templated target, and by the ids written in it
+                    self.targets[kind].extend(i for i in ids if isinstance(i, str) and not _is_template(i))
+                    if kind != "entities":
+                        for i in ids:
+                            if isinstance(i, str) and not _is_template(i):
+                                self.scopes.setdefault((kind, i), set()).add(here)
+                if key == "variables" and isinstance(item, dict):
+                    for name, part in item.items():
+                        self.variables.setdefault(str(name), []).extend(_texts(part))
+                if key == "for_each":
+                    self.variables.setdefault("repeat", []).extend(_texts(item))
+                inner = where
+                if key in _ACTION_KEYS:
+                    inner = self.action_templates
+                elif key in _TARGET_TEMPLATE_KEYS or (runs_script and key in ("data", "variables")):
+                    inner = self.target_templates if where is None else where
+                elif key in _WHOLE_KEYS and where is None:
+                    if isinstance(item, str) and _is_template(item):
+                        self.target_templates.append(item)
+                    elif key == "entities" and isinstance(item, (list, tuple)):
+                        self.target_templates.extend(i for i in item if isinstance(i, str) and _is_template(i))
+                # Only an action's target and data carry its domain down
+                below = here if (step is False or key in ("target", "data")) else None
+                self.walk(item, inner, below)
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                self.walk(item, where, domain)
+        elif isinstance(value, str):
+            self.strings.append(value)
+            if _is_template(value):
+                self.templates.append(value)
+                if where is not None:
+                    where.append(value)
+
+
+def _step_domain(step: dict[str, Any]) -> str | None | bool:
+    """An action step's entity domain (light for light.turn_off), None for an action of any other domain, False for
+    a dict that is no action step."""
+    action = step.get("action", step.get("service"))
+    if not isinstance(action, str):
+        return False
+    match = _ACTION.match(action)
+    return match.group(1) if match and match.group(1) in _ENTITY_DOMAINS else None
+
+
+def _runs_script(step: dict[str, Any]) -> bool:
+    """A step that runs a script (script.<name>, or script.turn_on): its data become that script's fields."""
+    action = step.get("action", step.get("service"))
+    return isinstance(action, str) and action.startswith("script.") and action != "script.reload"
+
+
+def _texts(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [text for item in value.values() for text in _texts(item)]
+    if isinstance(value, (list, tuple)):
+        return [text for item in value for text in _texts(item)]
+    return []
+
+
+def _reach(text: str, variables: dict[str, list[str]]) -> tuple[set[str], bool]:
+    """The names a template reads, through variables too, and whether any of it lists entities by itself."""
+    names: set[str] = set()
+    todo = [text]
+    enumerates = False
+    while todo:
+        current = todo.pop()
+        enumerates = enumerates or bool(_ENUMERATES.search(current))
+        for name in _NAME.findall(current):
+            if name in names:
+                continue
+            names.add(name)
+            todo.extend(variables.get(name, ()))
+    return names, enumerates
 
 
 def decide(hass: HomeAssistant, entity_ids: Iterable[str], action: str | None = None) -> dict[str, Any]:
@@ -327,7 +531,9 @@ def decide(hass: HomeAssistant, entity_ids: Iterable[str], action: str | None = 
         reason = rule.reason(entity_id)
         if reason == LOOP:
             reason = BLOCKED_MEMBER
-        answer["entities"][entity_id] = {"allowed": reason is None, "reason": reason}
+        answer["entities"][entity_id] = verdict = {"allowed": reason is None, "reason": reason}
+        if reason is None and entity_id.startswith("script."):
+            verdict["field_entities"] = rule.field_entities(entity_id)
     if action is not None:
         answer["action"] = _action_verdict(rule, action)
     # The shared core (may.py): allowed when the action (if any) and every entity are; the first refusal's reason
@@ -367,7 +573,10 @@ def _action_verdict(rule: Rule, action: str) -> dict[str, Any]:
         return {"allowed": False, "reason": SERIOUS}
     if domain == "script" and service not in SCRIPT_SERVICES:
         reason = rule.reason(f"script.{service}")
-        return {"allowed": reason is None, "reason": BLOCKED_MEMBER if reason == LOOP else reason}
+        verdict: dict[str, Any] = {"allowed": reason is None, "reason": BLOCKED_MEMBER if reason == LOOP else reason}
+        if reason is None:
+            verdict["field_entities"] = rule.field_entities(f"script.{service}")
+        return verdict
     return {"allowed": True, "reason": None}
 
 

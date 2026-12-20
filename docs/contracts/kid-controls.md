@@ -18,11 +18,23 @@ A kid may act on any entity, unless:
 | `kid_blocked` | It, its device, or its area (its own, else its device's) carries the label `kid_blocked`. |
 | `blocked_member` | It is a scene, a group or anything else whose state lists the entities it acts on (`entity_id` attribute), or a script or automation, and one of those entities is refused. For a script or automation that means anything it targets or reads: entities, devices, areas, floors and labels (a `kid_blocked` label, a labelled device or area refuses it), a script it runs, and any text in it naming an entity that exists (a `scene.apply`'s entities). |
 | `blocked_action` | A script or automation that calls a `hearth.*` or screen-time service. |
-| `template` | A script or automation with a template anywhere in it, or a template helper with one in its actions: what it would reach can't be known beforehand. |
+| `template` | A script or automation (or a template helper's actions) with a template in an action name or a target: an `action`, `service` or `event`; an `entity_id`, `device_id`, `area_id`, `floor_id`, `label_id` or `scene` at any depth; a whole `target`, `data` or `entities` that is one template; a templated key; or the data of a call that runs another script (it becomes that script's fields). What it would reach can't be known beforehand. A template anywhere else (a message, a condition, a variable only used there) is fine, and any entity id written in a template is judged like other text naming an entity. A `kid_script` script's templated targets pass (below). |
 | `unreadable` | A script or automation whose config Hearth can't read, or a template entity that can act (a template switch, fan, light, button and the like) made in YAML. One made as a helper is judged by its actions, like a script. |
 | `unknown` | Home Assistant has no entity by that id (no state and no registry entry). |
 | `not_ready` | The `kid_blocked` label doesn't exist in Home Assistant yet, or Hearth isn't loaded. Everything is refused. |
 
+- **`kid_script`: an adult's sign-off** (owner, 2026-12-20). An adult puts the label `kid_script` (name "Kid script")
+  on a script entity to sign it off for kids as a whole. Hearth reads it on scripts only, never on automations,
+  devices or areas. For such a script:
+  - templated targets pass, unless the template, directly or through the script's variables, lists entities by itself
+    (`area_entities`, `device_entities`, `label_entities`, `floor_entities`, `integration_entities`, `expand`,
+    `state_attr`, `states.<domain>`): that is still `template`;
+  - `kid_blocked` on what it reaches (entities, devices, areas, the scripts it runs, read the same way) is waived;
+  - still refused: `kid_blocked` on the script itself, a templated action name (`template`), a Hearth or screen-time
+    service (`blocked_action`), a Hearth or screen-time entity it reaches, written in a template too
+    (`blocked_member`), an unreadable config and a loop. For voice_may's unknown speaker, serious things stay
+    `serious`.
+  Hearth never adds or removes it. Access Tiers uses the same label as its script allow list for kids' logins.
 - **No guessing.** Nothing is judged from a device class, a domain or a name. Locks and garage doors are allowed like
   everything else, with no Parent PIN or adult nearby asked on any screen (owner, 2026-12-13).
 - **The label:** id `kid_blocked`, name "Kid blocked". The test is "dangerous, or costly to over-use" (owner,
@@ -50,6 +62,15 @@ Response only. Any user may call it, kids' logins and panel logins included: it 
  "action": {"allowed": true, "reason": null}}
 ```
 
+- **`field_entities`** (from 2026-12-20): on an allowed script's entry in `entities`, and in `action` for
+  `script.<name>`, the names of the script's fields whose value it uses as an entity, sorted, `[]` when none; absent
+  for anything that isn't a script and for a refused one. A field is listed when its selector is `entity`, `device`,
+  `area`, `floor`, `label` or `target`, or when it has a `text` selector (or none) and a template in a target or an
+  action name reads it, directly or through the script's variables. The answer names fields, never values, so it stays
+  the same until `hearth_kid_controls_changed`. Per call, the surface takes the call's value for each listed field
+  (`script.turn_on`'s `variables`, or `script.<name>`'s data), resolves it to entity ids and asks again for them;
+  anything in a listed field that resolves to no entity is refused. A listed field the call leaves out is the script's
+  own default, already judged.
 - `action` is refused when its domain is in `blocked_domains`. `script.<name>` called as its own service is judged as
   the script `script.<name>`. Any other action is allowed, and its entities decide.
 - A surface resolves a call's area, device and label targets to entity ids itself before asking, and builds the
@@ -75,7 +96,7 @@ Never "allow everything until Hearth answers", and never a list of its own.
 
 | Surface | How |
 |---|---|
-| Access Tiers (kids' logins on phones and tablets) | Before a kid login's service call: refuses a call `hearth.kid_may_control` refuses, for the call's resolved entities and action. |
+| Access Tiers (kids' logins on phones and tablets) | Before a kid login's service call: refuses a call `hearth.kid_may_control` refuses, for the call's resolved entities and action, and a script call's values in its `field_entities`. Runs only scripts labelled `kid_script`. |
 | Mantel (wall panels) | A kid's controls with no PIN are the panel's controls this rule allows, instead of the panel's own no-PIN list. |
 | Hearth TV (kid shelf) | The shelf's entities, asked on attach; a refused one is shown read-only or left out. |
 | Voice (Mantel, through `hearth.voice_may`) | Hearth applies the rule inside `hearth.voice_may` (below). Mantel enforces those refusals. |

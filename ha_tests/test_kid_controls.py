@@ -2,7 +2,8 @@
 Allowed: anything else, locks and garage doors included. Refused: Hearth's own and the screen-time integrations',
 anything labelled kid_blocked on the entity, its device or its area, and scenes, groups, scripts and automations that
 reach one (by target, device, area, floor, label, a script they run or a scene.apply's entities), call a blocked
-service, hold a template or can't be read. Fails closed without the label; any user may ask; changes are announced."""
+service, have a template in an action name or a target or can't be read. A script labelled kid_script is signed off as
+a whole. Fails closed without the label; any user may ask; changes are announced."""
 
 from __future__ import annotations
 
@@ -209,7 +210,9 @@ async def test_scripts_and_automations_are_read_and_judged_by_what_they_reach(ha
     assert (await _ask(hass, ["light.kitchen"], action="script.fire"))["action"] == {
         "allowed": False, "reason": "blocked_member"
     }
-    assert (await _ask(hass, ["light.kitchen"], action="script.lights"))["action"] == {"allowed": True, "reason": None}
+    assert (await _ask(hass, ["light.kitchen"], action="script.lights"))["action"] == {
+        "allowed": True, "reason": None, "field_entities": []
+    }
 
 
 async def test_a_script_whose_config_cant_be_read_is_refused(hass: HomeAssistant) -> None:
@@ -242,12 +245,14 @@ async def test_template_entities_are_judged_by_their_actions(hass: HomeAssistant
     template("fire_wrapper", "switch", turn_on("switch.turn_on", target={"entity_id": "switch.fireplace"}))
     template("heater_wrapper", "switch", turn_on("switch.turn_on", target={"device_id": ids["heater"]}))
     template("templated_wrapper", "switch", turn_on("light.turn_on", data={"brightness": "{{ 3 }}"}))
+    template("aimed_wrapper", "switch", turn_on("light.turn_on", target={"entity_id": "{{ 'light.kitchen' }}"}))
     template("yaml_wrapper", "switch", None)
     template("outside", "sensor", None)
     answer = await _ask(
         hass,
         [
             "switch.lamp_wrapper", "switch.fire_wrapper", "switch.heater_wrapper", "switch.templated_wrapper",
+            "switch.aimed_wrapper",
             "switch.yaml_wrapper", "sensor.outside",
         ],
     )
@@ -255,7 +260,9 @@ async def test_template_entities_are_judged_by_their_actions(hass: HomeAssistant
         "switch.lamp_wrapper": None,
         "switch.fire_wrapper": "blocked_member",
         "switch.heater_wrapper": "blocked_member",
-        "switch.templated_wrapper": "template",
+        # A template in its data is fine; one in its target isn't
+        "switch.templated_wrapper": None,
+        "switch.aimed_wrapper": "template",
         "switch.yaml_wrapper": "unreadable",
         "sensor.outside": None,
     }
@@ -414,3 +421,160 @@ async def test_read_for_an_unknown_speaker_everyday_passes_and_serious_things_ar
     ):
         assert kid_controls.refusal(hass, "homeassistant.turn_on", [entity_id]) == reason, entity_id
     assert ids
+
+
+async def test_templates_refuse_only_in_action_names_and_targets_and_kid_script_signs_a_script_off(
+    hass: HomeAssistant,
+) -> None:
+    """The narrower template check (T-173): a template in a message or a condition is fine, one in an action name or a
+    target refuses, and an entity id written in a template is judged. A script an adult labelled kid_script is signed
+    off as a whole: its templated targets pass unless they list entities themselves, and kid_blocked on what it reaches
+    is waived; Hearth's and the screen-time integrations' entities and services, a templated action name and kid_blocked
+    on the script itself still refuse. An allowed script lists the fields it uses as entities (field_entities)."""
+    ids = await _house(hass)
+    lr.async_get(hass).async_create("Kid script")
+    entities = er.async_get(hass)
+    speaker = {"target": {"name": "Speaker", "required": True, "selector": {"entity": {"domain": "light"}}}}
+    scripts = {
+        # A template only in its data and conditions, a text field: allowed with or without the label
+        "weather": {
+            "fields": {"place": {"selector": {"text": {}}}},
+            "sequence": [
+                {"if": [{"condition": "template", "value_template": "{{ place != '' }}"}],
+                 "then": [{"action": "notify.notify", "data": {"message": "Weather in {{ place }}"}}]},
+            ],
+        },
+        "named_action": {"sequence": [{"action": "{{ 'light.turn_on' }}", "target": {"entity_id": "light.kitchen"}}]},
+        "speaker": {"fields": speaker, "sequence": [
+            {"action": "light.turn_on", "target": {"entity_id": "{{ target }}"}},
+        ]},
+        # A text field that becomes an area through a variable; a select field that only picks a value
+        "room": {
+            "fields": {"room": {"selector": {"text": {}}}, "level": {"selector": {"select": {"options": ["a", "b"]}}}},
+            "sequence": [
+                {"variables": {"where": "{{ room | lower }}", "bright": "{{ 255 if level == 'a' else 9 }}"}},
+                {"action": "light.turn_on", "target": {"area_id": "{{ where }}"}, "data": {"brightness": "{{ bright }}"}},
+            ],
+        },
+        "every_light": {"sequence": [
+            {"variables": {"all": "{{ states.light | map(attribute='entity_id') | list }}"}},
+            {"action": "light.turn_off", "target": {"entity_id": "{{ all }}"}},
+        ]},
+        "by_attribute": {"sequence": [
+            {"action": "light.turn_off", "target": {"entity_id": "{{ state_attr('light.kitchen', 'entity_id') }}"}},
+        ]},
+        "whole_target": {"sequence": [{"action": "light.turn_on", "target": "{{ {'entity_id': 'light.kitchen'} }}"}]},
+        # Good Night: lights, the fireplace (kid_blocked), the lock, a kid_blocked device and area
+        "bedtime": {"sequence": [
+            {"action": "light.turn_off", "target": {"entity_id": "light.kitchen", "area_id": ids["workshop"]}},
+            {"action": "switch.turn_off", "target": {"entity_id": "switch.fireplace", "device_id": ids["heater"]}},
+            {"action": "lock.lock", "target": {"entity_id": "lock.front_door"}},
+        ]},
+        "signed_hearth": {"sequence": [{"action": "hearth.add_time", "data": {"minutes": 30}}]},
+        "signed_paused": {"sequence": [{"action": "switch.turn_on", "target": {"entity_id": "switch.sam_paused"}}]},
+        "signed_hidden": {"sequence": [
+            {"variables": {"which": "{{ 'switch.sam_paused' if true else 'light.kitchen' }}"}},
+            {"action": "switch.turn_on", "target": {"entity_id": "{{ which }}"}},
+        ]},
+        "reads_fire": {"sequence": [{"action": "notify.notify", "data": {"message": "{{ states('switch.fireplace') }}"}}]},
+        # Its data becomes another script's fields, and so its targets
+        "calls_speaker": {"sequence": [{"action": "script.speaker", "data": {"target": "{{ 'light.kitchen' }}"}}]},
+        "blocked_signed": {"sequence": [{"action": "light.turn_on", "target": {"entity_id": "light.kitchen"}}]},
+    }
+    assert await async_setup_component(hass, "script", {"script": scripts})
+    await hass.async_block_till_done()
+    names = list(scripts)
+    unsigned = await _ask(hass, [f"script.{n}" for n in names] + ["light.kitchen"])
+    assert _verdicts(unsigned) == {
+        "script.weather": None,
+        "script.named_action": "template",
+        "script.speaker": "template",
+        "script.room": "template",
+        "script.every_light": "template",
+        "script.by_attribute": "template",
+        "script.whole_target": "template",
+        "script.bedtime": "blocked_member",
+        "script.signed_hearth": "blocked_action",
+        "script.signed_paused": "blocked_member",
+        "script.signed_hidden": "template",
+        "script.reads_fire": "blocked_member",
+        "script.calls_speaker": "template",
+        "script.blocked_signed": None,
+        "light.kitchen": None,
+    }
+    assert unsigned["entities"]["script.weather"]["field_entities"] == []
+    assert "field_entities" not in unsigned["entities"]["light.kitchen"]
+    assert "field_entities" not in unsigned["entities"]["script.speaker"]
+
+    for name in names:
+        entities.async_update_entity(f"script.{name}", labels={kid_controls.KID_SCRIPT_LABEL})
+    entities.async_update_entity("script.blocked_signed", labels={kid_controls.KID_SCRIPT_LABEL, LABEL})
+    signed = await _ask(hass, [f"script.{n}" for n in names])
+    assert _verdicts(signed) == {
+        "script.weather": None,
+        "script.named_action": "template",
+        "script.speaker": None,
+        "script.room": None,
+        "script.every_light": "template",
+        "script.by_attribute": "template",
+        "script.whole_target": None,
+        "script.bedtime": None,
+        "script.signed_hearth": "blocked_action",
+        "script.signed_paused": "blocked_member",
+        "script.signed_hidden": "blocked_member",
+        "script.reads_fire": None,
+        "script.calls_speaker": None,
+        "script.blocked_signed": "kid_blocked",
+    }
+    fields = {n: v.get("field_entities") for n, v in signed["entities"].items() if v["allowed"]}
+    assert fields == {
+        "script.weather": [],
+        "script.speaker": ["target"],
+        "script.room": ["room"],
+        "script.whole_target": [],
+        "script.bedtime": [],
+        "script.reads_fire": [],
+        "script.calls_speaker": [],
+    }
+    # Its own service: judged as the script, with its fields
+    assert (await _ask(hass, ["light.kitchen"], action="script.speaker"))["action"] == {
+        "allowed": True, "reason": None, "field_entities": ["target"]
+    }
+    # The fireplace on its own is still kid_blocked; an unknown speaker still may not lock the door through it
+    assert _verdicts(await _ask(hass, ["switch.fireplace"])) == {"switch.fireplace": "kid_blocked"}
+    assert kid_controls.refusal(hass, "script.turn_on", ["script.bedtime"]) is None
+    assert kid_controls.refusal(hass, "script.turn_on", ["script.bedtime"], unknown_speaker=True) == "serious"
+
+
+async def test_an_area_targeted_by_an_entity_domains_action_reaches_only_that_domains_entities(
+    hass: HomeAssistant,
+) -> None:
+    """light.turn_off on an area acts only on its lights, as Home Assistant does: Hearth's own TV switch in the same
+    room doesn't refuse it, but a switch.turn_off or homeassistant.turn_off on that room, or a condition reading the
+    room's device, still reaches it."""
+    ids = await _house(hass)
+    entities = er.async_get(hass)
+    entities.async_update_entity("switch.sam_paused", area_id=ids["kitchen"])
+    off = {"target": {"area_id": ids["kitchen"]}}
+    assert await async_setup_component(
+        hass,
+        "script",
+        {
+            "script": {
+                "lights_off": {"sequence": [{"action": "light.turn_off", **off}]},
+                "switches_off": {"sequence": [{"action": "switch.turn_off", **off}]},
+                "all_off": {"sequence": [{"action": "homeassistant.turn_off", **off}]},
+                "lights_then_switches": {"sequence": [
+                    {"action": "light.turn_off", **off}, {"action": "switch.turn_off", **off},
+                ]},
+            }
+        },
+    )
+    await hass.async_block_till_done()
+    names = ["lights_off", "switches_off", "all_off", "lights_then_switches"]
+    assert _verdicts(await _ask(hass, [f"script.{n}" for n in names])) == {
+        "script.lights_off": None,
+        "script.switches_off": "blocked_member",
+        "script.all_off": "blocked_member",
+        "script.lights_then_switches": "blocked_member",
+    }
