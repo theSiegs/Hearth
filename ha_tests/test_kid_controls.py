@@ -578,3 +578,49 @@ async def test_an_area_targeted_by_an_entity_domains_action_reaches_only_that_do
         "script.all_off": "blocked_member",
         "script.lights_then_switches": "blocked_member",
     }
+
+
+async def test_a_signed_script_passes_a_kid_blocked_template_switch_as_it_is(hass: HomeAssistant) -> None:
+    """Good Night (2026-12-20): a kid_script turns off the gas fireplace and the floor heat, template switches made in
+    YAML and labelled kid_blocked. Signed off, they pass as they are (their insides unread); unsigned, the label still
+    refuses them; an unlabelled YAML template switch is still unreadable; a kid_blocked script it reaches is still
+    read; a light.turn_off on a room with Hearth's TV in it reaches only its lights."""
+    ids = await _house(hass)
+    lr.async_get(hass).async_create("Kid script")
+    entities = er.async_get(hass)
+    entities.async_update_entity("switch.sam_paused", area_id=ids["kitchen"])
+
+    def yaml_switch(object_id: str, labels=()) -> str:
+        made = entities.async_get_or_create("switch", "template", object_id, suggested_object_id=object_id)
+        entities.async_update_entity(made.entity_id, labels=set(labels))
+        hass.states.async_set(made.entity_id, "on")
+        return made.entity_id
+
+    fire = yaml_switch("gas_fire", labels=(LABEL,))
+    floor = yaml_switch("floor_heat", labels=(LABEL, "voice_everyday"))
+    loose = yaml_switch("loose_wrapper")
+    off = {"action": "switch.turn_off"}
+    assert await async_setup_component(hass, "script", {"script": {
+        "good_night": {"sequence": [
+            {"action": "light.turn_off", "target": {"area_id": [ids["kitchen"]]}, "continue_on_error": True},
+            {**off, "target": {"entity_id": [fire, floor]}},
+            {"action": "lock.lock", "target": {"entity_id": "lock.front_door"}},
+        ]},
+        "loose": {"sequence": [{**off, "target": {"entity_id": loose}}]},
+        "blocked_inner": {"sequence": [{"action": "hearth.add_time", "data": {"minutes": 5}}]},
+        "calls_inner": {"sequence": [{"action": "script.blocked_inner"}]},
+        "unsigned_night": {"sequence": [{**off, "target": {"entity_id": [fire]}}]},
+    }})
+    await hass.async_block_till_done()
+    entities.async_update_entity("script.blocked_inner", labels={LABEL})
+    for name in ("good_night", "loose", "calls_inner"):
+        entities.async_update_entity(f"script.{name}", labels={"kid_script"})
+    answer = await _ask(hass, ["script.good_night", "script.loose", "script.calls_inner", "script.unsigned_night", fire])
+    assert _verdicts(answer) == {
+        "script.good_night": None,
+        "script.loose": "blocked_member",
+        "script.calls_inner": "blocked_member",
+        "script.unsigned_night": "blocked_member",
+        fire: "kid_blocked",
+    }
+    assert answer["entities"]["script.good_night"]["field_entities"] == []

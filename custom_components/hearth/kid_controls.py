@@ -165,6 +165,7 @@ class Rule:
         state = self.hass.states.get(entity_id)
         if entry is None and state is None:
             return UNKNOWN
+        signed_off = False
         if entry is not None:
             if found := _domain_reason(entry.platform):
                 return found
@@ -174,13 +175,21 @@ class Rule:
                 return None
             if self._labelled(entry):
                 return KID_BLOCKED
+            # Signed off: a kid_blocked entity the script reaches passes as it is (a template switch's insides unread,
+            # as voice_everyday); a program it reaches is still read
+            signed_off = self.signed and domain not in PROGRAM_DOMAINS and self._marked(entry)
         if self.unknown_speaker and serious_entity(domain, self._device_class(entry, state)):
             return SERIOUS
         if domain == "script" and not self.signed and entry is not None and KID_SCRIPT_LABEL in entry.labels:
             return self._signed().reason(entity_id)
         if domain in PROGRAM_DOMAINS:
             return self._program(entity_id, domain)
-        if entry is not None and entry.platform == TEMPLATE_PLATFORM and domain not in READ_ONLY_DOMAINS:
+        if (
+            entry is not None
+            and entry.platform == TEMPLATE_PLATFORM
+            and domain not in READ_ONLY_DOMAINS
+            and not signed_off
+        ):
             return self._template(entity_id, entry)
         members = state.attributes.get(MEMBERS_ATTRIBUTE) if state is not None else None
         if isinstance(members, (list, tuple)):
@@ -205,6 +214,15 @@ class Rule:
             return True
         area_id = entry.area_id or (device.area_id if device is not None else None)
         return self._area_labelled(area_id)
+
+    def _marked(self, entry: er.RegistryEntry) -> bool:
+        """Whether kid_blocked is on [entry], its device or its area, signed off or not."""
+        device = self.devices.async_get(entry.device_id) if entry.device_id else None
+        area_id = entry.area_id or (device.area_id if device is not None else None)
+        area = self.areas.async_get_area(area_id) if area_id else None
+        return any(LABEL in labels for labels in (
+            entry.labels, device.labels if device is not None else (), area.labels if area is not None else ()
+        ))
 
     def _everyday(self, entry: er.RegistryEntry) -> bool:
         if EVERYDAY_LABEL in entry.labels:
