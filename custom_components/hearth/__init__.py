@@ -2069,11 +2069,12 @@ def live_options() -> frozenset[str]:
     from .limits import CONF_APP_GROUPS
     from .presence_rules import CONF_AWAY_MESSAGES, CONF_AWAY_MESSAGES_APPS
     from .suggest_push import CONF_SUGGEST_PUSH
+    from .voice_may import CONF_VOICE
 
     return frozenset({
         CONF_ALWAYS_ALLOWED, CONF_ALWAYS_ALLOWED_BEDTIME, CONF_ASK_NOTIFY, CONF_FL_BACKSTOP_MARGIN,
         CONF_APP_GROUPS, CONF_YOUTUBE_BAND, CONF_LATE_DEVICES, CONF_AWAY_MESSAGES, CONF_AWAY_MESSAGES_APPS,
-        CONF_SUGGEST_PUSH,
+        CONF_SUGGEST_PUSH, CONF_VOICE,
     })
 
 

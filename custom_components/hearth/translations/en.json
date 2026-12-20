@@ -548,7 +548,9 @@
         "shadow": {"name": "Shadow", "description": "The caller only shadows the action (voice_may never changes anything anyway)."},
         "unrecognised": {"name": "Unrecognised", "description": "From Whereabouts for a voice nobody named: guest or household."},
         "could_be": {"name": "Could be", "description": "From Whereabouts for a voice nobody named: the people who could have spoken. Only kids among them: kid rules; an adult among them: an unknown speaker (everyday things only)."},
-        "assure_id": {"name": "Assurance id", "description": "A whereabouts.assure check's id; Hearth reads its result from the whereabouts_assurance event."}
+        "assure_id": {"name": "Assurance id", "description": "A whereabouts.assure check's id; Hearth reads its result from the whereabouts_assurance event."},
+        "voice_level": {"name": "Whereabouts grade", "description": "Whereabouts' who_spoke level for the turn (sure, fused, unsure or nobody). Sure for the adult the voice named counts as at the floor below high risk."},
+        "voice_level_person": {"name": "Graded person", "description": "The person Whereabouts graded (who_spoke's level_person)."}
       }
     },
     "pause": {

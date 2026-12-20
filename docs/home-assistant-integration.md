@@ -3976,7 +3976,11 @@ the strictest wins; the caller's `action_class` wins only when it's stricter sti
   are medium; deleting a list, or emptying or clearing one, is high. A Hearth to-do list stays screen time.
 
 **Identity.** A `login` with a person names that person (no confidence floor). A `voice_id` with a person names them
-when `confidence` is at least their floor for the risk. Anything else (no person, `room_owner`, `none`, below the
+when `confidence` is at least their floor for the risk, or, for an **adult** at low or medium risk, when Whereabouts
+graded the turn `sure` for that same person (`voice_level: "sure"`, `voice_level_person` the request's `person`; owner,
+2026-12-20, T-175): sure means the voice id named them and Whereabouts found no away, phone-zone or elsewhere veto.
+It never counts at high risk or for a kid or guest, and any other grade (`fused`, `unsure`, `nobody`) changes nothing.
+Anything else (no person, `room_owner`, `none`, below the
 floor) names no one: an **unrecognised** speaker, with reason `unknown_speaker`, `weak_source` or `below_threshold`.
 Which kind comes from Whereabouts' answer, which the caller passes (`unrecognised`, `could_be`); Hearth only looks up
 roles on its page and scores nothing (owner, 2026-12-18):
@@ -4028,7 +4032,8 @@ speaker's, above, at the voice's level), with reason `voice_permission_off` when
 their Home Assistant user (the person's `user_id`); otherwise it's null. `would_allow` is `allowed` with it on.
 
 **Request** (beyond the fields above): `unrecognised` (`guest`, `household` or null) and `could_be` (person ids), as
-Whereabouts' `who_spoke` gives them; `assure_id`.
+Whereabouts' `who_spoke` gives them; `voice_level` (`sure`, `fused`, `unsure`, `nobody` or null) and
+`voice_level_person` (a person id or null), who_spoke's `level` and `level_person` passed through unchanged; `assure_id`.
 
 **Answer.** `{allowed, step_up (null, "phone" or "approval"), run_as_user_id, reason, role, risk, mode: "log_only",
 would_allow, decision_id (a uuid's 32 hex), policy_version, level, level_needed, speaker ("person", "household" or
@@ -4036,14 +4041,18 @@ would_allow, decision_id (a uuid's 32 hex), policy_version, level, level_needed,
 the outcome: `allowed`, `approval_required`, `not_allowed`. Until 2026-12 the adult's high-risk step up was `confirm`
 (reason `confirm_required`); a spoken confirm no longer passes anything.
 
-**Policy** (the options' `voice`; no settings on Hearth's page yet; missing or malformed values are the defaults):
-`{"mode": "log_only", "floors": {"low": 0.6, "medium": 0.8, "high": 0.9}, "people": {"person.x": {"floor": 0.7 or
-{"high": 0.95}, "voice_is_permission": false}}}`. `mode` is `log_only` only (`enforce` is reserved and read as
+**Policy** (the options' `voice`; no settings on Hearth's page yet, but an administrator sets it with
+`hearth/config/set` key `voice`, applied on the next ask without a reload; missing or malformed values are the defaults):
+`{"mode": "log_only", "floors": {"low": 0.5, "medium": 0.55, "high": 0.65}, "people": {"person.x": {"floor": 0.7 or
+{"high": 0.95}, "voice_is_permission": false}}}`. The default floors are on the voice model's scale (real matches
+score 0.5 to 0.75, the worst cross-match between household members 0.47; owner, 2026-12-20; until then 0.6, 0.8 and
+0.9, set on Alexa's scale). `mode` is `log_only` only (`enforce` is reserved and read as
 `log_only` for now). `policy_version` is a 12-hex hash of the effective policy, so a log line says which policy
 answered.
 
 **Audit.** Each answer fires **`hearth_voice_decision`** `{request, response}` (the request after validation, with its
-default `source`) and logs one INFO line with the decision id, action, entities, risk, person, source, `could_be`
+default `source`) and logs one INFO line with the decision id, action, entities, risk, person, source, confidence,
+`voice_level`, `could_be`
 (or `unrecognised`), role, level and level needed, and the answer with `enforced`.
 Nothing else is stored.
 
@@ -4104,7 +4113,7 @@ automation change. Hearth enforces nothing here; the screens do. Contract and re
   own Parent PIN, and every setting except the ones that wire Hearth to the house. Those stay an administrator's: who
   is who (`roles`, `profiles`), what counts and what Hearth enforces (`sources`, `locks`, `enforce`, `app_watch`),
   devices and where notices go (`media_players`, `play_areas`, `ask_notify`, `push_server`), places, the store and AI
-  lookups (`category_lookup`, `category_ai_task`), `voice_assistants`, someone else's Parent PIN, clearing a device's
+  lookups (`category_lookup`, `category_ai_task`), `voice_assistants`, voice_may's policy (`voice`), someone else's Parent PIN, clearing a device's
   settings, and placing a wall panel or pairing a device for someone else. The page greys them for an adult who
   isn't an administrator. A kid's login is refused every command, and the page says "Hearth is for adults."
 - **Assistants** (MCP Server, Assist) get Hearth's tools only for an adult, or for a voice satellite while Let voice

@@ -17,7 +17,7 @@ needs both: the role must allow it, and the asker must be known at the level the
 | --- | --- | --- |
 | 0 | none | nobody known: an unrecognised voice, a guest, a panel's own login, `source: none`. Whereabouts says which kind of unknown (below) |
 | 1 | hint | a guess: the room's owner (`room_owner`), presence, the panel's `panel_person`, a voice or Whereabouts name **below** the person's floor for the action |
-| 2 | recognised | a voice id or a Whereabouts name **at or above** the person's floor for the action's risk: 0.6 low, 0.8 medium, 0.9 high (voice_may's floors, per-person overrides kept) |
+| 2 | recognised | a voice id or a Whereabouts name **at or above** the person's floor for the action's risk: 0.5 low, 0.55 medium, 0.65 high (voice_may's floors, on the voice model's scale since 2026-12-20, was 0.6/0.8/0.9 on Alexa's; per-person overrides kept); or an **adult's** voice id below it at low or medium risk when Whereabouts' `who_spoke` graded the turn `sure` for that same person (owner, 2026-12-20, T-175; never at high risk, never for a kid) |
 | 3 | proven | the person's own Home Assistant login (their phone, their tablet; never a shared panel's login), a Parent PIN step-up token (one use, 2 minutes), or, **only where the table says so**, a passed `whereabouts.assure` for that purpose (once assure is out of shadow mode) |
 
 A level is counted per action, because the floor depends on the action's risk: a 0.85 voice match is level 2 for a
@@ -45,10 +45,10 @@ Risk classes are voice_may's (low, medium, high, by domain, entity and integrati
 | Action | Examples | Adult | Kid | Guest / level 0 |
 | --- | --- | --- | --- | --- |
 | House things, low risk | lights, media, timers, weather, the house's lists and calendars, Docket item adds | level 0 | level 0 | allowed |
-| **My** things, read aloud | my calendar, my list, where's my phone, my room's music (Mantel M5) | level 2 (low floor, 0.6) | level 2 (0.6) | no ("I don't know whose …") |
-| My things, add or change | add to my list, my alarm | level 2 (low floor, 0.6) | level 2 (0.6) | no |
+| **My** things, read aloud | my calendar, my list, where's my phone, my room's music (Mantel M5) | level 2 (low floor, 0.5) | level 2 (0.5) | no ("I don't know whose …") |
+| My things, add or change | add to my list, my alarm | level 2 (low floor, 0.5) | level 2 (0.5) | no |
 | Someone else's private thing, read aloud | another person's private list or calendar | never by voice in v1 (Mantel M6, may_say) | never | never |
-| Medium risk | locks, covers and garage doors, climate, scenes, scripts, switches, Docket list changes (make, rename, move, sync) | level 2 (medium floor, 0.8, as today) | level 2 (0.8) | refused; an unknown speaker (an adult among `could_be`): everyday at level 0, serious (locks, garage and doors, climate, alarm) refused |
+| Medium risk | locks, covers and garage doors, climate, scenes, scripts, switches, Docket list changes (make, rename, move, sync) | level 2 (medium floor, 0.55) | level 2 (0.55) | refused; an unknown speaker (an adult among `could_be`): everyday at level 0, serious (locks, garage and doors, climate, alarm) refused |
 | High risk: home security and system | alarm panel (disarm included), cameras, network, backups, updates, restarts, people and zones | level 3 by **Parent PIN or own phone login only, never by voice** (assure doesn't count) | refused | refused |
 | High risk: purchases | a service with "purchase" or "buy" | level 3 by Parent PIN or own phone login (voice deferred) | refused | refused |
 | High risk: screen time and kids' limits | anything in `hearth`, `familylink`, Family Safety, Nintendo: more time, pause, Unlimited, unblock, schedule | level 3: own phone login, Parent PIN, or by voice a passed `whereabouts.assure` for `kids_limits` (until assure is on: "do it on your phone") | refused; asks an adult (`approval`), who answers at level 3 | refused |
@@ -70,8 +70,8 @@ the level: it is still the voice's level 2.
    "do it on your phone". Alarm disarm and system changes: Parent PIN or own phone login only, never by voice.
    Purchases: deferred, Parent PIN or own phone for now. Deleting or emptying a list: Parent PIN or own phone (Hearth
    kept it with the other non-screen-time level-3 rows; a voice path is a later decision).
-3. **My things, read aloud:** level 2 at the low floor (0.6).
-4. **Locks and garage:** level 2 at today's floor (medium, 0.8).
+3. **My things, read aloud:** level 2 at the low floor (0.5).
+4. **Locks and garage:** level 2 at the medium floor (0.55).
 
 `whereabouts.assure` is turned on per purpose with the owner's yes, once its log agrees with what happened (Whereabouts'
 bar: at least 200 decided checks, no wrong pass at about 0.8, at least half of real adult requests passing, every kid

@@ -7,7 +7,9 @@ fires one `hearth_voice_decision` event and logs one line.
 - Risk: Hearth's class of the action and of each entity it names (the stricter one wins), and the caller's hint if
   that's stricter still. An unknown domain is medium.
 - Identity: a login names the person outright; a voice id names them at or above their confidence floor for the risk.
-  Anything else (no person, a room owner, no source, below the floor) is unrecognised, and Whereabouts' answer says
+  An adult's voice id also names them, below low or medium's floor, when Whereabouts graded the turn `sure` for that
+  same person (`voice_level`, `voice_level_person`, from who_spoke; owner, 2026-12-20, T-175); never at high risk, never
+  for a kid. Anything else (no person, a room owner, no source, below the floor) is unrecognised, and Whereabouts' answer says
   which kind (`speaker_role`; Hearth only looks up roles, it scores nothing):
   - a guest when Whereabouts says so (`unrecognised: guest`): guest rules;
   - a likely kid: a kid named below the floor, or no adult among the members who could have spoken (`could_be`):
@@ -60,7 +62,8 @@ CONF_VOICE = "voice"
 
 LOW, MEDIUM, HIGH = "low", "medium", "high"
 RISKS = (LOW, MEDIUM, HIGH)
-DEFAULT_FLOORS = {LOW: 0.6, MEDIUM: 0.8, HIGH: 0.9}
+# On the voice model's scale (real matches 0.5-0.75; worst cross-match in the house 0.47): owner, 2026-12-20, T-175
+DEFAULT_FLOORS = {LOW: 0.5, MEDIUM: 0.55, HIGH: 0.65}
 MODE_LOG_ONLY = "log_only"
 # Reserved for a later phase; read as log_only until then
 MODE_ENFORCE = "enforce"
@@ -74,6 +77,9 @@ SPEAKER_PERSON, SPEAKER_HOUSEHOLD, SPEAKER_GUEST = "person", "household", "guest
 UNRECOGNISED = (SPEAKER_HOUSEHOLD, SPEAKER_GUEST)
 # The level each risk needs (0 none, 1 hint, 2 recognised, 3 proven)
 LEVEL_NEEDED = {"low": 0, "medium": 2, "high": 3}
+# Whereabouts' who_spoke grades (level): only "sure" counts, and only for an adult below high risk (T-175)
+VOICE_LEVELS = ("sure", "fused", "unsure", "nobody")
+VOICE_SURE = "sure"
 # whereabouts.assure: its event, the one purpose that can raise a voice to level 3, and how long a check counts
 ASSURANCE_EVENT = "whereabouts_assurance"
 ASSURE_KIDS_LIMITS = "kids_limits"
@@ -159,6 +165,9 @@ SCHEMA = vol.All(
         vol.Optional("could_be"): vol.All(cv.ensure_list, vol.Length(max=MAX_ENTITIES), [cv.entity_domain("person")]),
         # A whereabouts.assure check's id: Hearth reads its result from the whereabouts_assurance event
         vol.Optional("assure_id"): vol.Any(None, vol.All(cv.string, vol.Length(max=MAX_TEXT))),
+        # Whereabouts' who_spoke grade for the turn and the person it graded, passed through unchanged
+        vol.Optional("voice_level"): vol.Any(None, vol.In(VOICE_LEVELS)),
+        vol.Optional("voice_level_person"): vol.Any(None, cv.entity_domain("person")),
     }
   ),
 )
@@ -364,6 +373,18 @@ def _assured(hass: HomeAssistant, assure_id: Any, person: str | None) -> bool:
     )
 
 
+def sure_adult(roles: Any, data: dict[str, Any], risk: str) -> bool:
+    """Whereabouts graded the turn sure for the very person the voice id named, an adult, and the risk isn't high."""
+    person = data.get("person")
+    return (
+        risk != HIGH
+        and person is not None
+        and data.get("voice_level") == VOICE_SURE
+        and data.get("voice_level_person") == person
+        and role_of(roles, person) == ADULT
+    )
+
+
 def level_of(source: str, accepted: bool, named: bool, assured: bool) -> int:
     """The asker's assurance level for this action: 3 a login (or a voice with a passed assure), 2 a voice at its
     floor, 1 a hint (a voice below it, a room owner), 0 nobody."""
@@ -390,6 +411,9 @@ def decide(hass: HomeAssistant, options: Any, data: dict[str, Any]) -> dict[str,
     elif source == "login":
         accepted, why = True, None
     elif source == "voice_id" and confidence is not None and confidence >= floor:
+        accepted, why = True, None
+    elif source == "voice_id" and sure_adult(roles, data, risk):
+        # Whereabouts was sure it was this adult: at the floor for low and medium (T-175)
         accepted, why = True, None
     elif source == "voice_id":
         accepted, why = False, "below_threshold"
@@ -535,10 +559,11 @@ def async_register_service(hass: HomeAssistant) -> None:
         response = decide(hass, entries[0].options, request)
         hass.bus.async_fire(EVENT_VOICE_DECISION, {"request": request, "response": response}, context=call.context)
         _LOGGER.info(
-            "Hearth voice_may %s: %s %s (%s risk) for %s via %s (could_be %s) as %s at level %s/%s -> allowed=%s "
-            "step_up=%s reason=%s enforced=%s would_allow=%s",
+            "Hearth voice_may %s: %s %s (%s risk) for %s via %s (%s, whereabouts %s) (could_be %s) as %s at level "
+            "%s/%s -> allowed=%s step_up=%s reason=%s enforced=%s would_allow=%s",
             response["decision_id"], request["action"], request.get("entity_ids") or [], response["risk"],
-            request.get("person"), request.get("source"), request.get("could_be") or request.get("unrecognised"),
+            request.get("person"), request.get("source"), request.get("confidence"), request.get("voice_level"),
+            request.get("could_be") or request.get("unrecognised"),
             response["role"], response["level"], response["level_needed"], response["allowed"], response["step_up"],
             response["reason"], response["enforced"], response["would_allow"],
         )

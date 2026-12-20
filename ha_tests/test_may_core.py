@@ -73,7 +73,7 @@ async def test_the_assurance_table(hass: HomeAssistant) -> None:
     table = await _call(hass, "assurance_table", {})
     assert table["contract"] == CONTRACT
     assert [level["level"] for level in table["levels"]] == [0, 1, 2, 3]
-    assert table["floors"] == {"low": 0.6, "medium": 0.8, "high": 0.9}
+    assert table["floors"] == {"low": 0.5, "medium": 0.55, "high": 0.65}
     assert table["step_ups"] == list(STEP_UPS)
     assert [row["id"] for row in table["rows"]] == [row["id"] for row in ROWS]
     kids_limits = next(row for row in table["rows"] if row["id"] == "kids_limits")

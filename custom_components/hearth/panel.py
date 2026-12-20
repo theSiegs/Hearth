@@ -85,6 +85,7 @@ from . import fs_capabilities, nintendo, parent_pin, phones
 from .switch_play import WINDOW_MAX, WINDOW_MIN, players
 from .bedtime_sync import fl_capabilities
 from .push import clean_server
+from .voice_may import CONF_VOICE, RISKS as VOICE_RISKS
 from .activity import call_service
 from .auth import ADMIN, async_check_tier, ws_adults_only
 
@@ -467,6 +468,16 @@ _SUGGEST_PAIR = vol.All(
 # What the page may write to the options, each checked as the Configure menu would leave it
 _PERSON = cv.entity_domain("person")
 _ID = vol.All(cv.string, vol.Match(r"^[a-z0-9_]{1,64}$"))
+
+
+def _voice_floor(value: Any) -> float:
+    """A voice confidence floor: a number from 0 to 1, never a bool."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1:
+        raise vol.Invalid("a floor is a number from 0 to 1")
+    return value
+
+
+_VOICE_FLOOR = _voice_floor
 OPTION_SCHEMAS: dict[str, Any] = {
     CONF_ROLES: vol.Schema({_PERSON: vol.In(ROLES)}),
     # A kid's YouTube band (youtube_band.py): an adult's, or anyone not a kid, is dropped on saving
@@ -498,6 +509,23 @@ OPTION_SCHEMAS: dict[str, Any] = {
     CONF_ALWAYS_ALLOWED_BEDTIME: bool,
     # A kid's devices kept open past bedtime every night until a time (late_devices.py)
     late_devices.CONF_LATE_DEVICES: late_devices.SCHEMA,
+    # voice_may's policy (voice_may.py): the floors per risk and each person's own; read on each ask
+    CONF_VOICE: vol.Schema(
+        {
+            vol.Optional("mode"): vol.In(("log_only",)),
+            vol.Optional("floors"): vol.Schema({vol.In(VOICE_RISKS): _VOICE_FLOOR}),
+            vol.Optional("people"): vol.Schema(
+                {
+                    _PERSON: vol.Schema(
+                        {
+                            vol.Optional("floor"): vol.Any(_VOICE_FLOOR, vol.Schema({vol.In(VOICE_RISKS): _VOICE_FLOOR})),
+                            vol.Optional("voice_is_permission"): bool,
+                        }
+                    )
+                }
+            ),
+        }
+    ),
     # Family Link's daily limit as a backstop (backstop.py)
     CONF_FL_BACKSTOP: bool,
     CONF_FL_BACKSTOP_MARGIN: vol.All(vol.Coerce(int), vol.Range(min=0, max=240)),
@@ -587,6 +615,7 @@ ADMIN_KEYS = frozenset(
         CONF_CATEGORY_LOOKUP,
         CONF_CATEGORY_AI,
         CONF_VOICE_ASSISTANTS,
+        CONF_VOICE,
     }
 )
 
