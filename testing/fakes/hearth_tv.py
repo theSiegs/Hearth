@@ -84,11 +84,18 @@ class FakeTV:
         return {"X-Hearth-Secret": self.secret or ""}
 
     async def _post(self, path: str, body: dict[str, Any]) -> tuple[int, Any]:
+        """One device call. Approving a pairing (or a settings change) reloads Hearth: 503 not_set_up until it's
+        back, so it's tried again each second for up to 30 s, as a TV does."""
         assert self.lab.session is not None
-        async with self.lab.session.post(
-            f"{self.lab.url}/api/hearth/device/{self.device_id}/{path}", json=body, headers=self._headers()
-        ) as response:
-            return response.status, await response.json(content_type=None)
+        for _ in range(30):
+            async with self.lab.session.post(
+                f"{self.lab.url}/api/hearth/device/{self.device_id}/{path}", json=body, headers=self._headers()
+            ) as response:
+                status, answer = response.status, await response.json(content_type=None)
+            if status != 503 or not isinstance(answer, dict) or answer.get("error") != "not_set_up":
+                break
+            await asyncio.sleep(1)
+        return status, answer
 
     async def status(self, profiles: dict[str, dict[str, Any]], playing: str | None = None, profile: str | None = None,
                      **extra: Any) -> dict[str, Any]:
