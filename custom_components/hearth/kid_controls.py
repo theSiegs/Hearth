@@ -264,7 +264,7 @@ class Rule:
         found = _Found()
         found.walk({key: value for key, value in raw.items() if key != "fields"})
         used: set[str] = set()
-        for text in found.target_templates + found.action_templates:
+        for text in found.target_templates + found.action_templates + found.value_templates():
             used |= _reach(text, found.variables)[0]
         names = []
         for name, spec in fields.items():
@@ -273,6 +273,14 @@ class Rule:
             if kind in _ENTITY_SELECTORS or (kind in (None, "text") and name in used):
                 names.append(str(name))
         return sorted(names)
+
+    def _plain_fields(self, entity_id: str) -> set[str]:
+        """A script's declared fields it doesn't use as an entity."""
+        raw = self._raw(entity_id, "script")
+        fields = raw.get("fields") if raw is not None else None
+        if not isinstance(fields, dict):
+            return set()
+        return {str(name) for name in fields} - set(self.field_entities(entity_id))
 
     def _template(self, entity_id: str, entry: er.RegistryEntry) -> str | None:
         """A template entity can run actions like a script (a template switch's turn_on). Its actions are read from
@@ -292,6 +300,11 @@ class Rule:
             found.targets[kind].extend(ids)
         found.walk(config)
         strings, actions, targets = found.strings, found.actions, found.targets
+        # A templated value for a script's field is a target unless an adult signed the script off and the called
+        # script declares that field and doesn't use it as an entity (a number, a select)
+        for (callee, field), texts in found.field_values.items():
+            if not (self.signed and field in self._plain_fields(callee)):
+                found.target_templates.extend(texts)
         # A template in an action name (or a key) could call anything; in a target it could reach anything, unless
         # an adult signed the script off and the template doesn't list entities by itself
         if found.action_templates:
@@ -439,6 +452,12 @@ class _Found:
         # (kind, id) of each device, area, floor and label: the entity domain of each action targeting it, None
         # where it is anything else (another action, a condition, a trigger)
         self.scopes: dict[tuple[str, str], set[str | None]] = {}
+        # Templated values a call to script.<name> passes to one of its fields, by (script, field): a target only
+        # when that script uses the field as one (judged with the script)
+        self.field_values: dict[tuple[str, str], list[str]] = {}
+
+    def value_templates(self) -> list[str]:
+        return [text for texts in self.field_values.values() for text in texts]
 
     def walk(self, value: Any, where: list[str] | None = None, domain: str | None = None) -> None:
         if isinstance(value, dict):
@@ -467,6 +486,15 @@ class _Found:
                         self.variables.setdefault(str(name), []).extend(_texts(part))
                 if key == "for_each":
                     self.variables.setdefault("repeat", []).extend(_texts(item))
+                callee = _callee(value) if runs_script else None
+                if callee is not None and key == "data" and where is None and isinstance(item, dict):
+                    for field, part in item.items():
+                        self.strings.append(str(field))
+                        if isinstance(field, str) and _is_template(field):
+                            self.templates.append(field)
+                            self.action_templates.append(field)
+                        self.walk(part, self.field_values.setdefault((callee, str(field)), []), None)
+                    continue
                 inner = where
                 if key in _ACTION_KEYS:
                     inner = self.action_templates
@@ -499,6 +527,15 @@ def _step_domain(step: dict[str, Any]) -> str | None | bool:
         return False
     match = _ACTION.match(action)
     return match.group(1) if match and match.group(1) in _ENTITY_DOMAINS else None
+
+
+def _callee(step: dict[str, Any]) -> str | None:
+    """The script a script.<name> step runs, None for script.turn_on and the like."""
+    action = step.get("action", step.get("service"))
+    if not isinstance(action, str) or not (match := _ACTION.match(action)) or match.group(1) != "script":
+        return None
+    name = action.split(".", 1)[1]
+    return None if name in SCRIPT_SERVICES else action
 
 
 def _runs_script(step: dict[str, Any]) -> bool:

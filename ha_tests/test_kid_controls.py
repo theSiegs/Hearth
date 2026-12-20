@@ -624,3 +624,68 @@ async def test_a_signed_script_passes_a_kid_blocked_template_switch_as_it_is(has
         fire: "kid_blocked",
     }
     assert answer["entities"]["script.good_night"]["field_entities"] == []
+
+
+async def test_a_signed_script_passes_a_kid_blocked_script_it_runs_with_plain_values(hass: HomeAssistant) -> None:
+    """The bed scripts (2026-12-20): a kid_script runs a kid_blocked script that runs another, passing a number it
+    works out with state_attr. A templated value for a field the called script declares and doesn't use as an
+    entity (a number, a select) is a value, not a target: signed off it passes. Unsigned it is still `template`;
+    one for an entity field that lists entities, or for a field the script doesn't declare, is still `template`;
+    a Hearth call in the nested script is still refused; the nested script itself is still kid_blocked."""
+    await _house(hass)
+    lr.async_get(hass).async_create("Kid script")
+    entities = er.async_get(hass)
+    hass.states.async_set("sensor.settings", "ok", {"timeout": 60})
+    hass.states.async_set("input_text.left_state", "{}")
+    expected = "{{ state_attr('sensor.settings', 'timeout') | float(60) }}"
+    steps = {
+        "flatten": "settle", "flatten_unsigned": "settle", "flatten_aimed": "settle_aimed",
+        "flatten_undeclared": "settle_undeclared", "flatten_hearth": "settle_hearth",
+    }
+    assert await async_setup_component(hass, "script", {"script": {
+        "wait_idle": {
+            "fields": {
+                "side": {"selector": {"select": {"options": ["left", "right"]}}},
+                "expected_s": {"selector": {"number": {"min": -1, "max": 120}}},
+            },
+            "sequence": [
+                {"variables": {"ent": "input_text.{{ side }}_state"}},
+                {"action": "input_text.set_value", "target": {"entity_id": "{{ ent }}"}, "data": {"value": "x"}},
+                {"delay": {"seconds": "{{ expected_s | float(0) }}"}},
+            ],
+        },
+        "aim": {
+            "fields": {"target": {"selector": {"entity": {}}}},
+            "sequence": [{"action": "light.turn_on", "target": {"entity_id": "{{ target }}"}}],
+        },
+        "settle": {"sequence": [
+            {"variables": {"expected": expected}},
+            {"action": "script.wait_idle", "data": {"side": "left", "expected_s": "{{ expected }}"}},
+        ]},
+        "settle_aimed": {"sequence": [
+            {"action": "script.aim", "data": {"target": "{{ label_entities('lamps') | first }}"}},
+        ]},
+        "settle_undeclared": {"sequence": [
+            {"action": "script.wait_idle", "data": {"other": expected}},
+        ]},
+        "settle_hearth": {"sequence": [
+            {"action": "script.wait_idle", "data": {"expected_s": expected}},
+            {"action": "hearth.add_time", "data": {"minutes": 5}},
+        ]},
+        **{name: {"sequence": [{"action": f"script.{inner}"}]} for name, inner in steps.items()},
+    }})
+    await hass.async_block_till_done()
+    for name in ("wait_idle", "aim", "settle", "settle_aimed", "settle_undeclared", "settle_hearth"):
+        entities.async_update_entity(f"script.{name}", labels={LABEL})
+    for name in steps:
+        if name != "flatten_unsigned":
+            entities.async_update_entity(f"script.{name}", labels={"kid_script"})
+    answer = await _ask(hass, [f"script.{name}" for name in steps] + ["script.settle"])
+    assert _verdicts(answer) == {
+        "script.flatten": None,
+        "script.flatten_unsigned": "blocked_member",
+        "script.flatten_aimed": "blocked_member",
+        "script.flatten_undeclared": "blocked_member",
+        "script.flatten_hearth": "blocked_member",
+        "script.settle": "kid_blocked",
+    }

@@ -32,6 +32,9 @@ A kid may act on any entity, unless:
   - `kid_blocked` on what it reaches (entities, devices, areas, the scripts it runs, read the same way) is waived; an
     entity marked `kid_blocked` that isn't a program passes as it is, a template switch's insides unread (as
     `voice_everyday` does), while a script, automation, scene or group it reaches is still read;
+  - a templated value a call to `script.<name>` passes to a field that script declares and doesn't use as an entity
+    (a number, a select, an object) is a value, not a target, and passes; one for an entity field (as
+    `field_entities` gives them) or for a field it doesn't declare is judged as a templated target;
   - still refused: `kid_blocked` on the script itself, a templated action name (`template`), a Hearth or screen-time
     service (`blocked_action`), a Hearth or screen-time entity it reaches, written in a template too
     (`blocked_member`), an unreadable config and a loop. For voice_may's unknown speaker, serious things stay
