@@ -1,17 +1,60 @@
 """Tests for the Home Assistant integration (custom_components/hearth), with pytest-homeassistant-custom-component."""
 
+from datetime import datetime, time
 from pathlib import Path
 import sys
+from zoneinfo import ZoneInfo
 
+import freezegun
 import pytest
 from aiohttp.web import Application
 
 # The repository root, so custom_components.hearth imports
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+TEST_ZONE = ZoneInfo("US/Pacific")
+
+
+def _midday() -> datetime:
+    """Midday today on the tests' clock: pytest-homeassistant-custom-component runs Home Assistant on US/Pacific."""
+    return datetime.combine(datetime.now(TEST_ZONE).date(), time(12), TEST_ZONE)
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "real_clock: run on the real clock, not the pinned midday (see midday_clock)")
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems(items):
+    """A test that freezes the clock (freezer) without saying when starts at midday, not at the real now (see
+    midday_clock). Before pytest_freezer's own hook, so its freezer picks the marker up."""
+    midday = _midday()
+    for item in items:
+        if "freezer" in item.fixturenames and not _own_clock(item):
+            item.add_marker(pytest.mark.freeze_time(midday))
+
+
+def _own_clock(item) -> bool:
+    return item.get_closest_marker("freeze_time") is not None or item.get_closest_marker("real_clock") is not None
+
+
+@pytest.fixture
+def midday_clock(request):
+    """Every test starts at midday on its Home Assistant's clock, so the suite passes whatever time it runs: tests
+    that start from the real now and move the clock on crossed midnight Pacific and failed, on CI as well, in the hours
+    around it. The clock still runs (tick); a test with the freezer is frozen at midday instead (marker above). A test
+    of a day change sets its own clock (freezer.move_to, a freeze_time marker) or opts out with real_clock."""
+    if _own_clock(request.node) or "freezer" in request.fixturenames:
+        yield
+        return
+    with freezegun.freeze_time(_midday(), tick=True):
+        yield
+
 
 @pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations):
+def auto_enable_custom_integrations(midday_clock, enable_custom_integrations):
+    """midday_clock first: Home Assistant (hass, which enable_custom_integrations sets up) starts on the pinned clock
+    and stops before it lets go, or its timers fire at the jump back to the real time."""
     yield
 
 
