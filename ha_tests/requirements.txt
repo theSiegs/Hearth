@@ -1,4 +1,7 @@
 # What ha_tests needs (CI installs these; the local WSL venv has the same versions)
 pytest-homeassistant-custom-component==0.13.363
 pytest-rerunfailures==16.7
+# Not pinned by the plugin: 10.0.0 (2026-12-20) dropped util.recover_adapter, which the plugin patches. Lift this
+# pin once pytest-homeassistant-custom-component no longer patches habluetooth.util.recover_adapter
+habluetooth==9.0.0
 ruff
