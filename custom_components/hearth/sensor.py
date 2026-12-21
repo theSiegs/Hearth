@@ -142,7 +142,7 @@ async def async_setup_entry(
         people.append(PersonBedtime(hub, person, "bedtime"))
         people.append(PersonSchoolToday(hub, person, "school_today"))
     async_add_entities(people)
-    async_add_entities([AppsToSort(hub), DayType(hub)])
+    async_add_entities([AppsToSort(hub), DayType(hub), KidControlsVersion(hub)])
 
 
 class HearthSensor(HearthEntity, SensorEntity):
@@ -626,6 +626,43 @@ class AppsToSort(SensorEntity):
                 for e in self.hub.household.apps.new_apps()[:50]
             ]
         }
+
+
+class KidControlsVersion(SensorEntity):
+    """The kids' controls rule's version (kid_controls.py): it changes, with hearth_kid_controls_changed, whenever
+    something the rule reads does. For a screen signed in as a user who isn't an administrator, who can follow an
+    entity (subscribe_entities) but not that event: a change means ask hearth.kid_may_control again. Its entity id is
+    fixed, not the household's name (hearth-tv.md)."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_translation_key = "kid_controls_version"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, hub) -> None:
+        from homeassistant.helpers.device_registry import DeviceInfo
+
+        self.hub = hub
+        self.entity_id = "sensor.hearth_kid_controls_version"
+        self._attr_unique_id = f"{hub.entry.entry_id}_kid_controls_version"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, "household")}, name=f"Hearth: {hub.entry.title}", manufacturer="Hearth", model="Household"
+        )
+
+    async def async_added_to_hass(self) -> None:
+        from .kid_controls import EVENT_KID_CONTROLS_CHANGED
+
+        self.async_on_remove(self.hass.bus.async_listen(EVENT_KID_CONTROLS_CHANGED, self._changed))
+
+    @callback
+    def _changed(self, _event=None) -> None:
+        self.async_write_ha_state()
+
+    @property
+    def native_value(self) -> str:
+        from .kid_controls import version
+
+        return str(version(self.hass))
 
 
 class DayType(SensorEntity):

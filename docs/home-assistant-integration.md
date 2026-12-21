@@ -3743,6 +3743,18 @@ Home Assistant's companion app may answer (whoever holds the adult's phone); the
 their user id), and `hearth_switch_approval` (`device_id`, `profile_id`, `person`, `answer`, `by`, `user_id`) tells
 automations. On Allow the TV types the adult's saved Google TV PIN, only if that profile's PIN screen is still up.
 
+**A parent's OK instead of the Parent PIN** (a TV; parent_approval.py). The same requests for a TV signed in to Home
+Assistant as a user who isn't an administrator, which can't listen for the phones' answers itself:
+- `POST /api/hearth/device/<device_id>/parent_approval` `{"purpose": "pin" | "join", "profile_id": "<the profile in
+  front>"}` (`profile_id` optional, only for the words). Every adult whose phones get requests (Hearth's page) is asked
+  on their own companion apps, never on a chosen phone that isn't an adult's: "TV: unlock the Parent PIN?" (`pin`) or
+  "TV: let <TV> join the household?" (`join`), with Allow and Deny (`HEARTH_PARENT_OK_ALLOW_<id>`,
+  `HEARTH_PARENT_OK_DENY_<id>`, `tag` `hearth-parent-ok-<id>`). The TV sends no words of its own. Answers and errors as
+  a switch's, without `no_person` and `not_adult`; 400 `bad_request` also for an unknown `purpose`.
+- `GET` and `DELETE` `.../parent_approval/<id>` as a switch's. Only an adult's answer counts;
+  `hearth_parent_approval` (`device_id`, `purpose`, `profile_id`, `person`, `answer`, `by`, `user_id`) says who.
+  A TV has at most one waiting of each kind.
+
 **Entities**, per device, by kind as in [Kinds](#kinds). Screen time today is in seconds (shown in minutes), with
 per-app, playing and (on a TV) per-profile attributes kept out of history. All but Connected are unavailable until the
 first post and once the device has been quiet for 15 minutes; the last status is kept across restarts. Deleting the
@@ -4078,7 +4090,8 @@ answer lists `field_entities`, the fields the surface checks per call. Locks and
 Any user may call it; it changes nothing. `entity_id` (1 to 500 ids) and an optional `action` (`domain.service`); the
 answer has `ready`, `version`, `label`, `blocked_domains` and `{allowed, reason}` per entity and for the action. Event
 **`hearth_kid_controls_changed`** `{version}` fires about a second after a registry, label, scene, group, script or
-automation change. Hearth enforces nothing here; the screens do. Contract and reasons:
+automation change; `sensor.hearth_kid_controls_version` carries the same version for users who aren't administrators
+(they can't subscribe to the event). Hearth enforces nothing here; the screens do. Contract and reasons:
 [kid-controls.md](contracts/kid-controls.md).
 
 ## Security

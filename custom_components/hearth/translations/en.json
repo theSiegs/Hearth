@@ -94,6 +94,9 @@
       "person_last_video_started": {
         "name": "Last video started"
       },
+      "kid_controls_version": {
+        "name": "Kid controls version"
+      },
       "day_type": {
         "name": "Day type",
         "state": {

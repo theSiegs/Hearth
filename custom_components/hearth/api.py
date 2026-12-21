@@ -51,7 +51,7 @@ from .wait import WAIT_MAX
 from .push import clean_server, push_answer
 from .attention import async_note_admins
 from .notifications import notify_pairing
-from . import notices, parent_pin, switch_approval
+from . import notices, parent_approval, parent_pin, switch_approval
 from .asks import AskError
 from .status import clean_status, text
 from .watch import MAX_EVENTS, clean_started
@@ -878,6 +878,10 @@ class SwitchApprovalRequestView(HomeAssistantView):
     name = "api:hearth:device:switch_approval:request"
     requires_auth = False
 
+    @staticmethod
+    def _approvals(hub):
+        return hub.switch_approvals
+
     async def _find(self, request: web.Request, device_id: str, request_id: str):
         hass: HomeAssistant = request.app["hass"]
         if not _local(request):
@@ -887,7 +891,7 @@ class SwitchApprovalRequestView(HomeAssistantView):
             return None, _no_hub(hass)
         if not hub.authorized(device_id, request.headers.get(HEADER_SECRET)):
             return None, _error(HTTPStatus.UNAUTHORIZED, "not_paired")
-        found = hub.switch_approvals.get(device_id, request_id) if switch_approval.valid_id(request_id) else None
+        found = self._approvals(hub).get(device_id, request_id) if switch_approval.valid_id(request_id) else None
         if found is None:
             return None, _error(HTTPStatus.NOT_FOUND, "gone")
         return (hub, found), None
@@ -904,7 +908,7 @@ class SwitchApprovalRequestView(HomeAssistantView):
         if not math.isfinite(timeout):
             return _error(HTTPStatus.BAD_REQUEST, "bad_request")
         timeout = min(max(timeout, 0.0), float(switch_approval.WAIT_MAX))
-        await hub.switch_approvals.wait(asked, timeout)
+        await self._approvals(hub).wait(asked, timeout)
         return web.json_response({"ok": True, "request": asked.view()})
 
     async def delete(self, request: web.Request, device_id: str, request_id: str) -> web.Response:
@@ -912,8 +916,66 @@ class SwitchApprovalRequestView(HomeAssistantView):
         if error is not None:
             return error
         hub, asked = found
-        await hub.switch_approvals.withdraw(asked)
+        await self._approvals(hub).withdraw(asked)
         return web.json_response({"ok": True, "request": asked.view()})
+
+
+class ParentApprovalView(HomeAssistantView):
+    """POST /api/hearth/device/{device_id}/parent_approval (header X-Hearth-Secret, a TV): {"purpose": "pin" | "join",
+    "profile_id": the profile in front, optional} -> {"ok": true, "request": {id, status}, "phones": n, "expires":
+    seconds}. The integration asks every adult whose phones get requests (parent_approval.py). 404 no_phone, 502
+    not_sent, 429 too_often, 400 bad_request."""
+
+    url = "/api/hearth/device/{device_id}/parent_approval"
+    name = "api:hearth:device:parent_approval"
+    requires_auth = False
+
+    async def post(self, request: web.Request, device_id: str) -> web.Response:
+        hass: HomeAssistant = request.app["hass"]
+        if not _local(request):
+            return _error(HTTPStatus.FORBIDDEN, "not_local")
+        hub = _hub(hass)
+        if hub is None:
+            return _no_hub(hass)
+        if not hub.authorized(device_id, request.headers.get(HEADER_SECRET)):
+            return _error(HTTPStatus.UNAUTHORIZED, "not_paired")
+        if hub.kind(device_id) != KIND_TV:
+            return _error(HTTPStatus.BAD_REQUEST, "bad_request")
+        if hub.too_many_events(device_id):
+            return _error(HTTPStatus.TOO_MANY_REQUESTS, "too_often")
+        body = await _json_body(request)
+        if not isinstance(body, dict) or body.get("purpose") not in parent_approval.PURPOSES:
+            return _error(HTTPStatus.BAD_REQUEST, "bad_request")
+        profile_id = body.get("profile_id")
+        if profile_id is not None and not text(profile_id, 64):
+            return _error(HTTPStatus.BAD_REQUEST, "bad_request")
+        try:
+            asked = await hub.parent_approvals.ask_parent(device_id, body["purpose"], text(profile_id, 64) or None)
+        except switch_approval.SwitchApprovalError as err:
+            status = {"no_phone": HTTPStatus.NOT_FOUND, "bad_request": HTTPStatus.BAD_REQUEST}.get(
+                err.code, HTTPStatus.BAD_GATEWAY
+            )
+            return _error(status, err.code)
+        return web.json_response(
+            {
+                "ok": True,
+                "request": asked.view(),
+                "phones": len(asked.services),
+                "expires": switch_approval.ANSWER_SECONDS,
+            }
+        )
+
+
+class ParentApprovalRequestView(SwitchApprovalRequestView):
+    """GET /api/hearth/device/{device_id}/parent_approval/{request_id}?timeout=<s> and DELETE (header
+    X-Hearth-Secret), as a switch approval's."""
+
+    url = "/api/hearth/device/{device_id}/parent_approval/{request_id}"
+    name = "api:hearth:device:parent_approval:request"
+
+    @staticmethod
+    def _approvals(hub):
+        return hub.parent_approvals
 
 
 class WaitView(HomeAssistantView):
@@ -1208,6 +1270,8 @@ def async_register_views(hass: HomeAssistant) -> None:
         AskView,
         SwitchApprovalView,
         SwitchApprovalRequestView,
+        ParentApprovalView,
+        ParentApprovalRequestView,
         WaitView,
         TicketView,
         SettingsView,

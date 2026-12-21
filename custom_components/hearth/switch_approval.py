@@ -80,6 +80,8 @@ class SwitchRequest:
     services: list[str]
     status: str = PENDING
     answered_by: str | None = None
+    # A parent approval's purpose (parent_approval.py), None for a switch
+    purpose: str | None = None
     changed: asyncio.Event = field(default_factory=asyncio.Event)
     unsub: CALLBACK_TYPE | None = None
     # Home Assistant's own list shows the request to every user: never under its id (which answers it)
@@ -97,11 +99,11 @@ def valid_id(request_id: Any) -> bool:
     return isinstance(request_id, str) and bool(_ID.match(request_id))
 
 
-def parse_action(action: str) -> tuple[str, bool] | None:
-    """(request id, allowed) for one of these requests' action ids, else None."""
-    if not action.startswith(ACTION_PREFIX):
+def parse_action(action: str, prefix: str = ACTION_PREFIX) -> tuple[str, bool] | None:
+    """(request id, allowed) for one of these requests' action ids (or [prefix]'s), else None."""
+    if not action.startswith(prefix):
         return None
-    rest = action[len(ACTION_PREFIX):]
+    rest = action[len(prefix):]
     for prefix, allowed in ((ALLOW, True), (DENY, False)):
         if rest.startswith(prefix) and valid_id(rest[len(prefix):]):
             return rest[len(prefix):], allowed
@@ -109,7 +111,13 @@ def parse_action(action: str) -> tuple[str, bool] | None:
 
 
 class SwitchApprovals:
-    """The requests waiting for a phone, and the finished ones for a while; at most one waiting per TV."""
+    """The requests waiting for a phone, and the finished ones for a while; at most one waiting per TV. A parent
+    approval (parent_approval.py) is the same with its own action ids, tag, event and wording."""
+
+    action_prefix = ACTION_PREFIX
+    tag_prefix = TAG_PREFIX
+    event = EVENT_SWITCH_APPROVAL
+    what = "switch approval"
 
     def __init__(self, hass: HomeAssistant, hub: HearthHub) -> None:
         self.hass = hass
@@ -145,36 +153,52 @@ class SwitchApprovals:
         services = self.phones_for(person, chosen)
         if not services:
             raise SwitchApprovalError("no_phone")
-        # A TV's newer request replaces its waiting one (another PIN screen)
-        for old in [r for r in self._requests.values() if r.device_id == device_id and r.status == PENDING]:
-            await self._finish(old, WITHDRAWN)
+        await self._withdraw_waiting(device_id)
         request = SwitchRequest(secrets.token_hex(16), device_id, profile_id, person, services)
         name = self.hub.household.person_name(person)
-        tv = self.hub.devices.get(device_id, {}).get("name") or "the TV"
+        tv = self.tv_name(device_id)
+        await self._send(
+            request,
+            f"TV: switch to {name}'s profile?",
+            "Someone at the TV wants to open your profile. Allow it, and Hearth enters your Google TV PIN.",
+        )
+        self._persistent(request, name, tv)
+        self._start(request)
+        _LOGGER.info("Asked %s's phone(s) to allow a switch on %s", person, tv)
+        return request
+
+    def tv_name(self, device_id: str) -> str:
+        return self.hub.devices.get(device_id, {}).get("name") or "the TV"
+
+    async def _withdraw_waiting(self, device_id: str) -> None:
+        """A TV's newer request replaces its waiting one (another PIN screen)."""
+        for old in [r for r in self._requests.values() if r.device_id == device_id and r.status == PENDING]:
+            await self._finish(old, WITHDRAWN)
+
+    async def _send(self, request: SwitchRequest, title: str, message: str) -> None:
+        """Allow and Deny on every phone of the request's; not_sent when none took it."""
         sent = 0
-        for service in services:
+        for service in request.services:
             try:
                 await call_service(self.hass,
                     "notify",
                     service,
                     {
-                        "title": f"TV: switch to {name}'s profile?",
-                        "message": "Someone at the TV wants to open your profile. Allow it, and Hearth enters your "
-                        "Google TV PIN.",
-                        "data": push_data(request.id),
+                        "title": title,
+                        "message": message,
+                        "data": push_data(request.id, self.action_prefix, self.tag_prefix),
                     },
                     blocking=True,
                 )
                 sent += 1
             except Exception as err:  # noqa: BLE001 - one phone failing doesn't stop the others
-                _LOGGER.warning("A switch approval couldn't reach %s: %s", service, err)
+                _LOGGER.warning("A %s couldn't reach %s: %s", self.what, service, err)
         if not sent:
             raise SwitchApprovalError("not_sent")
-        self._persistent(request, name, tv)
+
+    def _start(self, request: SwitchRequest) -> None:
         self._requests[request.id] = request
         request.unsub = async_call_later(self.hass, ANSWER_SECONDS, self._expired(request))
-        _LOGGER.info("Asked %s's phone(s) to allow a switch on %s", person, tv)
-        return request
 
     def get(self, device_id: str, request_id: str) -> SwitchRequest | None:
         """A request of this TV's, or None (another TV's is never shown)."""
@@ -191,11 +215,11 @@ class SwitchApprovals:
 
     async def withdraw(self, request: SwitchRequest) -> None:
         if request.status == PENDING:
-            _LOGGER.info("A switch approval was withdrawn by the TV")
+            _LOGGER.info("A %s was withdrawn by the TV", self.what)
             await self._finish(request, WITHDRAWN)
 
     async def _on_action(self, event: Event) -> None:
-        parsed = parse_action(str(event.data.get("action") or ""))
+        parsed = parse_action(str(event.data.get("action") or ""), self.action_prefix)
         if parsed is None:
             return
         request_id, allowed = parsed
@@ -210,28 +234,28 @@ class SwitchApprovals:
 
         user = await self.hass.auth.async_get_user(user_id) if user_id else None
         if not is_adult_user(self.hass, self.hub, user):
-            _LOGGER.warning("A switch approval answer from someone who isn't an adult was ignored")
+            _LOGGER.warning("A %s answer from someone who isn't an adult was ignored", self.what)
             return
         by = _person_of(self.hass, user_id)
         request.answered_by = by or user_id
         _LOGGER.info(
-            "A switch into %s's profile was %s by %s",
-            request.person,
+            "%s was %s by %s",
+            self._subject(request),
             "allowed" if allowed else "denied",
             by or (f"user {user_id}" if user_id else "someone without a user"),
         )
         self.hass.bus.async_fire(
-            EVENT_SWITCH_APPROVAL,
-            {
-                "device_id": request.device_id,
-                "profile_id": request.profile_id,
-                "person": request.person,
-                "answer": ALLOWED if allowed else DENIED,
-                "by": by,
-                "user_id": user_id,
-            },
+            self.event,
+            {**self._event_data(request), "answer": ALLOWED if allowed else DENIED, "by": by, "user_id": user_id},
         )
         await self._finish(request, ALLOWED if allowed else DENIED)
+
+    def _subject(self, request: SwitchRequest) -> str:
+        """The log's words for what was answered."""
+        return f"A switch into {request.person}'s profile"
+
+    def _event_data(self, request: SwitchRequest) -> dict[str, Any]:
+        return {"device_id": request.device_id, "profile_id": request.profile_id, "person": request.person}
 
     def _expired(self, request: SwitchRequest):
         @callback
@@ -262,11 +286,11 @@ class SwitchApprovals:
                 await call_service(self.hass,
                     "notify",
                     service,
-                    {"message": "clear_notification", "data": {"tag": TAG_PREFIX + request.id}},
+                    {"message": "clear_notification", "data": {"tag": self.tag_prefix + request.id}},
                     blocking=True,
                 )
             except Exception as err:  # noqa: BLE001
-                _LOGGER.debug("Couldn't clear a switch approval on %s: %s", service, err)
+                _LOGGER.debug("Couldn't clear a %s on %s: %s", self.what, service, err)
         try:
             from homeassistant.components import persistent_notification
 
@@ -289,14 +313,14 @@ class SwitchApprovals:
             pass
 
 
-def push_data(request_id: str) -> dict[str, Any]:
+def push_data(request_id: str, prefix: str = ACTION_PREFIX, tag_prefix: str = TAG_PREFIX) -> dict[str, Any]:
     """The companion app's extras: Allow and Deny; a tap on the notification itself does nothing and keeps it."""
     return {
         "actions": [
-            {"action": f"{ACTION_PREFIX}{ALLOW}{request_id}", "title": "Allow"},
-            {"action": f"{ACTION_PREFIX}{DENY}{request_id}", "title": "Deny"},
+            {"action": f"{prefix}{ALLOW}{request_id}", "title": "Allow"},
+            {"action": f"{prefix}{DENY}{request_id}", "title": "Deny"},
         ],
-        "tag": TAG_PREFIX + request_id,
+        "tag": tag_prefix + request_id,
         "priority": "high",
         "ttl": 0,
         "timeout": ANSWER_SECONDS,

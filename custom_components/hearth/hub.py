@@ -67,6 +67,7 @@ from .commands import Commands
 from .push import PushChannel, new_topic
 from .suggest_push import SuggestPush
 from .wait import DeviceWaits
+from .parent_approval import ParentApprovals
 from .switch_approval import SwitchApprovals
 from .household import Household
 from .parent_pin import EVENT_PARENT_PIN_LOCKED_OUT
@@ -331,6 +332,8 @@ class HearthHub:
         self.glint_agent = GlintAgent(hass, self)
         # Phone approval of a switch into an adult's Google TV profile, asked for a paired TV (switch_approval.py)
         self.switch_approvals = SwitchApprovals(hass, self)
+        # A parent's OK on their phone instead of the Parent PIN, asked for a paired TV (parent_approval.py)
+        self.parent_approvals = ParentApprovals(hass, self)
         # Pairing kinds kept outside the entry's devices, by kind (none since Glint Panels became Mantel's; the hub
         # doesn't import one). Each has owns(device_id) and async approve(pairing, secret_hash, area_id) -> answer | None
         self.pairing_kinds: dict[str, Any] = {}

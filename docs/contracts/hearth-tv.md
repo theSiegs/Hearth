@@ -160,6 +160,7 @@ stops sending a profile's rules once it is listed (TV: LocalAllowance.java:79-94
 | `POST .../verify_pin` `{pin}` -> `{ok, person, grant, ...}`; one lockout shared with `notice` | api.py:428-513 | HaIntegration.java:399-416; a failure to reach Home Assistant falls back to the kept hashes (HaParentPins.java:127-138); `grant` isn't read |
 | `POST .../notice` `{key, action, pin}` or `{key, action, approval: "phone"}` | api.py:516-591 | HaIntegration.java:423-432; HaNotices.java:301-310 |
 | `POST .../switch_approval` `{profile_id, phone?}`, `GET`/`DELETE .../switch_approval/<id>` | api.py:644-737 | HaIntegration.java:460-508; PhoneApproval.java:324-383 (404 without an error: falls back to the panel token) |
+| `POST .../parent_approval` `{purpose: "pin"\|"join", profile_id?}`, `GET`/`DELETE .../parent_approval/<id>` ([Without an administrator login](#without-an-administrator-login)) | api.py, ParentApprovalView; parent_approval.py | to build: ParentApproval.java (404 without an error: keeps today's websocket) |
 | `POST .../events` `{events: [{type: "video_started", profile_id, t, v, title, ch, cid, pa?}]}` (HearthTube's starts in kids profiles) | api.py:386-425 | HaIntegration.java:301-330, after each good status |
 | PIN lockouts: status `pin_lockouts` (only goes up) | status.py:53-54 | HaStatusReporter.java |
 | Playing: status `state`, `media_*`, `playing_seconds_today` | status.py:22-56; household.py:3394 | HaStatusReporter.java |
@@ -335,6 +336,25 @@ Built on the TV side in Hearth TV 2bf9bc42 (HaNotices, HaIntegration.answerNotic
   notice off (it leaves the next document).
 - **Pause.** A notice with `pause: true` pauses what's playing when the TV shows it in that kid's profile, once.
 - Without the cap, nothing changes: a TV gets adults' notices only, without answer buttons or `pause`.
+
+## Without an administrator login
+
+Built in Home Assistant (T-2026-12-21-186); the TV side is to build. Additive within contract 3. A TV signed in to Home
+Assistant as a user who isn't an administrator can't subscribe to `mobile_app_notification_action` or
+`hearth_kid_controls_changed`. Instead:
+
+- **A parent's OK** (the Parent PIN dialog's phone approval, a TV joining the household): `POST .../parent_approval`
+  `{purpose: "pin" | "join", profile_id?}` -> `{ok, request: {id, status}, phones, expires: 120}`, then `GET
+  .../parent_approval/<id>?timeout=<=55` and `DELETE`, statuses `pending`, `allowed`, `denied`, `expired`,
+  `withdrawn`, errors as `switch_approval` (`not_paired`, `too_often`, `no_phone`, `not_sent`, `bad_request`,
+  `gone`). Home Assistant asks every adult whose phones get requests, on their own phones, in its own words, and
+  counts only an adult's answer. A TV whose Home Assistant answers 404 without an error (no such route: an older
+  Hearth) keeps today's websocket way. Details: [home-assistant-integration.md](../home-assistant-integration.md).
+- **Kid-controls changes**: follow `sensor.hearth_kid_controls_version` (fixed entity id) with `subscribe_entities`.
+  Any change of its state means ask `hearth.kid_may_control` again ([kid-controls.md](kid-controls.md)).
+
+Phone approval of a switch already works without one (`switch_approval`, above); the websocket is only an unpaired
+TV's fallback.
 
 ## Pause for voice (`voice_pause`, Home Assistant side built)
 

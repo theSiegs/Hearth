@@ -88,6 +88,11 @@ registries, or a scene, group, script or automation added, removed or with other
 changes. A surface keeps its answer until this event, then asks again. A surface that can't subscribe (Hearth TV, over
 REST) asks again when it attaches. `version` only grows while Home Assistant runs.
 
+The same version is the state of **`sensor.hearth_kid_controls_version`** (a fixed entity id, on Hearth's household
+device), written when the event fires. Only an administrator may subscribe to the event; any user can follow the entity
+(`subscribe_entities`), so a surface signed in as a user who isn't one (Hearth TV) follows that instead. Any change of
+its state means ask again; don't compare the numbers (it starts over, higher, after a restart).
+
 ## Fails closed
 
 A surface gives a kid no controls when:
