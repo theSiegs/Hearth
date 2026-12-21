@@ -73,3 +73,7 @@ scenarios:
   setup: pip install -r testing/requirements.txt
   run: python -m testing.scenarios --junit $RESULTS/scenarios.xml
   timeout_minutes: 55
+
+# Scenarios 60 and 93 script a Family Link read outage on purpose; the stub's coordinator logs it as an ERROR
+allow_log_errors:
+  - "\\[custom_components\\.familylink\\] Error fetching familylink data: Family Link answered 503$"
