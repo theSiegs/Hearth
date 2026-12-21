@@ -587,6 +587,8 @@ async def test_a_signed_script_passes_a_kid_blocked_template_switch_as_it_is(has
     read; a light.turn_off on a room with Hearth's TV in it reaches only its lights."""
     ids = await _house(hass)
     lr.async_get(hass).async_create("Kid script")
+    # Home Assistant 2026.12 refuses an entity label that isn't in the label registry
+    lr.async_get(hass).async_create("Voice everyday")
     entities = er.async_get(hass)
     entities.async_update_entity("switch.sam_paused", area_id=ids["kitchen"])
 
