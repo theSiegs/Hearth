@@ -109,7 +109,7 @@ Never "allow everything until Hearth answers", and never a list of its own.
 | Access Tiers (kids' logins on phones and tablets) | Before a kid login's service call: refuses a call `hearth.kid_may_control` refuses, for the call's resolved entities and action, and a script call's values in its `field_entities`. Runs only scripts labelled `kid_script`. |
 | Mantel (wall panels) | A kid's controls with no PIN are the panel's controls this rule allows, instead of the panel's own no-PIN list. |
 | Hearth TV (kid shelf) | The shelf's entities, asked on attach; a refused one is shown read-only or left out. |
-| Voice (Mantel, through `hearth.voice_may`) | Hearth applies the rule inside `hearth.voice_may` (below). Mantel enforces those refusals. |
+| Voice (Mantel, through `hearth.voice_may`) | Hearth applies the rule inside `hearth.voice_may` (below). Mantel enforces those refusals, a `kid_blocked` one only for a recognized kid (below). |
 
 ## Voice: inside `hearth.voice_may`
 
@@ -127,6 +127,15 @@ counts high (system, cameras, network, purchases). `voice_everyday` is placed by
 (`kid_blocked`, `hearth`, `screen_time`, `blocked_member`, `not_ready`, ...) and **`enforced: true`**. These refusals
 are enforced: the caller refuses the action even while the rest of voice_may is log only. `would_allow` follows the
 rule too.
+
+**`kid_blocked` holds only a recognized kid** (owner, 2026-12-21, "yes", the panels' rule by voice). Hearth still
+answers a `kid_blocked` refusal with `enforced: true` for anyone who isn't an adult; Mantel enforces it only for a
+kid it recognizes: the kid's own login, or a voice Whereabouts names as a kid at `sure` or `fused`. That kid hears
+"That needs an adult." For anyone else (a kid's voice below sure, the voice guest, nobody, an adult) the action runs
+and Mantel journals the attempt. This fails open by the owner's choice, an exception to the integration-availability
+rule, as on the panels. Every other enforced reason (`serious`, `screen_time`, `blocked_member`, `hearth`,
+`not_ready`, ...) still holds whoever Hearth holds; Mantel says "I didn't recognize you. Please try again." to
+someone it doesn't recognize. "That's for adults." is no longer said.
 
 One exception: an answer that already asks an adult (`step_up: approval`, a kid's ask for more screen time) is left
 as it is, because an adult decides it.

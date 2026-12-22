@@ -4076,7 +4076,10 @@ Nothing else is stored.
 with the rule's reason (`kid_blocked`, `hearth`, `not_ready`, ...) and `enforced: true`: the caller enforces it even in
 log-only mode. For an unknown speaker the rule is read with `voice_everyday` passing `kid_blocked` and serious things
 refused (reason `serious`, step up `phone`); any other refusal of an unknown speaker is `serious` and enforced too. An answer that already asks an adult (`step_up: approval`) is left alone. Every answer carries
-`enforced`, false otherwise.
+`enforced`, false otherwise. Mantel enforces a `kid_blocked` refusal only for a recognized kid (their login, or
+Whereabouts naming a kid's voice at `sure` or `fused`), who hears "That needs an adult."; for anyone else it runs and
+is journaled (owner, 2026-12-21, as on the panels). Other enforced refusals hold for everyone
+([kid-controls.md](contracts/kid-controls.md#voice-inside-hearthvoice_may)).
 
 ## Kid may control
 
