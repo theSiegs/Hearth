@@ -96,6 +96,8 @@ sensor and the window's `unlimited_today` span.
 Called with an app it now returns the app's category: `group` and `pool` are the app's category id (never `null` for a
 categorized app), and `groups` lists every group it counts in. New: `today_left`, `bonus_left`, `unlimited`,
 `category_limit` (the category's `time.categories[]` entry), `raised_limits`, `origins`.
+`open_devices` (since 2026-12-25, only when there are any): the Family Link devices bonus time keeps open although
+`allowed` is false, `[{kind: "family_link_bonus", by, device_id, device, minutes_left, given_by}]`.
 
 ## How asks work
 

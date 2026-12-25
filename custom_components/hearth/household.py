@@ -2744,7 +2744,7 @@ class Household:
 
     def explain(self, person: str, app: str | None = None, group: str | None = None) -> dict[str, Any]:
         """Why an app or a group is held for the person now, or isn't: allowed, until, blocked_by [{kind, by, until}],
-        exceptions (the allows that apply)."""
+        exceptions (the allows that apply), open_devices (those a Family Link bonus keeps open although it's blocked)."""
         now = dt_util.now()
         membership = self.membership()
         day = self.days.get(person)
@@ -2929,6 +2929,13 @@ class Household:
             "device_extras": [
                 v for v in self.device_extra_views(person) if v["group"] == ALL or v["group"] in groups
             ],
+            # The Family Link devices a bonus keeps open now, whatever blocked_by says (a bonus opens a device in
+            # bedtime, past its limit or held by Hearth); not for an Xbox or Windows app
+            **(
+                {"open_devices": rows}
+                if (app is None or fs_app_platform(app) is None) and (rows := self.sync.open_by_bonus(person))
+                else {}
+            ),
             # The parents' apps whose bedtime isn't in step with Hearth's schedule (bedtime_sync.py), when any
             **({"bedtime_sync": lines} if (lines := self.bedtime_sync.explain_lines(person)) else {}),
             # The parents' own daily limits per weekday next to Hearth's budget (native_limits.py): below, covered,
@@ -3889,6 +3896,14 @@ class Household:
         if ended:
             self.recompute()
             self.sync.allow_ended()
+        return ended
+
+    @callback
+    def end_bedtime_lift(self, people: list[str] | None) -> list[str]:
+        """The people's bedtime lift (everyone's: None) ends now (hearth.bedtime_lift_end), whatever gave it: extra
+        time, Unlimited with bedtime, or Family Link's bedtime switched off. The time given stays. Who had one."""
+        ended = [person for person in people or self.people() if self.bedtime_lift.end_now(person)]
+        self.recompute()
         return ended
 
     def _bonus_unused(self, person: str, grant: dict[str, Any]) -> int:

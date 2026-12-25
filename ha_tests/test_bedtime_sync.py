@@ -725,6 +725,159 @@ async def test_bedtime_switched_off_in_family_link_lifts_tonight_and_stays_off(
     assert not [s for s, _ in apps.calls if s == "enable_bedtime"]
 
 
+PHONE = "switch.sam_phone_device"
+DEVICE = "phone-1"
+
+
+def _phone(hass: HomeAssistant, bonus: int = 0) -> None:
+    """Family Link's device switch of Sam's phone, with the bonus Family Link shows on it."""
+    hass.states.async_set(
+        PHONE, "off", {"child_id": CHILD, "device_id": DEVICE, "device_name": "Phone", "bonus_minutes": bonus}
+    )
+
+
+async def _switched_off(hass, hass_client_no_auth, freezer, **kw):
+    """Family Link's bedtime (21:00) switched off outside Hearth at 20:54, and Hearth's lift until 07:00 for it; then
+    it's 22:58. Sam's phone takes bonus time."""
+    apps = await _started(hass, hass_client_no_auth, freezer, at=(20, 48), **kw)
+    add_time = async_mock_service(hass, "familylink", "add_time_bonus")
+    async_mock_service(hass, "familylink", "reset_bonus")
+    _phone(hass)
+
+    def with_device() -> None:
+        type(apps).publish(apps)
+        state = hass.states.get(BEDTIME)
+        hass.states.async_set(BEDTIME, state.state, {**state.attributes, "device_id": DEVICE})
+
+    apps.publish = with_device
+    apps.switch = False
+    apps.publish()
+    await _tick(hass, freezer, apps)
+    await _tick(hass, freezer, apps)
+    lift = _household(hass).bedtime_lift
+    assert lift.until(SAM).hour == 7
+    freezer.move_to(dt_util.now().replace(hour=22, minute=57, second=0))
+    await _tick(hass, freezer, apps)
+    assert lift.until(SAM) is not None and add_time == []
+    apps.calls.clear()
+    return apps, add_time
+
+
+def _tonight(hass: HomeAssistant) -> tuple[str, str]:
+    """The phone's bedtime: on or off, and its start."""
+    state = hass.states.get(BEDTIME)
+    return state.state, state.attributes["bedtime_start"][11:16]
+
+
+@pytest.mark.parametrize("delay", [0, 2])
+async def test_bedtime_switched_back_on_ends_the_lift_and_gives_no_bonus(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer, delay: int
+) -> None:
+    """2026-12-24: switched off at 20:54, back on through Hearth at 22:58. The lift went on, so the phone got the rest
+    of the night as bonus time and tonight's start moved to 23:59: it was open until the morning."""
+    apps, add_time = await _switched_off(hass, hass_client_no_auth, freezer)
+    apps.delay = delay
+    household = _household(hass)
+    await _call(hass, "sync_bedtimes", {"people": [SAM], "family_link_bedtime_on": True})
+    assert household.bedtime_lift.until(SAM) is None
+    # Also while Family Link still shows the old "off" for a few polls: never a new lift
+    for _ in range(8):
+        await _tick(hass, freezer, apps)
+        assert household.bedtime_lift.until(SAM) is None
+    assert add_time == [] and apps.fl("today") == []
+    assert _tonight(hass) == ("on", "21:00")
+    assert household.schedule_lock(SAM) == "bedtime" and household.days[SAM].locked
+    assert "all" in household.schedule_holds(SAM)
+    # Switched off again by a parent later: that's a new lift
+    apps.switch = False
+    apps.publish()
+    await _tick(hass, freezer, apps)
+    await _tick(hass, freezer, apps)
+    assert household.bedtime_lift.until(SAM) is not None
+
+
+async def test_bedtime_switched_back_on_in_the_family_link_app_ends_the_lift_too(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    apps, add_time = await _switched_off(hass, hass_client_no_auth, freezer)
+    apps.switch = True
+    for _ in range(4):
+        await _tick(hass, freezer, apps)
+    assert _household(hass).bedtime_lift.until(SAM) is None
+    assert add_time == [] and apps.fl("today") == []
+    assert _tonight(hass) == ("on", "21:00") and _household(hass).days[SAM].locked
+
+
+async def test_a_start_moved_for_the_switch_off_goes_back(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """Family Link still showed tonight's window when the lift started, so the start was moved to 23:59."""
+    apps, add_time = await _switched_off(hass, hass_client_no_auth, freezer)
+    today = dt_util.now().date().isoformat()
+    apps.fl_override[today] = ["23:59", "07:00"]
+    _household(hass).bedtime_lift.moved[SAM] = {
+        "child": CHILD, "day": today, "weekday": dt_util.now().isoweekday(), "start": "21:00", "end": "07:00",
+        "set": "23:59",
+    }
+    apps.delay = 3
+    await _call(hass, "sync_bedtimes", {"people": [SAM], "family_link_bedtime_on": True})
+    assert [(c["start_time"], c["end_time"]) for c in apps.fl("today")] == [("21:00", "07:00")]
+    for _ in range(8):
+        await _tick(hass, freezer, apps)
+    # The 23:59 still shown for a few polls is Hearth's own, never followed as a parent's change
+    assert _sync(hass).follows_tonight(SAM) == {} and _sync(hass).offers == []
+    assert _tonight(hass) == ("on", "21:00")
+    assert add_time == [] and _household(hass).days[SAM].locked
+
+
+async def test_extra_time_given_during_the_switch_off_keeps_its_own_lift(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    apps, add_time = await _switched_off(hass, hass_client_no_auth, freezer)
+    household = _household(hass)
+    until = dt_util.now() + timedelta(minutes=30)
+    household.bedtime_lift.give(SAM, 30)
+    await _call(hass, "sync_bedtimes", {"people": [SAM], "family_link_bedtime_on": True})
+    assert household.bedtime_lift.until(SAM) == until
+    await _tick(hass, freezer, apps)
+    # The phone is opened for the extra time only, not the rest of the night
+    assert [c.data["bonus_minutes"] for c in add_time] == [30] or [c.data["bonus_minutes"] for c in add_time] == [29]
+    await _tick(hass, freezer, apps, 31)
+    assert household.bedtime_lift.until(SAM) is None and household.days[SAM].locked
+
+
+async def test_a_failed_switch_on_leaves_hearth_s_bedtime_on(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    apps, add_time = await _switched_off(hass, hass_client_no_auth, freezer)
+
+    async def refuse(call: ServiceCall) -> None:
+        raise HomeAssistantError("Family Link did not enable bedtime")
+
+    hass.services.async_register("familylink", "enable_bedtime", refuse)
+    with pytest.raises(HomeAssistantError):
+        await _call(hass, "sync_bedtimes", {"people": [SAM], "family_link_bedtime_on": True})
+    for _ in range(4):
+        await _tick(hass, freezer, apps)
+    household = _household(hass)
+    assert household.bedtime_lift.until(SAM) is None and household.days[SAM].locked and add_time == []
+
+
+async def test_bedtime_lift_end_ends_a_switch_off_s_lift(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    apps, add_time = await _switched_off(hass, hass_client_no_auth, freezer)
+    assert await _call(hass, "bedtime_lift_end", {"person": SAM}) == {"ended": [SAM]}
+    household = _household(hass)
+    assert household.bedtime_lift.until(SAM) is None and household.days[SAM].locked
+    # Family Link's bedtime is left switched off, and that gives no new lift
+    for _ in range(4):
+        await _tick(hass, freezer, apps)
+    assert household.bedtime_lift.until(SAM) is None and add_time == []
+    assert not [s for s, _ in apps.calls if s == "enable_bedtime"]
+    assert await _call(hass, "bedtime_lift_end", {}) == {"ended": []}
+
+
 async def test_what_is_not_a_parent_s_change(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:

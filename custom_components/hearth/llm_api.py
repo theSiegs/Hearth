@@ -482,7 +482,8 @@ class ExplainTool(HearthTool):
     description = (
         "Why a person can or can't use an app or a group now: allowed, until when, what blocks it (budget, pause, "
         "bedtime, School time, Google's or Microsoft's own limit, a parent's lock) and the allows that apply. Says "
-        "too when a parent blocked the app in Family Link or Family Safety (Hearth can't change that)."
+        "too when a parent blocked the app in Family Link or Family Safety (Hearth can't change that). open_devices "
+        "lists phones and tablets that bonus time keeps open now although allowed is false: say those are open."
     )
     parameters = vol.Schema(
         {
@@ -1083,7 +1084,7 @@ class AllowTool(ActionTool):
                 out["device"] = device["name"]
             # Whether it's open now, or what else still holds it (a parent's limit, Google TV's own)
             now = current.explain(person, whats.get("app"), whats.get("group"))
-            out["now"] = {k: now[k] for k in ("allowed", "until", "blocked_by") if k in now}
+            out["now"] = {k: now[k] for k in ("allowed", "until", "blocked_by", "open_devices") if k in now}
             return out
 
         return Plan("allow", data, text, "Allow", person, [person], after, undo="hearth_allow_end with the id")

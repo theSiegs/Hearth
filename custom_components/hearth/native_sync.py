@@ -1840,6 +1840,36 @@ class NativeSync:
                     )
         return found
 
+    def open_by_bonus(self, person: str) -> list[dict[str, Any]]:
+        """For hearth.explain: the person's Family Link devices with bonus time left, which opens a device whatever
+        holds it (_give_family_link): {kind, by, device_id, device, minutes_left, given_by: hearth or parent}."""
+        from . import family_link as fl
+
+        child = self.household.family_link_child(person)
+        if child is None:
+            return []
+        own = self.own_bonus()
+        found = []
+        for device in fl.devices(self.hass, child):
+            left = fl.bonus_left(self.hass, child, device)
+            if left <= 0:
+                continue
+            device_id = str(device.attributes.get("device_id"))
+            shown = _number(device.attributes.get("bonus_minutes")) or left
+            found.append(
+                {
+                    "kind": "family_link_bonus",
+                    "by": device.entity_id,
+                    "device_id": device_id,
+                    "device": device.attributes.get("device_name")
+                    or device.attributes.get("friendly_name")
+                    or device_id,
+                    "minutes_left": int(left),
+                    "given_by": "hearth" if own.get(device_id, 0) >= shown else "parent",
+                }
+            )
+        return found
+
     def blocked_by(self, person: str, midnight: str, groups: set[str] | None = None) -> list[dict[str, Any]]:
         """For hearth.explain: the first-party limits that stop the person now on a device of theirs (device_limit:
         Google's daily limit on a Family Link device, Microsoft's allowance on a platform, a Switch's own limit) and a

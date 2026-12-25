@@ -1105,7 +1105,11 @@ An adult lets someone use an app or a group for a while, whatever would hold it:
   `block_unsupported_browsers` or `block_ai_companions`, with `app` and `why`, until null; no allow lifts it; or a parent's own block made in
   Family Link or Family Safety, not by Hearth: `by` is `family_link` or the Family Safety Applications sensor, with
   `provider`, `app` and `why: ["parent"]`, until null; only unblocking it there lifts it, since `hearth.unblock_app` leaves a parent's own block) or `platform_lock` (an allowed Xbox or Windows app on a platform Hearth keeps locked whole for daily time: `by` `family_safety`, with `platform`, `why` as `hearth.allow`'s `not_on`, until midnight, and `lift_with`: `hearth.allow` and `hearth.add_bonus` with `device: fs:xbox` or `fs:windows`). `place` is kept for place rules (none are built yet: a place only ends an exception so far). `until` is when it's allowed again (the latest of the blocks, null when one doesn't
-  say), or, when allowed thanks to an exception, when that ends. `lifted` lists the holds an allow lifts now.
+  say), or, when allowed thanks to an exception, when that ends. `open_devices` (only when there are any; never for an
+  Xbox or Windows app) lists the Family Link devices bonus time keeps open now although `allowed` is false: `{kind:
+  family_link_bonus, by (the device's switch), device_id, device, minutes_left, given_by: hearth | parent}`. A bonus
+  opens a device in bedtime, past its limit or held by Hearth; an app paused or blocked on its own stays so there.
+  `lifted` lists the holds an allow lifts now.
 - **Google TV's own Kids daily limit.** A kids profile can also have a daily limit set in Google TV itself (Family Link's
   or the TV's own Kids profile settings). When it runs out, Google TV shows its time up screen and blocks the whole
   profile, whatever Hearth allows: a Hearth bonus or `hearth.allow` doesn't get past it. The TV reports it
@@ -2023,7 +2027,11 @@ platform, or for Family Link the schedule's app pauses and the whole-device gap 
   tonight, no offer.
 - **Family Link's bedtime switched off**: tonight's bedtime is lifted (as extra time at bedtime does, until the
   wake), and Hearth doesn't switch it back on. The Bedtime card says "Bedtime is switched off in Family Link" with
-  "Turn it back on" (`hearth.sync_bedtimes` with `family_link_bedtime_on`). From the next night Hearth's own Sleep
+  "Turn it back on" (`hearth.sync_bedtimes` with `family_link_bedtime_on`). Switched on again, there or in the Family
+  Link app, that lift ends before Hearth gives any bonus for it, and tonight's start is as it was; extra time an adult
+  gave meanwhile keeps its own lift. `hearth.bedtime_lift_end` {`person` or `people` (everyone when left out)} ends any
+  bedtime lift on its own (extra time's, Unlimited's, a switch-off's) and answers `ended`; one on a single device
+  (`device_extras`) ends with `hearth.allow_end`. From the next night Hearth's own Sleep
   holds, with its device lock.
 - **A Family Safety day with several windows** can't be kept in step: `differs`, with "Put Hearth's back".
 

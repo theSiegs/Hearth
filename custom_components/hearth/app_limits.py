@@ -982,6 +982,8 @@ def explain_linked(household: Household, person: str, slug: str) -> dict[str, An
         "until": (None if None in ends else max(ends)) if blocked else first.get("until"),
         "keys": {key: {"allowed": a["allowed"], "group": a.get("group")} for key, a in answers.items()},
     }
+    if open_devices := next((a["open_devices"] for a in answers.values() if a.get("open_devices")), None):
+        out["open_devices"] = open_devices
     if (rule := household.app_limits.rule_of(person, slug)) is not None and (
         rows := household.app_limits.not_covered(person, rule)
     ):

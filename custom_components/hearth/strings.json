@@ -1670,6 +1670,20 @@
         }
       }
     },
+    "bedtime_lift_end": {
+      "name": "End bedtime lift",
+      "description": "A lifted bedtime ends now: bedtime holds again, and Family Link's bedtime start and the bonus Hearth gave for the lift are put back. Extra time given stays, but bedtime no longer waits for it. Everyone's when no person is given.",
+      "fields": {
+        "person": {
+          "name": "Person",
+          "description": "One person."
+        },
+        "people": {
+          "name": "People",
+          "description": "Several people."
+        }
+      }
+    },
     "get_activity": {
       "name": "Get activity",
       "description": "What Hearth did, newest first (kept 14 days): its calls to Family Link, Family Safety, Nintendo and others with their result, the holds it started and ended, TV commands and Glint inbox writes. People and devices by their ids, never a name.",

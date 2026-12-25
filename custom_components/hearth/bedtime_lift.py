@@ -29,6 +29,11 @@ today's would move tonight's bedtime instead. Hearth's own locks are lifted all 
 (it's per device, not per night). A start moved past midnight would read as a bedtime of this morning, so the moved
 start is 23:59 at the latest.
 
+A parent switching Family Link's bedtime off lifts tonight's bedtime until the wake too (bedtime_sync.py, give's
+[switch_off]). That lift is over as soon as Family Link's bedtime is on again, whoever switched it on and before any
+bonus is given for it: a bonus would open every device in the bedtime just put back. Extra time an adult gave
+meanwhile keeps its own, shorter lift ("other").
+
 The lifts, what Hearth moved and the bonuses it gave are kept with Home Assistant's storage helper, so a bedtime is put
 back (and a bonus reset) after a restart too. A move from another day is gone with that day (the override was that
 day's only).
@@ -111,6 +116,22 @@ def in_family_link_bedtime(hass: HomeAssistant, child: str) -> bool:
     return any(s.state == "on" for s in bedtime_sensors(hass, child))
 
 
+def _extended(record: dict[str, Any] | None, minutes: int, until: datetime | None, now: datetime) -> dict[str, Any]:
+    """The lift [record] (None or over: a new one) with [minutes] more, or at least until [until]."""
+    running = dt_util.parse_datetime(record["until"]) if record else None
+    if running is None or running <= now:
+        record = running = None
+    no_limits = until is not None or bool(record and record.get("no_limits"))
+    if until is None:
+        until = (running or now) + timedelta(minutes=minutes)
+    elif running is not None and running > until:
+        until = running
+    lift: dict[str, Any] = {"since": (record or {}).get("since") or now.isoformat(), "until": until.isoformat()}
+    if no_limits:
+        lift["no_limits"] = True
+    return lift
+
+
 def moved_start(until: datetime, now: datetime) -> str:
     """Where tonight's bedtime starts for extra time until [until]: that minute (rounded up), 23:59 at the latest."""
     local = dt_util.as_local(until)
@@ -129,8 +150,9 @@ class BedtimeLifts:
         self.household = household
         self._entry_id = entry_id
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"hearth.bedtime_lift.{entry_id}")
-        # By person: {"since", "until"} (ISO)
-        self.lifts: dict[str, dict[str, str]] = {}
+        # By person: {"since", "until"} (ISO), no_limits when it lasts whatever today's time says; switch_off when it's
+        # (also) for Family Link's bedtime switched off, with the lift there would be without that as "other", if any
+        self.lifts: dict[str, dict[str, Any]] = {}
         # By person: what Hearth moved in Family Link: {"child", "day", "weekday", "start", "end", "set"}
         self.moved: dict[str, dict[str, Any]] = {}
         # By person: the Family Link bonus Hearth gave on devices already in bedtime, to reset when the lift ends:
@@ -195,22 +217,24 @@ class BedtimeLifts:
 
     @callback
     def give(
-        self, person: str, minutes: int, now: datetime | None = None, until: datetime | None = None
+        self, person: str, minutes: int, now: datetime | None = None, until: datetime | None = None,
+        switch_off: bool = False,
     ) -> datetime:
         """Extra time given in bedtime: the lift lasts [minutes] more (from now, or from when it would end). With
-        [until] (hearth.no_limits with include_bedtime): until then, whatever today's time says."""
+        [until] (hearth.no_limits with include_bedtime): until then, whatever today's time says. [switch_off]: for
+        Family Link's bedtime switched off, so it ends when that's on again (end_switch_off)."""
         now = now or dt_util.now()
-        running = self.until(person, now)
-        record = self.lifts.get(person) if running is not None else None
-        since = record.get("since") if record else None
-        no_limits = until is not None or bool(record and record.get("no_limits"))
-        if until is None:
-            until = (running or now) + timedelta(minutes=minutes)
-        elif running is not None and running > until:
-            until = running
-        self.lifts[person] = {"since": since or now.isoformat(), "until": until.isoformat()}
-        if no_limits:
-            self.lifts[person]["no_limits"] = True
+        record = self.lifts.get(person) if self.until(person, now) is not None else None
+        lift = _extended(record, minutes, until, now)
+        if switch_off or (record and record.get("switch_off")):
+            lift["switch_off"] = True
+            other = record.get("other") if record and record.get("switch_off") else record
+            if not switch_off:
+                other = _extended(other, minutes, until, now)
+            if other:
+                lift["other"] = other
+        self.lifts[person] = lift
+        until = dt_util.parse_datetime(lift["until"])
         _LOGGER.info("%s: bedtime lifted until %s for extra time", person, dt_util.as_local(until).strftime("%H:%M"))
         self._save()
         self.hass.bus.async_fire(EVENT_LIFTED, {"person": person, "until": dt_util.as_local(until).isoformat()})
@@ -229,8 +253,50 @@ class BedtimeLifts:
             self.end(person)
             return
         self.lifts[person]["until"] = until.isoformat()
+        if other := self.lifts[person].get("other"):
+            left = dt_util.parse_datetime(other["until"]) - timedelta(minutes=minutes)
+            if left > now:
+                other["until"] = left.isoformat()
+            else:
+                del self.lifts[person]["other"]
         self._save()
         self.sync()
+
+    @callback
+    def end_now(self, person: str) -> bool:
+        """An adult ends the lift (hearth.bedtime_lift_end): what Hearth did in Family Link for it is put back at once,
+        also when a call just failed. Says whether there was one."""
+        running = self.until(person) is not None
+        self._failed_at.pop(person, None)
+        self.end(person)
+        return running
+
+    @callback
+    def end_switch_off(self, person: str) -> bool:
+        """Family Link's bedtime is on again: the lift its switch-off gave is over. Extra time an adult gave keeps its
+        own lift. Says whether there was one."""
+        record = self.lifts.get(person)
+        if record is None or not record.get("switch_off"):
+            return False
+        other = record.get("other")
+        if other is None or dt_util.parse_datetime(other["until"]) <= dt_util.now():
+            self.end_now(person)
+            return True
+        self._failed_at.pop(person, None)
+        self.lifts[person] = dict(other)
+        _LOGGER.info("%s: Family Link's bedtime is on again: only the extra time's lift is left", person)
+        self._save()
+        self.sync()
+        return True
+
+    def _switched_on(self, person: str) -> bool:
+        """Family Link's bedtime switch of the person's reads on (not when unknown or unavailable)."""
+        from . import family_link as fl
+
+        child = self.household.family_link_child(person)
+        entity_id = fl.bedtime_switch(self.hass, child) if child else None
+        state = self.hass.states.get(entity_id) if entity_id else None
+        return state is not None and state.state == "on"
 
     @callback
     def end(self, person: str) -> None:
@@ -253,6 +319,11 @@ class BedtimeLifts:
             if retry and person in self.bonus:
                 self.sync()
             return False
+        # Family Link's bedtime was switched on again, in its app too: before a bonus is given for the lift
+        if self.lifts[person].get("switch_off") and self._switched_on(person):
+            self.end_switch_off(person)
+            if person not in self.lifts:
+                return False
         # A no-limits lift (hearth.no_limits) lasts its time whatever today's time says
         if self.until(person, now) is None or (all_left == 0 and not self.lifts[person].get("no_limits")):
             self.end(person)
@@ -342,6 +413,8 @@ class BedtimeLifts:
 
         added: dict[str, int] = {}
         for device, device_id, minutes in self._bonus_due(person, until, now):
+            if self.until(person) is None:
+                break  # ended while a device before this one was given its own
             # Hearth's own before the call (saved here and in native_sync's count): a bonus whose answer is lost or
             # that's cut off (a reload) is still reset when the lift ends, never kept as a parent's. Refused before it
             # went out, or not shown within the watch window, it's taken out again (forget_given) and given later

@@ -322,6 +322,45 @@ async def test_extra_time_in_a_bedtime_under_way_gives_family_link_bonus_time(
     assert len(add_time) == 2
 
 
+async def test_bedtime_lift_end_ends_the_lift_and_explain_shows_an_open_device(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    client, secret, set_bedtime, add_time, reset = await _sam_with_phone(hass, hass_client_no_auth, freezer, 21, 45)
+    household = _household(hass)
+
+    async def call(service: str, data: dict) -> dict:
+        answer = await hass.services.async_call(DOMAIN, service, data, blocking=True, return_response=True)
+        await hass.async_block_till_done()
+        return answer
+
+    asked = {"person": "person.sam", "group": "all"}
+    assert "open_devices" not in await call("explain", asked)
+    await _bonus(hass, 30)
+    _phone(hass, bonus=30)
+    _phone_bedtime(hass, True, _at("22:15"), _at("07:00", 1))
+    row = {"kind": "family_link_bonus", "by": PHONE, "device_id": DEVICE, "device": "Phone", "minutes_left": 30}
+    assert (await call("explain", asked))["open_devices"] == [{**row, "given_by": "hearth"}]
+
+    # Ended on its own: the bonus is reset and the start put back at once; the extra time given stays
+    assert await call("bedtime_lift_end", {"people": ["person.sam"]}) == {"ended": ["person.sam"]}
+    assert [c.data for c in reset] == [{"entity_id": PHONE}]
+    assert set_bedtime[-1].data == _call("21:30")
+    assert household.limits.bonus("person.sam", "all") == 30
+    sam = await _sam_state(hass, client, secret)
+    assert sam["locked"] is True and sam["lock"]["kind"] == "bedtime"
+    assert await call("bedtime_lift_end", {"people": ["person.sam"]}) == {"ended": []}
+
+    # A bonus a parent gave in Family Link: still blocked by bedtime, and explain says the phone is open
+    _phone(hass, bonus=422)
+    await _later(hass, freezer, 1)
+    answer = await call("explain", asked)
+    assert answer["allowed"] is False and "bedtime" in [b["kind"] for b in answer["blocked_by"]]
+    assert answer["open_devices"] == [{**row, "minutes_left": 422, "given_by": "parent"}]
+    # Family Link's devices have no Xbox or Windows apps
+    xbox = await call("explain", {"person": "person.sam", "app": "x:xboxapp:1"})
+    assert "open_devices" not in xbox
+
+
 async def test_a_bedtime_that_has_not_started_only_has_its_start_moved(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
 ) -> None:

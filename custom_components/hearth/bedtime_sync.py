@@ -588,7 +588,7 @@ class BedtimeSync:
             if current is not None:
                 until = current.until if _sleep(self.household.week.data.modes, current.mode) else current.wake
             if until is not None and until > now:
-                self.household.bedtime_lift.give(person, 0, now, until=until)
+                self.household.bedtime_lift.give(person, 0, now, until=until, switch_off=True)
             self.household.note_origin(person, "bedtime", "Bedtime switched off tonight", FAMILY_LINK)
 
     async def _sync_family_safety(
@@ -1270,15 +1270,20 @@ class BedtimeSync:
         self.reconcile()
 
     async def async_family_link_bedtime_on(self, person: str) -> None:
-        """An adult's "Turn it back on" for a bedtime a parent switched off in Family Link."""
+        """An adult's "Turn it back on" for a bedtime a parent switched off in Family Link. The lift the switch-off gave
+        ends first: once Family Link's bedtime is on, Hearth would give bonus time for it on every device in bedtime."""
         enforcer = self._enforcer(person, FAMILY_LINK)
         child = fl.child_of(self.hass, enforcer.entity_id) if enforcer else None
         if not child:
             raise ScheduleError("No Family Link for them")
+        if self.household.bedtime_lift.end_switch_off(person):
+            self.household.recompute()
         await call_service(self.hass, FL_DOMAIN, "enable_bedtime", {"child_id": child}, blocking=True,
                            person=person, why="bedtime_sync")
         ledger = self.people.setdefault(person, {}).setdefault("fl", {})
-        ledger.update(switch_seen_on=True, switched_off=None, switch_off_seen=None)
+        # Seen on once it reads so: until then an old "off" isn't a parent switching it off again (a new lift)
+        ledger.update(switch_seen_on=False, switched_off=None, switch_off_seen=None)
+        self.household.enforcement.refresh_soon(fl.bedtime_switch(self.hass, child))
         self._save()
 
     def _entries(self, person: str) -> list[dict[str, Any]]:
