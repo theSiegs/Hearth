@@ -12,6 +12,7 @@
 - **Hearth's page checks who is reading at every update.**
 - **Requests, answers and voice checks come only from the integrations.** Hearth accepts these events from nothing else.
 - **Diagnostics leave out more.** Any text that isn't an id, a time or a number, and network addresses.
+- **Clearing a message clears only that one.** `hearth.notify_clear` with the tag `chore` also took off `chore_done`.
 
 ## 2026.12.17
 
