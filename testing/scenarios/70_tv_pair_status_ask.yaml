@@ -3,6 +3,7 @@ description: A Hearth TV pairs (approved as the lab's administrator), posts its 
 timeout: 300
 steps:
   - use: kids_family_link
+  - set: {name: given, value: 0}
   # The TV's Sam profile is Sam (by its household ref), so the state document and the ask are Sam's
   - ws: {msg: {type: hearth/config/set, key: profiles, value: {"name:sam": person.lab_hearth_sam}}}
   # That setting reloads Hearth: the pair waits it out (503 not_set_up meanwhile, tried again each second)
@@ -21,6 +22,7 @@ steps:
   - expect: {value: $asked.request.asked_minutes, equals: 15}
   # An adult gives 20: the TV hears it with its next status
   - call: {service: hearth.answer_request, data: {request_id: $asked.request.id, minutes: 20}}
+  - set: {name: given, value: -20}
   - tv:
       device: labtv001
       do: status
@@ -29,3 +31,6 @@ steps:
   - expect: {value: $doc2.profiles.p1.request.id, equals: $asked.request.id}
   - expect: {value: $doc2.profiles.p1.request.status, equals: approved}
   - expect: {value: $doc2.profiles.p1.request.minutes, equals: 20}
+cleanup:
+  # Extra time works past a category's limit too: left behind, it would open the games that 80 locks
+  - call: {service: hearth.add_bonus, data: {person: person.lab_hearth_sam, minutes: $given}}
