@@ -2,7 +2,7 @@
 
 from datetime import timedelta
 
-from homeassistant.core import Context, HomeAssistant
+from homeassistant.core import Context, EventOrigin, HomeAssistant
 from pytest_homeassistant_custom_component.common import async_capture_events, async_mock_service
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
@@ -194,3 +194,38 @@ async def test_a_phone_button_from_someone_who_isnt_an_adult_does_nothing(
     await hass.async_block_till_done()
     body = await (await _post(client, secret, body=_tv_status(hearthtube_s=60))).json()
     assert body["state"]["profiles"][KID]["request"]["status"] == "pending"
+
+
+async def test_these_events_count_only_from_the_integrations(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, hass_read_only_user
+) -> None:
+    await _household_with_sam(hass, hass_client_no_auth)
+    hass.states.async_set(FAMILY_SAFETY, "10", {"user_id": "123456"})
+    await _option(hass, "enforce", {"person": "person.sam", "family_safety": FAMILY_SAFETY})
+    hub = hass.config_entries.async_entries("hearth")[0].runtime_data
+    history = hub.household.history
+
+    def sent(event: str, data: dict, origin: EventOrigin = EventOrigin.remote) -> None:
+        hass.bus.async_fire(event, data, origin, Context(user_id=hass_read_only_user.id))
+
+    before = len(history.events)
+    request = {"request_id": "r-9", "account_id": "123456", "platform": "xbox", "app_name": "Any words at all"}
+    sent("microsoft_family_safety_request", request)
+    sent(EVENT_MORE_TIME_REQUESTED, {"id": "x", "person": "person.sam", "group": "all", "minutes": 60})
+    sent(EVENT_MORE_TIME_ANSWERED, {"id": "x", "person": "person.sam", "status": "approved", "minutes": 60})
+    sent("hearth_budget_reached", {"person": "person.sam", "group": "games"})
+    await hass.async_block_till_done()
+    assert hub.asks.pending() == []
+    assert len(history.events) == before
+
+    # The integration's own counts
+    sent("microsoft_family_safety_request", request, EventOrigin.local)
+    await hass.async_block_till_done()
+    assert [a.external_id for a in hub.asks.pending()] == ["r-9"]
+    resolved = {"request_id": "r-9", "outcome": "approved", "minutes": 60, "via": "app"}
+    sent("microsoft_family_safety_request_resolved", resolved)
+    await hass.async_block_till_done()
+    assert [a.external_id for a in hub.asks.pending()] == ["r-9"]
+    sent("microsoft_family_safety_request_resolved", resolved, EventOrigin.local)
+    await hass.async_block_till_done()
+    assert hub.asks.pending() == []

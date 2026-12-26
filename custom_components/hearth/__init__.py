@@ -31,7 +31,7 @@ from homeassistant.util import dt as dt_util
 from .entry_tasks import async_wait_for_entry_tasks
 from .entry_tasks import entry_task
 from .api import async_register_views, clear_removed, mark_removed
-from .auth import is_adult_user, register_service
+from .auth import from_here, is_adult_user, register_service
 from .service_words import answered, words
 from .websocket import async_register_commands
 from .pause import async_load_pauses, end_app_pause, pausable, set_app_pause, set_pause
@@ -1841,9 +1841,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> bo
     entry.async_on_unload(hub.suggest_push.stop)
     # The history log (history.py): what ran out, what was asked and offered, and the answers
     history = hub.household.history
-    entry.async_on_unload(hass.bus.async_listen(EVENT_BUDGET_REACHED, history.on_budget_reached))
-    entry.async_on_unload(hass.bus.async_listen(EVENT_MORE_TIME_REQUESTED, history.on_requested))
-    entry.async_on_unload(hass.bus.async_listen(EVENT_MORE_TIME_ANSWERED, history.on_answered))
+    entry.async_on_unload(hass.bus.async_listen(EVENT_BUDGET_REACHED, from_here(history.on_budget_reached)))
+    entry.async_on_unload(hass.bus.async_listen(EVENT_MORE_TIME_REQUESTED, from_here(history.on_requested)))
+    entry.async_on_unload(hass.bus.async_listen(EVENT_MORE_TIME_ANSWERED, from_here(history.on_answered)))
 
     @callback
     def family_safety_request(event) -> None:
@@ -1859,7 +1859,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> bo
                 hub.asks.from_family_safety(enforcer.person, dict(event.data))
                 return
 
-    entry.async_on_unload(hass.bus.async_listen(EVENT_FS_REQUEST, family_safety_request))
+    entry.async_on_unload(hass.bus.async_listen(EVENT_FS_REQUEST, from_here(family_safety_request)))
 
     @callback
     def family_safety_resolved(event) -> None:
@@ -1872,7 +1872,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HearthConfigEntry) -> bo
             return
         hub.asks.resolved_elsewhere(str(event.data["request_id"]), event.data.get("outcome"), event.data.get("minutes"))
 
-    entry.async_on_unload(hass.bus.async_listen(EVENT_FS_RESOLVED, family_safety_resolved))
+    entry.async_on_unload(hass.bus.async_listen(EVENT_FS_RESOLVED, from_here(family_safety_resolved)))
 
     # The released Family Safety fires no request events: its Pending Requests sensors are read instead, on each
     # change and every minute (a request gone a while is resolved), once now (fs_requests.py)

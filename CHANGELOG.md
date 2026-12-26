@@ -9,8 +9,9 @@
 
 - **A game on a tablet or Switch no longer counts twice.** With a Microsoft account signed in, Minecraft on a tablet, phone or Switch also shows as the Xbox account's now playing, and Hearth counted it as Xbox time on top of the device's own. It now counts once, right away even while Family Link is behind. Play on a console, and on a device Hearth can't see, still counts in full.
 - **A Family Link limit that couldn't be read back isn't written over and over.** When Google takes a daily limit but can't be read right after, Hearth waits for Family Link's next reading before it counts the kid's devices as locked (or opened), instead of writing the limit again on every try. Needs a Family Link integration that reports it.
-- **Hearth's page checks who is reading each time.** Someone who is no longer an adult on Hearth's page, or whose login
-  was switched off, gets no more updates on a page they still have open.
+- **Hearth's page checks who is reading at every update.**
+- **Requests, answers and voice checks come only from the integrations.** Hearth accepts these events from nothing else.
+- **Diagnostics leave out more.** Any text that isn't an id, a time or a number, and network addresses.
 
 ## 2026.12.17
 
