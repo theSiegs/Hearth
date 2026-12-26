@@ -34,7 +34,7 @@ TIERS = {
     "kids_time": SYSTEM,
     "kid_may_control": ANYONE,
 }
-CALLERS = ("admin", "adult", "kid", "inactive_admin", "system_admin", "gone", "no_user")
+CALLERS = ("admin", "adult", "kid", "guest", "unmarked", "inactive_admin", "system_admin", "gone", "no_user")
 ALLOWED = {
     ADULTS: {"admin", "adult", "system_admin", "no_user"},
     ADMIN_OR_SYSTEM: {"admin", "system_admin", "no_user"},
@@ -49,6 +49,10 @@ async def _callers(hass: HomeAssistant, admin) -> dict[str, str | None]:
     kid = await hass.auth.async_create_user("Sam", group_ids=["system-users"])
     inactive = await hass.auth.async_create_user("Old admin", group_ids=["system-admin"])
     await hass.auth.async_deactivate_user(inactive)
+    # The voice assistant's login (no person at all), and someone nobody has marked as an adult or a kid
+    guest = await hass.auth.async_create_user("Voice guest", group_ids=["system-users"])
+    unmarked = await hass.auth.async_create_user("Robin", group_ids=["system-users"])
+    hass.states.async_set("person.robin", "home", {"user_id": unmarked.id})
     system = await hass.auth.async_create_system_user("Supervisor", group_ids=["system-admin"])
     hass.states.async_set("person.alex", "home", {"user_id": adult.id})
     hass.states.async_set("person.sam", "home", {"user_id": kid.id})
@@ -58,7 +62,8 @@ async def _callers(hass: HomeAssistant, admin) -> dict[str, str | None]:
     )
     await hass.async_block_till_done()
     return {
-        "admin": admin.id, "adult": adult.id, "kid": kid.id, "inactive_admin": inactive.id,
+        "admin": admin.id, "adult": adult.id, "kid": kid.id, "guest": guest.id, "unmarked": unmarked.id,
+        "inactive_admin": inactive.id,
         "system_admin": system.id, "gone": "0" * 32, "no_user": None,
     }
 

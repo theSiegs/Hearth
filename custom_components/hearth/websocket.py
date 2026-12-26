@@ -475,7 +475,8 @@ def ws_household_subscribe(
     def send(_now=None) -> None:
         waiting["cancel"] = None
         current = _hub(hass)
-        if current is None:
+        # Whoever reads is looked at again: someone who is no longer an adult (or whose user was switched off) hears no more
+        if current is None or not is_adult_user(hass, current, connection.user):
             return
         body = _for_reader(summary(current), connection.user)
         if body["version"] != sent["version"]:

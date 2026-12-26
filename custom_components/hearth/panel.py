@@ -87,7 +87,7 @@ from .bedtime_sync import fl_capabilities
 from .push import clean_server
 from .voice_may import CONF_VOICE, RISKS as VOICE_RISKS
 from .activity import call_service
-from .auth import ADMIN, async_check_tier, ws_adults_only
+from .auth import ADMIN, async_check_tier, is_adult_user, ws_adults_only
 
 URL_PATH = "hearth"
 STATIC_URL = "/hearth_static"
@@ -786,7 +786,7 @@ async def ws_pairing(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         connection.send_result(msg["id"])
         return
     person = _own_person(hass, user.id)
-    if hub is None or person is None or hub.entry.options.get(CONF_ROLES, {}).get(person) != "adult":
+    if hub is None or person is None or not is_adult_user(hass, hub, user):
         connection.send_error(
             msg["id"], "unauthorized",
             "Only an adult in Hearth confirms their own phone: an administrator approves the others",
