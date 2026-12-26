@@ -1,7 +1,7 @@
 """Runs Hearth's lab scenarios (testing/scenarios/*.yaml) against the lab's Home Assistant and writes JUnit XML and
 summary.json (docs/testing.md).
 
-    python -m testing.scenarios [--junit PATH] [--only NAME ...] [--list]
+    python -m testing.scenarios [--junit PATH] [--only NAME ...] [--again NAME ...] [--list]
 
 A scenario is YAML: name, description, and steps. Each step is one key:
 
@@ -181,6 +181,9 @@ class Runner:
             self.reset_done = True
         try:
             await self.steps(scenario.get("steps", []), saved)
+        except StepFailed:
+            await self.evidence(scenario.get("name", "scenario"))
+            raise
         finally:
             # What the scenario changed in Home Assistant for the day (a bonus, a pause) is taken back even when it
             # failed, so it can't leak into the next scenario; a cleanup that fails is only logged
@@ -189,6 +192,29 @@ class Runner:
                     await self.steps([step], saved, f"cleanup{index}.")
                 except Exception as err:  # noqa: BLE001
                     print(f"  cleanup {index} failed: {err}")
+
+    async def evidence(self, name: str) -> None:
+        """What a failed scenario leaves for the diagnosis, taken before its cleanup and before a later scenario
+        restarts Home Assistant: the fake's calls and state, Home Assistant's warnings and every state."""
+
+        async def take(make) -> Any:
+            try:
+                return await asyncio.wait_for(make(), 20)
+            except Exception as err:  # noqa: BLE001 - the rest is still worth having
+                return f"{type(err).__name__}: {err}"
+
+        found = {
+            "at": datetime.now().astimezone().isoformat(),
+            "fake_log": await take(lambda: self.fake("/control/log", get=True)),
+            "fake_state": await take(lambda: self.fake("/control/state", get=True)),
+            "system_log": await take(lambda: self.lab.command({"type": "system_log/list"})),
+            "household": await take(lambda: self.lab.command({"type": "hearth/household"})),
+            "states": await take(self.lab.states),
+        }
+        path = Path(os.environ.get("RESULTS", "testing/results")) / f"failed-{name}-{int(time.time())}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(found, indent=1, default=str), encoding="utf-8")
+        print(f"  evidence kept in {path.name}")
 
     async def steps(self, steps: list[dict[str, Any]], saved: dict[str, Any], where: str = "") -> None:
         for index, step in enumerate(steps, 1):
@@ -361,9 +387,12 @@ async def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="python -m testing.scenarios")
     parser.add_argument("--junit", default=os.path.join(os.environ.get("RESULTS", "testing/results"), "scenarios.xml"))
     parser.add_argument("--only", nargs="*", default=[])
+    parser.add_argument("--again", nargs="*", default=[], help="scenarios to run once more after the others, each")
     parser.add_argument("--list", action="store_true")
     args = parser.parse_args(argv)
     scenarios = load(args.only)
+    for name in args.again:
+        scenarios += load([name])
     if args.list:
         for path, scenario in scenarios:
             print(f"{path.stem}: {scenario.get('description', '')}")
