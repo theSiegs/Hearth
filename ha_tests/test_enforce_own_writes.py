@@ -136,6 +136,88 @@ async def test_a_put_back_failing_only_where_there_is_no_daily_limit_is_done(
     assert household.enforcement.status_of(SAM)["family_link"]["error"] is None
 
 
+async def _lock_unconfirmed(hass: HomeAssistant, client: ClientSessionGenerator, freezer) -> list[int]:
+    """Sam out of time, the lock taken by Family Link but not read back; the writes made, as they come."""
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0))
+    await _sam_with_family_link(hass, client)
+    writes: list[int] = []
+
+    async def set_daily_limit(call: ServiceCall) -> None:
+        writes.append(call.data["daily_minutes"])
+        raise HomeAssistantError(
+            translation_domain="familylink", translation_key="daily_limit_unconfirmed",
+            translation_placeholders={"devices": "tablet1"},
+        )
+
+    hass.services.async_register("familylink", "set_daily_limit", set_daily_limit)
+    hass.states.async_set(_weekday_limit(), "unavailable", {})
+    hass.states.async_set(_weekday_limit(), "120", {"child_id": CHILD})
+    await _budget(hass, "all", 30)
+    assert writes == [0]
+    return writes
+
+
+async def test_a_lock_family_link_could_not_read_back_is_looked_at_not_written_again(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """During a Google outage the limit isn't written every few minutes (a notice on the kid's phone each time): the
+    weekday's limit says when it's in force. Not held until then."""
+    writes = await _lock_unconfirmed(hass, hass_client_no_auth, freezer)
+    held = _household(hass).enforcement.held[KEY]
+    assert "Devices" not in held.items and "confirmed" in held.error
+    # Family Link can't be read at all
+    hass.states.async_set(_weekday_limit(), "unavailable", {"child_id": CHILD})
+    await _later(hass, freezer, 10)
+    assert writes == [0] and "Devices" not in held.items
+    # Read again: it's 0, so it's held
+    hass.states.async_set(_weekday_limit(), "0", {"child_id": CHILD})
+    await _later(hass, freezer, 2)
+    assert writes == [0]
+    assert "Devices" in held.items and held.error is None and held.restore["lock_minutes"] == 120
+
+
+async def test_an_unconfirmed_lock_that_did_not_take_is_written_again(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    writes = await _lock_unconfirmed(hass, hass_client_no_auth, freezer)
+    freezer.tick(timedelta(seconds=5))
+    hass.states.async_set(_weekday_limit(), "120", {"child_id": CHILD}, force_update=True)
+    await _later(hass, freezer, 2)
+    assert writes == [0]
+    await _later(hass, freezer, 5)
+    assert writes == [0, 0]
+
+
+async def test_an_unconfirmed_lock_with_no_reading_is_written_again_after_half_an_hour(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    writes = await _lock_unconfirmed(hass, hass_client_no_auth, freezer)
+    hass.states.async_set(_weekday_limit(), "unavailable", {"child_id": CHILD})
+    await _later(hass, freezer, 29)
+    assert writes == [0]
+    await _later(hass, freezer, 3)
+    assert writes == [0, 0]
+
+
+async def test_an_unconfirmed_put_back_is_done_once_the_limit_shows_it(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    writes = await _lock_unconfirmed(hass, hass_client_no_auth, freezer)
+    freezer.tick(timedelta(seconds=5))
+    hass.states.async_set(_weekday_limit(), "0", {"child_id": CHILD})
+    await _later(hass, freezer, 2)
+    held = _household(hass).enforcement.held[KEY]
+    assert "Devices" in held.items
+    await _bonus(hass, "all", 60)
+    assert writes[-1] == 120 and "lock_minutes" in held.restore
+    count = len([w for w in writes if w == 120])
+    freezer.tick(timedelta(seconds=5))
+    hass.states.async_set(_weekday_limit(), "120", {"child_id": CHILD})
+    await _later(hass, freezer, 2)
+    assert held.items == set() and held.restore == {} and held.error is None
+    assert len([w for w in writes if w == 120]) == count
+
+
 def test_a_failing_call_backs_off_to_an_hour() -> None:
     waits = [enforce.retry_wait(n) for n in range(1, 10)]
     assert waits[:3] == [enforce.RETRY] * 3

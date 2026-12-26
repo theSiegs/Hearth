@@ -85,7 +85,7 @@ from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, SupportsResponse, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, State, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceNotFound, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -206,6 +206,10 @@ PAUSES_NOT_TAKEN = "pauses_not_taken"
 PAUSE_SHOWS_WITHIN = timedelta(minutes=3)
 # familylink.set_daily_limit's error naming the devices that didn't apply a limit (issue #157's read-back)
 _NOT_APPLIED = re.compile(r"was not applied for device\(s\): ([^.]+)\.")
+# Family Link's daily limit was written but couldn't be read back (a Google error, say): its error's translation key,
+# and how long Hearth only reads before it writes the same limit again
+FL_UNCONFIRMED = "daily_limit_unconfirmed"
+UNCONFIRMED_WAIT = timedelta(minutes=30)
 # The longest wait between tries of a pause that doesn't take (RETRY, doubled each time, up to this)
 PAUSE_RETRY_MAX = timedelta(hours=1)
 # How held.error starts while a pause didn't take
@@ -675,6 +679,9 @@ class Enforcement:
         self._again = False
         self._fs_task: asyncio.Task | None = None
         self._fs_again = False
+        # Family Link daily limits written but not confirmed: child -> (minutes, weekday, when). Not stored: after a
+        # restart the limit is written again
+        self._fl_unconfirmed: dict[str, tuple[int, int | None, datetime]] = {}
         # What Hearth last did through each parental control, by enforcer key: {at, held, let_go, outcomes, error}
         self.last: dict[str, dict[str, Any]] = {}
         # Enforcers whose calls are under way, and when changes they cause have surely shown (not a parent's)
@@ -1538,6 +1545,8 @@ class Enforcement:
                 if isinstance(err, ServiceNotFound) and self.past_loading(now):
                     # Still tried every 30 s (it may yet load), but no longer quietly: missing for good, or failed
                     provider_missing(self.hass, kind, f"{err.domain}.{err.service}")
+                # A limit written but not confirmed: looked at again in 30 s too, without another write
+                loading = loading or _limit_unconfirmed(err)
                 # Not loaded yet: tried again in 30 s rather than 5 minutes
                 held.error, held.failed_at = str(err)[:200], (now - RETRY + RETRY_NOT_LOADED) if loading else now
                 if not loading:
@@ -2184,11 +2193,29 @@ class Enforcement:
         """familylink.set_daily_limit for every device of the child. Family Link reads each device back and fails the
         call when one didn't apply it; when every device that didn't is one Family Link shows no daily limit for (it
         never applies one), the call did all it can and counts as done. Anything else (the weekday's row, a
-        device that takes limits) still fails, and is tried again."""
+        device that takes limits) still fails, and is tried again.
+
+        A limit Family Link took but couldn't read back is probably in force. It fails too (never "held" without
+        proof), but the next tries only look at the weekday's limit: done when a reading newer than the write says
+        it, written again when one still says otherwise after RETRY, or when none came in UNCONFIRMED_WAIT."""
+        child = str(data["child_id"])
+        asked = (int(data["daily_minutes"]), data.get("day"))
+        if (waiting := self._fl_unconfirmed.get(child)) is not None and waiting[:2] == asked:
+            state = self._weekday_limit_state(child, data.get("day"))
+            reading = _number(state.state) if state is not None and state.last_reported > waiting[2] else None
+            if reading == asked[0]:
+                self._fl_unconfirmed.pop(child, None)
+                _LOGGER.info("Family Link's daily limit of %s min for child %s is confirmed", asked[0], child)
+                return
+            if dt_util.utcnow() - waiting[2] < (UNCONFIRMED_WAIT if reading is None else RETRY):
+                raise _unconfirmed_error(asked[0])
+        self._fl_unconfirmed.pop(child, None)
         try:
             await call_service(self.hass, "familylink", "set_daily_limit", data, blocking=True)
         except HomeAssistantError as err:
-            child = str(data["child_id"])
+            if _limit_unconfirmed(err):
+                self._fl_unconfirmed[child] = (*asked, dt_util.utcnow())
+                raise
             found = _NOT_APPLIED.search(str(err))
             failed = [d.strip() for d in found.group(1).split(",") if d.strip()] if found else []
             if not failed or not all(fl.no_daily_limit(self.hass, child, d) for d in failed):
@@ -2198,14 +2225,17 @@ class Enforcement:
                 "daily limit in Family Link and never apply one",
                 data.get("daily_minutes"), child, ", ".join(failed),
             )
+            if (err.translation_placeholders or {}).get("devices_unconfirmed"):
+                # Others in the same call do take one, and weren't read back
+                self._fl_unconfirmed[child] = (*asked, dt_util.utcnow())
+                raise _unconfirmed_error(asked[0]) from err
 
-    def _held_weekday_limit(self, restore: dict[str, Any]) -> float | None:
-        """What the held weekday's daily limit entity reads now (None when it can't be told)."""
-        child, weekday = restore.get("lock_child"), restore.get("lock_weekday")
+    def _weekday_limit_state(self, child: Any, weekday: Any) -> State | None:
+        """The state of the child's limit entity of that weekday (1 Monday to 7 Sunday)."""
         if not child or not isinstance(weekday, int) or not 1 <= weekday <= 7:
             return None
         suffix = f"_{WEEKDAYS[weekday - 1]}_limit"
-        state = next(
+        return next(
             (
                 s
                 for s in self.hass.states.async_all("number")
@@ -2213,6 +2243,10 @@ class Enforcement:
             ),
             None,
         )
+
+    def _held_weekday_limit(self, restore: dict[str, Any]) -> float | None:
+        """What the held weekday's daily limit entity reads now (None when it can't be told)."""
+        state = self._weekday_limit_state(restore.get("lock_child"), restore.get("lock_weekday"))
         return _number(state.state if state else None)
 
     def _backstop_value(self, minutes: Any) -> bool:
@@ -3009,6 +3043,17 @@ def _resume_outcomes(response: Any) -> dict[str, Any]:
         for package in response.get("resumed" if outcome == RESTORED else outcome) or {}:
             found[str(package)] = outcome
     return found
+
+
+def _limit_unconfirmed(err: Exception) -> bool:
+    """Family Link took a daily limit but couldn't read it back."""
+    return isinstance(err, HomeAssistantError) and err.translation_key == FL_UNCONFIRMED
+
+
+def _unconfirmed_error(minutes: int) -> HomeAssistantError:
+    err = HomeAssistantError(f"Family Link's daily limit of {minutes} min isn't confirmed yet; Hearth looks again")
+    err.translation_key = FL_UNCONFIRMED
+    return err
 
 
 def _holding(held: Held) -> set[str]:
