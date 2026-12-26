@@ -3,6 +3,12 @@
 > **Draft.** Hearth is in early development and this document is a draft: features, settings and
 > setup steps may change or be incomplete.
 
+## Unreleased
+
+### Home Assistant integration
+
+- **A game on a tablet or Switch no longer counts twice.** With a Microsoft account signed in, Minecraft on a tablet, phone or Switch also shows as the Xbox account's now playing, and Hearth counted it as Xbox time on top of the device's own. It now counts once, right away even while Family Link is behind. Play on a console, and on a device Hearth can't see, still counts in full.
+
 ## 2026.12.17
 
 ### Home Assistant integration

@@ -374,6 +374,14 @@ sum; the breakdown keeps every source's number. So:
 - A Google TV kids profile: Family Link lists it as a device of its own; the options link it to the TV profile it is,
   and Hearth's count wins whenever it's larger (it's fresher).
 - Switch friend presence and the Nintendo integration on the same Switch: the larger.
+- An account's game played on another device (`live_elsewhere.py`): Xbox's now playing follows the account, so
+  Minecraft on a tablet or a Switch shows there too, with its `platform` ("Android", "Nintendo Switch"). It isn't
+  console time. Hearth times it apart and adds only what the person's own Android devices or Switches don't show yet,
+  so it counts at once while Family Link is behind, and once when Family Link catches up. The game is matched by a
+  household title, a linked app or its name; an app with no known name, or time on no app (a Switch's total), may be
+  the game and covers it too. On a device Hearth can't see, all of it counts, next to the Xbox's own time. It isn't
+  tied to a console, so a TV that is off doesn't stop its timing. Any other platform (a console, a PC) counts as the
+  Xbox source's own, as before.
 - Family Safety's account total already includes its devices: add the account or its devices, never both. (The
   options don't check this yet.)
 

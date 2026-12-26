@@ -97,6 +97,7 @@ from .enforce import (
     FAMILY_LINK,
     FAMILY_SAFETY,
     NINTENDO,
+    NINTENDO_DOMAIN,
     SYSTEM_NEVER_PAUSED,
     Enforcement,
     enforcers_from_options,
@@ -140,6 +141,7 @@ from . import family_link as fl
 from .todos import ChoreBook
 from .schedule import Scheduler
 from . import late_devices
+from . import live_elsewhere
 from .weekly import EVENT_MODE, Now, Week, mode_closed, mode_lock
 from .watch import WatchLog
 from .pause import (
@@ -167,6 +169,7 @@ from .live import LiveTracker, Observation, Together
 from .xbox_off import XboxOff
 from .nintendo import playing_entities, playing_title, switch_console, switch_name, watched_entities
 from .sources import (
+    FL_DOMAIN,
     Source,
     Title,
     device_key,
@@ -1133,6 +1136,96 @@ class Household:
 
     # Counting
 
+    def _elsewhere(self, source: Source, title: str) -> str | None:
+        """The family of devices (live_elsewhere.py) a live source's title is played on, when it's not the source's
+        own: never for a source on a Switch, which says that Switch's games."""
+        state = self.hass.states.get(source.entity_id)
+        entry = er.async_get(self.hass).async_get(source.entity_id)
+        if entry is not None and entry.platform == NINTENDO_DOMAIN:
+            return None
+        return live_elsewhere.family_of(title, state.attributes.get("platform") if state is not None else None)
+
+    def _family_devices(self, person: str, by_id: dict[str, Source]) -> dict[str, list[str]]:
+        """The person's counted devices of each family: Android (Family Link's, and Hearth's own phones and tablets),
+        Switch (the Nintendo integration's), and their Hearth TVs (KIND_TV)."""
+        found: dict[str, list[str]] = {live_elsewhere.ANDROID: [], live_elsewhere.SWITCH: [], KIND_TV: []}
+        registry = er.async_get(self.hass)
+        for source in self.sources:
+            if source.person != person or source.live:
+                continue
+            entry = registry.async_get(source.entity_id)
+            family = {FL_DOMAIN: live_elsewhere.ANDROID, NINTENDO_DOMAIN: live_elsewhere.SWITCH}.get(
+                entry.platform if entry is not None else ""
+            )
+            if family is not None and (key := device_key(source, by_id)) not in found[family]:
+                found[family].append(key)
+        for device_id, device in self.hub.devices.items():
+            if device.get(CONF_KIND) == KIND_TV:
+                if person in self.device_profile_people(device_id).values():
+                    found[KIND_TV].append(device_id)
+                    # A kids profile Family Link lists as a device of its own is that TV
+                    if device_id in found[live_elsewhere.ANDROID]:
+                        found[live_elsewhere.ANDROID].remove(device_id)
+            elif device.get(CONF_PERSON) == person and device_id not in found[live_elsewhere.ANDROID]:
+                found[live_elsewhere.ANDROID].append(device_id)
+        return found
+
+    def _add_elsewhere_people(self, readings: dict[str, Any], seconds: dict[str, dict[str, float]]) -> list[str]:
+        """The people with [readings], and those with only a live source's play on another device."""
+        people = dict.fromkeys(readings)
+        for source in self.sources:
+            if any(
+                seconds.get(live_elsewhere.reading_source(source.reading_source, family))
+                for family in (live_elsewhere.ANDROID, live_elsewhere.SWITCH)
+            ):
+                people.setdefault(source.person)
+        return list(people)
+
+    def _add_elsewhere(
+        self, person: str, devices: dict[str, DeviceUsage], seconds: dict[str, dict[str, float]], by_id: dict[str, Source]
+    ) -> None:
+        """The person's live sources' play on another device ([seconds], live.py's), counted once with that device's
+        own count (live_elsewhere.py)."""
+        families: dict[str, list[str]] | None = None
+        for source in self.sources:
+            if not source.live or source.person != person:
+                continue
+            for family in (live_elsewhere.ANDROID, live_elsewhere.SWITCH):
+                name = live_elsewhere.reading_source(source.reading_source, family)
+                played = seconds.get(name)
+                if not played:
+                    continue
+                if families is None:
+                    families = self._family_devices(person, by_id)
+                tvs = families[KIND_TV] if family == live_elsewhere.ANDROID else []
+                items = {item for key in (*families[family], *tvs) if key in devices for item in devices[key].items}
+                live_elsewhere.add_unseen(
+                    devices, played, families[family], device_key(source, by_id), name,
+                    self._same_game(person, items, source.group), source.group, tvs,
+                )
+
+    def _same_game(self, person: str, items: set[str], group: str | None):
+        """(title, item) -> whether a device's item is the title played: the same household title, a linked app
+        (app_limits.py) or name; None for an item with no known name that may be it (one in the source's [group], or
+        in none)."""
+        names = self.app_names(items, person)
+        titles = {f"title:{t.id}": t.name for t in self.titles}
+        place = self.placement()
+
+        def same(title: str, item: str) -> bool | None:
+            if title == item:
+                return True
+            shown = titles.get(title, title)
+            link = self.app_links.link_of(live_elsewhere.bare_title(shown))
+            if link is not None and self.app_links.matches(link, item):
+                return True
+            if (name := names.get(item) or titles.get(item)) is not None:
+                return live_elsewhere.same_name(shown, name)
+            pool = place(item).pool
+            return None if group is None or pool in (None, group) else False
+
+        return same
+
     def _today(self) -> date:
         return dt_util.now().date()
 
@@ -1404,8 +1497,13 @@ class Household:
                         target, _ = target_of_counted(self, source.person, f"source:{source.id}")
                         entry = Playing(item, None, source.name, "playing", target, item, kind="game")
                         timed = True
-                        # A live source on a Switch is in its dock's room; any other (Xbox) in its console's
-                        if target.startswith("nintendo:"):
+                        timed_as = source.reading_source
+                        # The account's game on a tablet, a phone or a Switch: no console, and timed on its own
+                        # (live_elsewhere.py). A live source on a Switch is in its dock's room; any other (Xbox) in
+                        # its console's
+                        if (family := self._elsewhere(source, item)) is not None:
+                            timed_as = live_elsewhere.reading_source(timed_as, family)
+                        elif target.startswith("nintendo:"):
                             entry.area_id = dock_area(self.hass, options, target.removeprefix("nintendo:"))
                         else:
                             entry.area_id = console_area(self.hass, options, source.id, item)
@@ -1421,7 +1519,7 @@ class Household:
                                 timed = self.xbox_off.tv_off_too_long(console, now)
                             if not timed:
                                 entry.active = False
-                        observe(entry, source.person, device, item, source.reading_source if timed else None, item)
+                        observe(entry, source.person, device, item, timed_as if timed else None, item)
                 else:
                     reading = totals_reading(self.hass, source, today)
                     last = self._last_totals.get(source.id)
@@ -1494,6 +1592,11 @@ class Household:
                     for key in timed:
                         if source.group:
                             hints.setdefault(key, set()).add(source.group)
+                for family in (live_elsewhere.ANDROID, live_elsewhere.SWITCH):
+                    name = live_elsewhere.reading_source(source.reading_source, family)
+                    for key in self.live.seconds.get(name, {}):
+                        if source.group:
+                            hints.setdefault(key, set()).add(source.group)
 
         self.categories = categories
         self._hints = hints
@@ -1509,8 +1612,9 @@ class Household:
         elif backfill:
             back_day = today - timedelta(days=1)
             # Only who had time counted on Hearth's devices or live sources: a totals sensor has started today since
-            for person in back_readings:
-                devices = {device: merge(r) for device, r in back_readings[person].items()}
+            for person in self._add_elsewhere_people(back_readings, back_live):
+                devices = {device: merge(r) for device, r in back_readings.get(person, {}).items()}
+                self._add_elsewhere(person, devices, back_live, by_id)
                 seconds = group_seconds(devices, membership, self.outside_all())
                 self.history.log_day(person, back_day, self.day_minutes(PersonDay(person, groups=seconds)),
                                      self.budget_on(person, back_day))
@@ -1533,6 +1637,7 @@ class Household:
                 kind = OTHER_DAY if day_type != household_day_type else household_kind
                 day_limits = self.week.limits_on(person, today, day_type)
                 devices = {device: merge(r) for device, r in readings.get(person, {}).items()}
+                self._add_elsewhere(person, devices, self.live.seconds, by_id)
                 if _LOGGER.isEnabledFor(logging.DEBUG):
                     _LOGGER.debug(
                         "counting %s: %s", person,
