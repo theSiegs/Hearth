@@ -172,6 +172,43 @@ async def test_diagnostics_redact_pin_hashes_errors_and_named_devices(
         assert name not in text, name
 
 
+async def test_diagnostics_keep_no_words_anyone_typed(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
+) -> None:
+    """Under any key, one nobody thought of included, and as a key: text, addresses on the network, and a name run
+    together with others in an id."""
+    from custom_components.hearth.diagnostics import async_get_config_entry_diagnostics
+
+    await _sam(hass, hass_client_no_auth)
+    hass.states.async_set("person.sam", "home", {"friendly_name": "Sam Rivera"})
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    typed = {
+        "sentence": "Ask Sam at 12 Elm Street",
+        "called": "Sam's tablet",
+        "accent": "Zo\u00eb",
+        "host": "192.0.2.44",
+        "url": "http://192.0.2.44:8123/x",
+        "v6": "2001:db8::44",
+        "mac": "02:00:5e:10:00:44",
+        "joined": "samrivera_xbox",
+        "mail": "sam.rivera@example.org",
+        "listed": ["Elm Street", {"Sam Rivera": {"deep": "Elm Street"}, "Another one": 7}],
+        "at": "2026-12-26T12:00:00+00:00",
+        "package": "com.example.game",
+        "clock": "20:30",
+    }
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "something_new": typed})
+    await hass.async_block_till_done()
+    body = await async_get_config_entry_diagnostics(hass, entry)
+    text = json.dumps(body, ensure_ascii=False).lower()
+    for word in ("sam", "rivera", "elm", "street", "zo\u00eb", "192.0.2", "db8", "5e:10", "example.org"):
+        assert word not in text, word
+    kept = body["options"]["something_new"]
+    # What says how Hearth is set up stays, and so does every entry whose key was words
+    assert (kept["at"], kept["package"], kept["clock"]) == (typed["at"], typed["package"], typed["clock"])
+    assert len(kept["listed"][1]) == 2 and 7 in kept["listed"][1].values()
+
+
 async def test_backstop_leaves_a_switched_off_daily_limit_alone(
     hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator
 ) -> None:

@@ -14,7 +14,7 @@ import logging
 import pytest
 import voluptuous as vol
 
-from homeassistant.core import Context, HomeAssistant
+from homeassistant.core import Context, EventOrigin, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import label_registry as lr
@@ -388,7 +388,11 @@ async def test_a_passed_assure_raises_a_voice_for_screen_time_only(hass: HomeAss
     assurance("a5", person="person.river")
     assurance("a6", person=None)
     hass.bus.async_fire(voice_may.ASSURANCE_EVENT, {"id": "a7", "ok": True, "shadow": False, "person": ALEX})
-    for check_id in ("a2", "a3", "a4", "a5", "a6", "a7", "nope"):
+    # Only whereabouts' own events count
+    passing = {"purpose": "kids_limits", "ok": True, "shadow": False, "person": ALEX}
+    hass.bus.async_fire(voice_may.ASSURANCE_EVENT, {"id": "a8", **passing}, EventOrigin.remote)
+    hass.bus.async_fire(voice_may.ASSURANCE_EVENT, {"id": "a3", **passing}, EventOrigin.remote)
+    for check_id in ("a2", "a3", "a4", "a5", "a6", "a7", "a8", "nope"):
         response = await ask(check_id)
         assert (_answer(response), response["level"]) == ((False, "phone"), 2), check_id
     # Not screen time: an assure never raises an alarm disarm

@@ -11,6 +11,10 @@
 - **More time at bedtime lasts until the time it says.** A new Family Link bonus replaces the running one, but Hearth counted on them adding up, so giving more time could make a phone lock sooner. Hearth now gives all the minutes left until the end. When daily time ends a one-device bedtime lift sooner, the answer's `until` says so (`limited_by`, `asked_until`).
 - **A game on a tablet or Switch no longer counts twice.** With a Microsoft account signed in, Minecraft on a tablet, phone or Switch also shows as the Xbox account's now playing, and Hearth counted it as Xbox time on top of the device's own. It now counts once, right away even while Family Link is behind. Play on a console, and on a device Hearth can't see, still counts in full.
 - **A Family Link limit that couldn't be read back isn't written over and over.** When Google takes a daily limit but can't be read right after, Hearth waits for Family Link's next reading before it counts the kid's devices as locked (or opened), instead of writing the limit again on every try. Needs a Family Link integration that reports it.
+- **Hearth's page checks who is reading at every update.**
+- **Requests, answers and voice checks come only from the integrations.** Hearth accepts these events from nothing else.
+- **Diagnostics leave out more.** Any text that isn't an id, a time or a number, and network addresses.
+- **Clearing a message clears only that one.** `hearth.notify_clear` with the tag `chore` also took off `chore_done`.
 
 ## 2026.12.17
 

@@ -49,7 +49,8 @@ if TYPE_CHECKING:
 SERVICE = "notify"
 SERVICE_CLEAR = "notify_clear"
 KEY_PREFIX = "hearth_notify_"
-# A v2 tag's items: hearth_notify_t_<tag>_<who> (household, devices, or a person's object id)
+# A v2 tag's items: hearth_notify_t_<tag>.<who> (household, devices, or a person's object id). A tag has no dot, so
+# one that starts like another ("chore", "chore_done") is never taken for it
 TAG_PREFIX = "hearth_notify_t_"
 KIND = "notify"
 # Without a duration a message stays this long on the TVs (a phone keeps it until it's swiped away)
@@ -194,7 +195,7 @@ def async_register_service(hass: HomeAssistant) -> None:
         base = f"{KEY_PREFIX}{secrets.token_hex(6)}"
 
         def tag_of(who: str) -> str | None:
-            return f"{TAG_PREFIX}{tag}_{who}" if tag else None
+            return f"{TAG_PREFIX}{tag}.{who}" if tag else None
 
         message = call.data["message"]
         items: list[Item] = []
@@ -255,7 +256,7 @@ def async_register_service(hass: HomeAssistant) -> None:
 
 def _clear_tag(place, tag: str) -> list[str]:
     """Takes every hearth.notify message with [tag] off (the ones Hearth still keeps); their keys."""
-    prefix = f"{TAG_PREFIX}{tag}_"
+    prefix = f"{TAG_PREFIX}{tag}."
     keys = [item.key for item in place.items() if item.channel_tag.startswith(prefix)]
     for key in keys:
         place.clear(key)

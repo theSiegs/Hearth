@@ -51,7 +51,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 
 from .may import CONTRACT as MAY_CONTRACT, fold_aliases
-from .auth import ADMIN_OR_SYSTEM, async_check_tier
+from .auth import ADMIN_OR_SYSTEM, async_check_tier, from_here
 from .const import CONF_ROLES, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -563,7 +563,7 @@ def _keep_assurances(hass: HomeAssistant) -> None:
             del kept[min(kept, key=lambda k: kept[k][0])]
         kept[check_id] = (now, dict(event.data))
 
-    hass.bus.async_listen(ASSURANCE_EVENT, seen)
+    hass.bus.async_listen(ASSURANCE_EVENT, from_here(seen))
 
 
 def async_register_service(hass: HomeAssistant) -> None:

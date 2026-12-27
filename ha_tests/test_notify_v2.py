@@ -116,9 +116,11 @@ async def test_a_tag_replaces_and_clears(hass: HomeAssistant, hass_client_no_aut
     # Jordan's from the first one went too
     assert sent["jordan_iphone"][-1].data["message"] == "clear_notification"
 
+    # Another message whose tag starts the same isn't it
+    await _notify(hass, people=["person.sam"], message="Dishes, please", tag="dinner_done")
     answer = await hass.services.async_call(DOMAIN, "notify_clear", {"tag": "dinner"}, blocking=True, return_response=True)
     assert answer == {"cleared": keys}
-    assert not _sams((await _state(client, secret, _tv(V2)))["notices"])
+    assert [n["message"] for n in _sams((await _state(client, secret, _tv(V2)))["notices"])] == ["Dishes, please"]
     with pytest.raises(Exception):
         await hass.services.async_call(DOMAIN, "notify_clear", {"tag": "Not A Tag!"}, blocking=True)
 

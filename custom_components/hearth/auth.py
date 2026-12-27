@@ -20,7 +20,7 @@ from functools import wraps
 import inspect
 from typing import Any
 
-from homeassistant.core import Context, HomeAssistant, ServiceCall
+from homeassistant.core import Context, Event, EventOrigin, HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import Unauthorized
 
 from .const import CONF_ROLES, DOMAIN
@@ -115,6 +115,18 @@ def adults_only(
     # Not functools.wraps: it would copy @callback's mark onto a coroutine function
     checked.__name__ = getattr(handler, "__name__", "service")
     return checked
+
+
+def from_here(listener: Callable[[Event], None]) -> Callable[[Event], None]:
+    """An event listener that hears only what this Home Assistant fired itself: an integration's or an automation's."""
+
+    @callback
+    def heard(event: Event) -> None:
+        if event.origin is EventOrigin.local:
+            listener(event)
+
+    return heard
+
 
 def ws_adults_only(func):
     """As websocket_api.require_admin, for every adult: an administrator, or a user whose person is an adult on

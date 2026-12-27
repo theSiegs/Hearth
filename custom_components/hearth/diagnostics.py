@@ -2,8 +2,10 @@
 
 Tokens, PINs and their hashes, names, Family Link child ids, emails, Wi-Fi names, the push server, errors (free text
 that may quote a device's name) and the like are redacted (async_redact_data, and any string that is a stored parent
-PIN). Each person is replaced by person_1, person_2, ... everywhere, keys included: their entity id, and any id or
-service name made from their entity id, their name or first name, or those with an "s" (a possessive: alexs_phone).
+PIN). So is any other text (a string that isn't an id, a time or a number: somebody's words, whatever its key), an
+email and an address on the network. Each person is replaced by person_1, person_2, ... everywhere, keys included: their
+entity id, and any id or service name made from their entity id, their name or first name, or those with an "s" (a
+possessive: alexs_phone).
 """
 
 from __future__ import annotations
@@ -28,7 +30,12 @@ TO_REDACT = {
 }
 RECORDS = 200
 # An id, entity id or service name (no spaces)
-_ID = re.compile(r"^[A-Za-z0-9_.:@/-]+$")
+_ID = re.compile(r"^[A-Za-z0-9_.:/+|*-]*$")
+# An address on the network, alone or in a longer string: IPv4, IPv6 and MAC
+_ADDRESS = re.compile(
+    r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])|(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}|::|^(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}$",
+    re.IGNORECASE,
+)
 
 
 def _slugs(hass: HomeAssistant, person: str) -> set[str]:
@@ -40,27 +47,34 @@ def _slugs(hass: HomeAssistant, person: str) -> set[str]:
         found.add(slugify(name))
         # Each word of it too (a first name, a family name: rivera_sam_tablet)
         found |= {slugify(word) for word in name.split()}
+        # And run together (samrivera_xbox)
+        found.add(slugify(name).replace("_", ""))
     return {s for s in found if s and len(s) > 1}
 
 
 def _alias_str(value: str, people: dict[str, str], slugs: dict[str, set[str]]) -> str:
     if value in people:
         return people[value]
-    if parent_pin.STORED.match(value):
+    if parent_pin.STORED.match(value) or not _ID.match(value) or _ADDRESS.search(value):
         return REDACTED
-    if _ID.match(value):
-        for person, alias in people.items():
-            for slug in slugs[person]:
-                # As a whole word of the id, or with a possessive s (alexs_phone)
-                value = re.sub(rf"(?<![a-z0-9]){re.escape(slug)}s?(?![a-z0-9])", alias, value, flags=re.IGNORECASE)
+    for person, alias in people.items():
+        for slug in slugs[person]:
+            # As a whole word of the id, or with a possessive s (alexs_phone)
+            value = re.sub(rf"(?<![a-z0-9]){re.escape(slug)}s?(?![a-z0-9])", alias, value, flags=re.IGNORECASE)
     return value
 
 
 def _alias(value: Any, people: dict[str, str], slugs: dict[str, set[str]]) -> Any:
     if isinstance(value, dict):
-        return {
-            _alias_str(k, people, slugs) if isinstance(k, str) else k: _alias(v, people, slugs) for k, v in value.items()
-        }
+        out: dict[Any, Any] = {}
+        for k, v in value.items():
+            key = named = _alias_str(k, people, slugs) if isinstance(k, str) else k
+            n = 1
+            while key in out:  # two keys that were somebody's words: both entries stay
+                n += 1
+                key = f"{named} {n}"
+            out[key] = _alias(v, people, slugs)
+        return out
     if isinstance(value, list):
         return [_alias(v, people, slugs) for v in value]
     if isinstance(value, str):
