@@ -765,6 +765,15 @@ async def test_a_bonus_on_one_phone_in_bedtime_opens_it_for_all_its_minutes(
     assert (await _sam_state(hass, client, secret))["locked"] is True
     assert household.grants.of("person.sam") == []
 
+    # The page and Glint show that device open for those minutes, and that a bonus works there in bedtime
+    from custom_components.hearth.websocket import summary
+
+    person = next(p for p in summary(household.hub)["people"] if p["id"] == "person.sam")
+    targets = {t["id"]: t for t in person["targets"]}
+    phone, tablet = targets[f"fl:{DEVICE}"], targets["fl:device-2"]
+    assert (phone["locked"], phone["left"], phone["bonus_past_bedtime"]) == (False, 30, True)
+    assert (tablet["locked"], tablet["locked_kind"]) == (True, "bedtime")
+
     # Given once; when it's over nothing more is given and bedtime holds by itself
     _phone(hass, bonus=20)
     await _tick(hass, freezer, 10)

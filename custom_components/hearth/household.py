@@ -3077,7 +3077,7 @@ class Household:
         if extra.kind == EXTRA_BONUS and extra.target.startswith("hearth:"):
             used = self._device_group_seconds(extra.person, extra.target.removeprefix("hearth:"), extra.group)
             return max(0, int((extra.minutes or 0) - (used - extra.base_s) / 60))
-        if extra.kind == EXTRA_BONUS and extra.via == "family_link":
+        if extra.kind == EXTRA_BONUS and extra.via == "family_link" and extra.bedtime_until is None:
             return extra.minutes
         return max(0, int((extra.until - now).total_seconds() // 60))
 
@@ -3265,6 +3265,8 @@ class Household:
                 "until": dt_util.as_local(e.until).isoformat(),
                 "minutes_left": self._extra_left(e),
                 "reason": e.reason,
+                # A bonus given in bedtime: the device is open past bedtime until then
+                **({"bedtime_until": dt_util.as_local(e.bedtime_until).isoformat()} if e.bedtime_until else {}),
             }
             for e in self.device_extras.of(person)
         ]

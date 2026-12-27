@@ -2790,7 +2790,8 @@ then sends the same object as an event whenever it changes, at most every 2 seco
   profiles, or their Hearth phone), `family_link` (each Family Link device, `fl:<device id>`), `family_safety` (each
   platform their Family Safety reports, whether or not Hearth's enforcer holds it, `fs:xbox`, `fs:windows`) or `nintendo` (their Switch,
   `nintendo:<the enforcer's entity>`); `groups` true where one group can be held or given on that device alone
-  (Hearth's own devices). A TV's `name` is as shown ("Kitchen" is "Kitchen TV"). `display_name` is how a person reads
+  (Hearth's own devices); `bonus_past_bedtime` true: a bonus of `all` there opens it in bedtime too (missing on an
+  older Hearth, where a phone stayed locked). A TV's `name` is as shown ("Kitchen" is "Kitchen TV"). `display_name` is how a person reads
   it, never a model id like `SM-X230` when a better one is known: the name given to its device in Home Assistant
   (`name_by_user`), else the name of the person's source counting it ("Sam's tablet"), else `name`. One handset that's both a Hearth phone and
   a Family Link device of theirs (the same name) is both: the Family Link one says `same_as` (the Hearth phone's id)
