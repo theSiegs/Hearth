@@ -302,15 +302,17 @@ async def test_extra_time_in_a_bedtime_under_way_gives_family_link_bonus_time(
     )
     assert (await _sam_state(hass, client, secret))["locked"] is False
 
-    # A recompute gives nothing more; more extra time gives the minutes more
+    # A recompute gives nothing more; more extra time replaces the running bonus with one for all the minutes left
     await _later(hass, freezer, 5)
     assert len(add_time) == 1
+    _phone(hass, bonus=25)
     await _bonus(hass, 15)
-    assert [c.data for c in add_time][1:] == [{"entity_id": PHONE, "bonus_minutes": 15}]
+    assert [c.data for c in add_time][1:] == [{"entity_id": PHONE, "bonus_minutes": 40}]
+    assert household.sync.own_bonus() == {DEVICE: 45}
     assert set_bedtime[-1].data == _call("22:30")
 
-    # The lift ends: Hearth's bonus is reset (Family Link shows its latest, 15), and the start put back
-    _phone(hass, bonus=15)
+    # The lift ends: Hearth's bonus is reset (Family Link shows its latest, 40), and the start put back
+    _phone(hass, bonus=40)
     _phone_bedtime(hass, True, _at("22:30"), _at("07:00", 1))
     await _later(hass, freezer, 41)
     assert [c.data for c in reset] == [{"entity_id": PHONE}]
@@ -705,3 +707,234 @@ async def test_a_bedtime_lift_needs_a_hearth_device_and_nothing_else(
     with pytest.raises(ServiceValidationError):
         household.add_device_extra("person.sam", "fs:xbox", "bedtime", "all", until=dt_util.now() + timedelta(hours=1))
     assert household.device_extras.of("person.sam") == []
+
+
+# A bonus on one device in bedtime (hearth.add_bonus with a device): that device alone opens, for all its minutes
+
+
+async def _device_bonus(hass: HomeAssistant, target: str, minutes: int) -> dict:
+    answer = await hass.services.async_call(
+        DOMAIN, "add_bonus", {"person": "person.sam", "device": target, "minutes": minutes},
+        blocking=True, return_response=True,
+    )
+    await hass.async_block_till_done()
+    return answer
+
+
+async def _allow_bedtime(hass: HomeAssistant, target: str, until: str) -> dict:
+    answer = await hass.services.async_call(
+        DOMAIN, "allow", {"people": ["person.sam"], "device": target, "bedtime": True, "until": until},
+        blocking=True, return_response=True,
+    )
+    await hass.async_block_till_done()
+    return answer
+
+
+async def _tick(hass: HomeAssistant, freezer, minutes: int = 0) -> None:
+    if minutes:
+        await _later(hass, freezer, minutes)
+    await _household(hass).sync.async_pending_tick()
+    await hass.async_block_till_done()
+
+
+def _clock(value: str) -> str:
+    return dt_util.as_local(dt_util.parse_datetime(value)).strftime("%H:%M")
+
+
+async def test_a_bonus_on_one_phone_in_bedtime_opens_it_for_all_its_minutes(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """+30 on the phone after bedtime with 5 minutes of daily time left: 30 minutes there, nothing else opens."""
+    client, secret, set_bedtime, add_time, reset = await _sam_with_phone(hass, hass_client_no_auth, freezer, 21, 45)
+    household = _household(hass)
+    await _sam_state(hass, client, secret)
+    await hass.services.async_call(
+        DOMAIN, "set_budget", {"person": "person.sam", "group": "all", "minutes": 20}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert household.days["person.sam"].limits["all"].minutes_left == 5
+    other = "switch.sam_tablet"
+    hass.states.async_set(other, "off", {"child_id": CHILD, "device_id": "device-2", "device_name": "Tablet", "bonus_minutes": 0})
+    written = len(set_bedtime)
+
+    answer = await _device_bonus(hass, f"fl:{DEVICE}", 30)
+    assert _clock(answer["until"]) == "22:15"
+    assert [c.data for c in add_time] == [{"entity_id": PHONE, "bonus_minutes": 30}]
+    # The other devices stay in bedtime: no lift for the person, Family Link's bedtime isn't moved
+    assert household.bedtime_lift.until("person.sam") is None and len(set_bedtime) == written
+    assert (await _sam_state(hass, client, secret))["locked"] is True
+    assert household.grants.of("person.sam") == []
+
+    # Given once; when it's over nothing more is given and bedtime holds by itself
+    _phone(hass, bonus=20)
+    await _tick(hass, freezer, 10)
+    _phone(hass, bonus=0)
+    await _tick(hass, freezer, 21)
+    assert len(add_time) == 1 and reset == []
+
+
+async def test_a_bonus_on_one_phone_works_with_no_daily_time_left(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    client, secret, _set, add_time, _reset = await _sam_with_phone(hass, hass_client_no_auth, freezer, 21, 45)
+    await _sam_state(hass, client, secret)
+    hass.states.async_set(
+        f"number.sam_{dt_util.now().strftime('%A').lower()}_limit", "60", {"child_id": CHILD, "weekly_minutes": 60}
+    )
+    await hass.services.async_call(
+        DOMAIN, "set_budget", {"person": "person.sam", "group": "all", "minutes": 10}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert _household(hass).days["person.sam"].limits["all"].minutes_left == 0
+    await _device_bonus(hass, f"fl:{DEVICE}", 30)
+    assert [c.data["bonus_minutes"] for c in add_time] == [30]
+
+
+@pytest.mark.parametrize("why", ["pause", "school"])
+async def test_a_bonus_on_one_phone_in_bedtime_waits_for_a_pause_or_school_time(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer, why
+) -> None:
+    _c, _s, _set, add_time, _reset = await _sam_with_phone(hass, hass_client_no_auth, freezer, 21, 45)
+    if why == "pause":
+        await hass.services.async_call(DOMAIN, "pause", {"minutes": 10, "people": ["person.sam"]}, blocking=True)
+    else:
+        hass.states.async_set(PHONE, "off", {"child_id": CHILD, "device_id": DEVICE, "device_name": "Phone",
+                                             "bonus_minutes": 0, "school_time_active": True})
+    await hass.async_block_till_done()
+    await _device_bonus(hass, f"fl:{DEVICE}", 30)
+    await _tick(hass, freezer, 1)
+    assert add_time == []
+    # Over: the phone gets what's left till the end promised
+    if why == "pause":
+        await hass.services.async_call(DOMAIN, "pause_end", {"people": ["person.sam"]}, blocking=True)
+    else:
+        _phone(hass)
+    await hass.async_block_till_done()
+    await _tick(hass, freezer, 4)
+    assert [c.data["bonus_minutes"] for c in add_time] == [25]
+
+
+async def test_a_bedtime_lift_and_a_bonus_together_last_till_the_promised_end(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """The phone's bedtime lifted for 32 minutes with 13 of daily time left, then 18 minutes more for the person: the
+    phone stays open till the lift's end, with no gap when the person's own lift ends."""
+    client, secret, _set, add_time, reset = await _sam_with_phone(hass, hass_client_no_auth, freezer, 21, 45)
+    household = _household(hass)
+    await _sam_state(hass, client, secret)
+    await hass.services.async_call(
+        DOMAIN, "set_budget", {"person": "person.sam", "group": "all", "minutes": 28}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert household.days["person.sam"].limits["all"].minutes_left == 13
+
+    def phone(bonus: int, in_bedtime: bool) -> None:
+        hass.states.async_set(PHONE, "off", {"child_id": CHILD, "device_id": DEVICE, "device_name": "Phone",
+                                             "bonus_minutes": bonus, "bedtime_active": in_bedtime})
+
+    phone(0, True)
+    # The answer says when it really ends, and why
+    answer = await _allow_bedtime(hass, f"fl:{DEVICE}", "22:17")
+    assert _clock(answer["until"]["person.sam"]) == "21:58"
+    assert answer["limited_by"] == {"person.sam": "daily_time"}
+    assert _clock(answer["asked_until"]["person.sam"]) == "22:17"
+    assert [c.data["bonus_minutes"] for c in add_time] == [13]
+    phone(13, True)
+
+    await _bonus(hass, 18)
+    given = [c.data["bonus_minutes"] for c in add_time]
+    assert given[1] == 18
+    # The person's lift moved bedtime, so the phone isn't in it for now
+    phone(18, False)
+    await _tick(hass, freezer)
+    await _tick(hass, freezer)
+    # 31 minutes of daily time now: the phone gets them all, not the 18 that replaced the 13
+    assert [c.data["bonus_minutes"] for c in add_time] == [13, 18, 31]
+    assert household.grants.of("person.sam") == []
+
+    # The person's lift ends at 22:03: the phone's bonus isn't reset, it's the phone's own lift's
+    phone(12, False)
+    await _tick(hass, freezer, 19)
+    assert household.bedtime_lift.until("person.sam") is None and reset == []
+    assert household.enforcement.last[KEY].get("bedtime_bonus_kept") in (None, [])
+
+
+async def test_a_phone_bonus_an_adult_took_back_isn_t_given_again(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    _c, _s, _set, add_time, _reset = await _sam_with_phone(hass, hass_client_no_auth, freezer, 21, 45)
+    await _device_bonus(hass, f"fl:{DEVICE}", 30)
+    _phone(hass, bonus=30)
+    await _tick(hass, freezer)
+    # Reset in the Family Link app
+    _phone(hass, bonus=0)
+    for minutes in (1, 1, 5, 20):
+        await _tick(hass, freezer, minutes)
+    assert len(add_time) == 1
+    # New extra time is given
+    await _device_bonus(hass, f"fl:{DEVICE}", 15)
+    assert [c.data["bonus_minutes"] for c in add_time] == [30, 15]
+
+
+async def test_a_lift_ended_early_resets_a_bonus_that_counted_down(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """A bonus counts down (30 given, 20 left): still Hearth's own, so ending the lift takes it back."""
+    _c, _s, _set, _add, reset = await _sam_with_phone(hass, hass_client_no_auth, freezer, 21, 45)
+    await _bonus(hass, 30)
+    _phone(hass, bonus=20)
+    await _later(hass, freezer, 10)
+    await hass.services.async_call(DOMAIN, "bedtime_lift_end", {"people": ["person.sam"]}, blocking=True)
+    await hass.async_block_till_done()
+    assert [c.data for c in reset] == [{"entity_id": PHONE}]
+
+
+async def test_a_bonus_on_one_tv_in_bedtime_opens_that_tv_only(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    from helpers.init import TV_ID
+
+    client, secret, set_bedtime = await _sam(hass, hass_client_no_auth, freezer, 21, 45)
+    assert (await _sam_state(hass, client, secret))["locked"] is True
+    written = len(set_bedtime)
+    answer = await _device_bonus(hass, f"hearth:{TV_ID}", 30)
+    assert _clock(answer["until"]) == "22:15"
+    sam = await _sam_state(hass, client, secret)
+    assert sam["locked"] is False and _clock(sam["bedtime_lifted"]["until"]) == "22:15"
+    household = _household(hass)
+    assert household._person_document("person.sam")["locked"] is True and len(set_bedtime) == written
+    # Kept over a restart
+    raw = next(iter(household.device_extras.extras.values())).to_dict()
+    assert type(next(iter(household.device_extras.extras.values()))).from_dict(raw).bedtime_until is not None
+    await _later(hass, freezer, 31)
+    assert (await _sam_state(hass, client, secret))["locked"] is True
+
+
+async def test_the_lift_s_bonus_isn_t_replaced_by_a_shorter_one_for_daily_time(
+    hass: HomeAssistant, hass_client_no_auth: ClientSessionGenerator, freezer
+) -> None:
+    """13 minutes of daily time left at bedtime, then 18 more: the phone gets the lift's 18. The extra time's own bonus
+    for Google's daily limit (31 less the 18 running) would replace it with 13, or run past the lift."""
+    client, secret, _set, add_time, _reset = await _sam_with_phone(hass, hass_client_no_auth, freezer, 21, 45)
+    await _sam_state(hass, client, secret)
+    await hass.services.async_call(
+        DOMAIN, "set_budget", {"person": "person.sam", "group": "all", "minutes": 28}, blocking=True
+    )
+
+    def remaining(minutes: int) -> None:
+        hass.states.async_set("sensor.sam_phone_screen_time_remaining", str(minutes),
+                              {"child_id": CHILD, "device_id": DEVICE, "unit_of_measurement": "min"})
+
+    remaining(5)
+    hass.states.async_set(PHONE, "off", {"child_id": CHILD, "device_id": DEVICE, "device_name": "Phone",
+                                         "bonus_minutes": 0, "bedtime_active": True})
+    await _bonus(hass, 18)
+    assert [c.data["bonus_minutes"] for c in add_time] == [18]
+    _phone(hass, bonus=18)
+    remaining(18)
+    await _tick(hass, freezer)
+    for left in (17, 16):
+        _phone(hass, bonus=left)
+        remaining(left)
+        await _tick(hass, freezer, 1)
+    assert [c.data["bonus_minutes"] for c in add_time] == [18]

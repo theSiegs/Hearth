@@ -293,7 +293,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
                 call.data["person"], call.data["device"].strip(), "bonus", group, call.data["minutes"]
             )
             # Its id, so an undo ends just this one (hearth.allow_end {id})
-            return {"id": extra.id, "until": dt_util.as_local(extra.until).isoformat()}
+            return {"id": extra.id, "until": dt_util.as_local(extra.bedtime_until or extra.until).isoformat()}
         before = _origin_ids_now(target, [call.data["person"]])
         target.add_bonus(call.data["person"], group, call.data["minutes"], by=target.name_of_user(call.context.user_id))
         return _new_origins(target, before)
@@ -1012,10 +1012,16 @@ def _register_exception_services(hass: HomeAssistant, loaded_household, group_id
                                            reason=call.data.get("reason"))
                 for p in people
             ]
-            return {
+            ends = {p: household.lift_end(e, now) for p, e in zip(people, extras)}
+            answer = {
                 "id": extras[0].id if len(extras) == 1 else [e.id for e in extras],
-                "until": {p: dt_util.as_local(e.until).isoformat() for p, e in zip(people, extras)},
+                "until": {p: dt_util.as_local(end).isoformat() for p, end in ends.items()},
             }
+            # Daily time runs out before the time asked for: said, with that time
+            if short := {p: e for p, e in zip(people, extras) if ends[p] < e.until}:
+                answer["limited_by"] = {p: "daily_time" for p in short}
+                answer["asked_until"] = {p: dt_util.as_local(e.until).isoformat() for p, e in short.items()}
+            return answer
         app, group = what(household, call.data)
         if call.data.get("device"):
             if app is not None:
@@ -1241,7 +1247,9 @@ def _register_exception_services(hass: HomeAssistant, loaded_household, group_id
             ]
             return {
                 "id": extras[0].id if len(extras) == 1 else [e.id for e in extras],
-                "until": {p: dt_util.as_local(e.until).isoformat() for p, e in zip(people, extras)},
+                "until": {
+                    p: dt_util.as_local(e.bedtime_until or e.until).isoformat() for p, e in zip(people, extras)
+                },
             }
         before = _origin_ids_now(household, people)
         for person in people:

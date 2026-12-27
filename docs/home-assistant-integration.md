@@ -1026,7 +1026,10 @@ An adult lets someone use an app or a group for a while, whatever would hold it:
   device still reads it: only that device may go past it. Ended early by `hearth.allow_end` with `people` and the
   same `device`, or with its id. On a Family Link device, a Family Safety platform or a Switch (`groups: false` in
   `targets`) only `all` can be given: what holds a group there holds it on every device of theirs (Family Link's app
-  pauses are the child's, Family Safety's app blocks the account's). What it does, by device:
+  pauses are the child's, Family Safety's app blocks the account's). A bonus of `all` given while the person is in
+  bedtime also lifts bedtime on that device, for its minutes from now and also when daily time has less left; the
+  other devices stay in bedtime, and it locks again by itself (`until` in the answer). School time and a family pause
+  still hold a Hearth or Family Link device. What it does, by device:
   - a Hearth TV or phone: that device's state document shows the group with what's left of the bonus there (the
     minutes less what that device used of the group since; an allow: the group isn't held there), never less than
     the pool; until midnight.
@@ -1073,7 +1076,11 @@ An adult lets someone use an app or a group for a while, whatever would hold it:
     [Extra time at bedtime](#extra-time-at-bedtime) found), so once that device is in bedtime (Family Link's own, or
     Hearth's Sleep lock of the devices) it gets `add_time_bonus` for the minutes until the lift's end, never more than
     All screen time has left. It waits while School time, a pause or daily time running out holds the device (a bonus
-    would open those too), and is given once only those are gone. Hearth's own, so no parent's grant; ended early,
+    would open those too), and is given once only those are gone. When more daily time is given meanwhile, the device
+    gets the rest until the lift's end; a bonus an adult resets in the Family Link app isn't given again. The answer's
+    `until` is when daily time ends it, if that's sooner, with `limited_by` `{person: "daily_time"}` and `asked_until`
+    (the time asked for). Family Link doesn't add bonuses up, a new one replaces the one running, so Hearth always gives
+    all the minutes left until the end. Hearth's own, so no parent's grant; ended early,
     it's reset (unless a parent's bonus came on top). Family Link's bedtime itself isn't moved.
   - a Family Safety platform: the schedule's Sleep lock of that platform is let go (a budget's or a pause's lock
     stays), and Microsoft's allowed hours today move to cover the lift, as for extra time on that platform (no extra

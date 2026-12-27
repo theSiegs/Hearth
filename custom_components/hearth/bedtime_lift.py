@@ -383,7 +383,8 @@ class BedtimeLifts:
     def _bonus_due(self, person: str, until: datetime | None, now: datetime) -> list[tuple[Any, str, int]]:
         """The Family Link bonus the lift still owes: (device switch, device id, minutes) for each of the kid's devices
         in Family Link's bedtime now that has none for the lift yet (unless a bonus already keeps it open as long), and
-        for each that has one that ends before the lift does (more extra time was given)."""
+        for each that has one that ends before the lift does (more extra time was given): all the minutes the lift has
+        left, because a new bonus replaces the one running."""
         from . import family_link as fl
 
         if until is None or not self.hass.services.has_service(FL_DOMAIN, "add_time_bonus"):
@@ -400,8 +401,10 @@ class BedtimeLifts:
             reaches = dt_util.parse_datetime(str(record.get("until") or "")) if record else None
             if record is None and device_id not in in_bedtime:
                 continue
-            minutes = math.ceil((until - max(now, reaches or now)).total_seconds() / 60)
-            if minutes <= 0 or (record is None and fl.bonus_left(self.hass, child, device) >= minutes):
+            if reaches is not None and reaches >= until:
+                continue
+            minutes = math.ceil((until - now).total_seconds() / 60)
+            if minutes <= 0 or fl.bonus_left(self.hass, child, device) >= minutes:
                 continue
             due.append((device, device_id, min(LONGEST_BONUS, minutes)))
         return due
@@ -425,9 +428,12 @@ class BedtimeLifts:
             before = mine.get("until")
             mine["until"] = until.isoformat()
             mine["given"].append(minutes)
+            child = str(self.household.family_link_child(person))
+            part = self.household.sync.own_part(device_id, minutes, fl.bonus_left(self.hass, child, device))
+            mine["own"] = mine.get("own", sum(mine["given"][:-1])) + part
             intent = self.household.sync.begin_fl_bonus(
-                person, device_id, minutes, fl._int(device.attributes.get("bonus_minutes")) or 0, "bedtime_lift",
-                lift=True, lift_until=before,
+                person, device_id, part, fl._int(device.attributes.get("bonus_minutes")) or 0, "bedtime_lift",
+                lift=True, lift_until=before, sent=minutes,
             )
             await self._store.async_save(self._data())
             await self.household.sync.async_flush()
@@ -446,7 +452,20 @@ class BedtimeLifts:
         return added
 
     @callback
-    def forget_given(self, person: str, device_id: str, minutes: int, until_before: str | None = None) -> None:
+    def was_reset(self, person: str, device_id: str) -> None:
+        """The device's bonus was reset with another extra time: the lift still running gives it its own again."""
+        record = self.bonus.get(person)
+        if (record or {}).get("devices", {}).pop(device_id, None) is None:
+            return
+        if not record["devices"]:
+            self.bonus.pop(person, None)
+        self._save()
+        self.sync()
+
+    @callback
+    def forget_given(
+        self, person: str, device_id: str, minutes: int, until_before: str | None = None, part: int | None = None,
+    ) -> None:
         """A bonus the lift wrote down before its call wasn't given (refused, or never shown: native_sync's
         fl_bonus_settled and its watch): it's taken out of the lift's record, so the device gets it again."""
         record = self.bonus.get(person)
@@ -456,6 +475,8 @@ class BedtimeLifts:
         given = list(mine.get("given") or [])
         if minutes in given:
             given.remove(minutes)
+            if "own" in mine:
+                mine["own"] = max(0, mine["own"] - (minutes if part is None else part))
         if not given:
             del record["devices"][device_id]
             if not record["devices"]:
@@ -487,8 +508,11 @@ class BedtimeLifts:
             device = devices.get(device_id)
             if device is not None:
                 showing = fl._int(device.attributes.get("bonus_minutes")) or 0
-                mirrored = own.get(device_id, 0) - sum(given)
-                if showing > 0 and (showing > own.get(device_id, 0) if mirrored > 0 else showing not in given):
+                sync = self.household.sync
+                mirrored = own.get(device_id, 0) - (record["devices"][device_id].get("own") or sum(given))
+                if showing > 0 and sync.device_extra_covers(person, device_id, showing):
+                    pass  # extra time on that one device still runs: it stays open, and _fl_due gives it the rest
+                elif showing > 0 and not sync.is_own_reach(device_id, showing) and (showing > own.get(device_id, 0) if mirrored > 0 else showing not in given):
                     kept.append(device.entity_id)
                 else:
                     await self.household.sync.reset_bonus(child, device)

@@ -6,6 +6,9 @@ device still reads it; only that device may go past it, today.
     allow  a group open there until a time
     bedtime  bedtime lifted there until a time, nothing else (hearth.allow with bedtime: true)
 
+A bonus of All screen time given while the person is in bedtime lifts bedtime on that device too, for its minutes from
+now, also when daily time has less left. School time, a pause and blocks still hold there.
+
 What it does depends on the device:
 
 - A Hearth TV or phone (hearth:<id>): that device's state document shows the group with the minutes it has left
@@ -59,6 +62,8 @@ class DeviceExtra:
     # A Hearth device's bonus: that device's seconds in the group when it was given
     base_s: float = 0.0
     reason: str = ""
+    # A bonus given in bedtime: bedtime is lifted on that device until then too
+    bedtime_until: datetime | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -72,6 +77,7 @@ class DeviceExtra:
             "minutes": self.minutes,
             "base_s": self.base_s,
             "reason": self.reason,
+            **({"bedtime_until": self.bedtime_until.isoformat()} if self.bedtime_until else {}),
         }
 
     @classmethod
@@ -82,6 +88,7 @@ class DeviceExtra:
         return cls(
             raw["id"], raw["person"], raw["target"], raw["via"], raw["kind"], raw["group"], until,
             raw.get("minutes"), float(raw.get("base_s") or 0.0), raw.get("reason") or "",
+            dt_util.parse_datetime(raw.get("bedtime_until") or ""),
         )
 
 
@@ -121,10 +128,12 @@ class DeviceExtras:
         minutes: int | None = None,
         base_s: float = 0.0,
         reason: str | None = None,
+        bedtime_until: datetime | None = None,
     ) -> DeviceExtra:
         self.prune()
         extra = DeviceExtra(
-            f"dx_{secrets.token_hex(5)}", person, target, via, kind, group, until, minutes, base_s, (reason or "")[:80]
+            f"dx_{secrets.token_hex(5)}", person, target, via, kind, group, until, minutes, base_s, (reason or "")[:80],
+            bedtime_until,
         )
         self.extras[extra.id] = extra
         self._save()

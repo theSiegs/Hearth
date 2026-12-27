@@ -25,6 +25,7 @@ from homeassistant.util import dt as dt_util
 from .entry_tasks import entry_task
 from . import grants as g
 from .counting import ALL
+from .device_extra import BEDTIME as EXTRA_BEDTIME, BONUS as EXTRA_BONUS
 from .enforce import (
     DEVICES,
     FAMILY_LINK,
@@ -61,6 +62,11 @@ MINUTES_A_DAY = 24 * 60
 # Family Safety extra time whose write failed is looked for this long (a few of its polls): one Microsoft applied
 # anyway shows by then
 POSSIBLY_GIVEN_WINDOW = timedelta(minutes=10)
+# Family Link counts in whole minutes and is read once a minute or less: a bonus ending this close to a time ends then
+REACH_SLACK = 2
+REACH_SLACK_TIME = timedelta(minutes=REACH_SLACK)
+# A running bonus is given again for a longer time only when that's at least this many minutes more, else when it ends
+TOP_UP = 5
 # A move of a Family Safety platform's allowed hours not seen put back is still Hearth's this long at most
 MOVED_KEEP = timedelta(days=60)
 # What a possibly given write that never answered says it failed with (cut off by a reload or a restart)
@@ -110,6 +116,10 @@ class NativeSync:
         # Family Link bonuses of Hearth's given (the call answered) that the device may not show yet: {person,
         # device_id, minutes, base, at}; dropped once shown or after POSSIBLY_GIVEN_WINDOW (own_unshown)
         self.fl_unshown: list[dict[str, Any]] = []
+        # Until when Hearth's latest Family Link bonus keeps each device open, by device id: {at, until}. A new bonus
+        # replaces the one running (Family Link counts the latest from when it was given), so one that has to last
+        # longer is given for all the minutes left, never for the minutes more
+        self.fl_reach: dict[str, dict[str, str]] = {}
         # One retry of waiting Family Link extra time at a time (the minute tick and a hold let go): never given twice
         self._retrying = False
         # Nintendo extra playing time Hearth itself added today, by Switch (its Max screentime entity): {"day",
@@ -171,6 +181,11 @@ class NativeSync:
             and all(isinstance(entry.get(f), str) for f in ("person", "device_id", "at"))
             and isinstance(entry.get("minutes"), int)
         ]
+        self.fl_reach = {
+            str(device): entry
+            for device, entry in (stored.get("fl_reach") or {}).items()
+            if isinstance(entry, dict) and all(isinstance(entry.get(f), str) for f in ("at", "until"))
+        }
         self.sw_added = {
             str(entity): record
             for entity, record in (stored.get("sw_added") or {}).items()
@@ -187,6 +202,7 @@ class NativeSync:
             "sw_added": self.sw_added,
             "fl_pending": self.fl_pending,
             "fl_unshown": self.fl_unshown,
+            "fl_reach": self.fl_reach,
         }
 
     def _save(self) -> None:
@@ -234,7 +250,8 @@ class NativeSync:
                 continue
             showing = _number(device.attributes.get("bonus_minutes"))
             minutes, base = int(entry["minutes"]), float(entry.get("base") or 0)
-            if showing is not None and (showing >= base + minutes or (showing == minutes and showing != base)):
+            sent = int(entry.get("sent") or minutes)
+            if showing is not None and (showing >= base + minutes or (showing == sent and showing != base)):
                 continue  # shown
             found[entry["device_id"]] = found.get(entry["device_id"], 0) + minutes
         return found
@@ -263,13 +280,14 @@ class NativeSync:
     @callback
     def begin_fl_bonus(
         self, person: str, device_id: str, minutes: int, base: float, why: str, record: dict[str, Any] | None = None,
-        lift: bool = False, lift_until: str | None = None,
+        lift: bool = False, lift_until: str | None = None, sent: int | None = None,
     ) -> dict[str, Any]:
         """Before a Family Link add_time_bonus of Hearth's: its minutes are Hearth's own at once (fl_added, and
         [record]'s devices: the extra time's), so a bonus whose answer is lost or that's cut off (a reload cancels calls
         mid-flight) is still reset by take_back_bonus or device_ended, never a parent's grant in detect(), and a
         bedtime lift's ([lift]) is never read as a parent's by bedtime_lift._bonus_back. [base]: the device's
-        bonus_minutes before the call. Settled by fl_bonus_settled; the caller saves before the call."""
+        bonus_minutes before the call. [sent]: the minutes the call asks for, when it replaces a bonus of Hearth's still
+        running ([minutes]: what it adds to that one, own_part). Settled by fl_bonus_settled; the caller saves before the call."""
         day = record["day"] if record is not None else dt_util.now().date().isoformat()
         mine = self.fl_added.setdefault(person, {"day": day, "devices": {}})
         if mine.get("day") != day:
@@ -278,7 +296,8 @@ class NativeSync:
         if record is not None:
             record["devices"][device_id] = record["devices"].get(device_id, 0) + minutes
         entry = {
-            "person": person, "device_id": device_id, "minutes": int(minutes), "base": float(base or 0), "why": why,
+            "person": person, "device_id": device_id, "minutes": int(minutes), "sent": int(sent or minutes),
+            "base": float(base or 0), "why": why,
             "lift": lift, "lift_until": lift_until, "at": dt_util.utcnow().isoformat(), "pending": True,
         }
         self.fl_pending.append(entry)
@@ -293,7 +312,8 @@ class NativeSync:
         if err is None:
             self.fl_pending = [e for e in self.fl_pending if e is not entry]
             # Given: Hearth's until the device shows it (own_unshown), for a hold that starts meanwhile
-            self.fl_unshown.append({k: entry[k] for k in ("person", "device_id", "minutes", "base", "at")})
+            self.fl_unshown.append({k: entry[k] for k in ("person", "device_id", "minutes", "sent", "base", "at")})
+            self._note_reach(entry["device_id"], int(entry["sent"]))
         elif refused_before_sent(err):
             self.fl_pending = [e for e in self.fl_pending if e is not entry]
             self._take_out_fl_bonus(entry)
@@ -301,6 +321,53 @@ class NativeSync:
             entry.pop("pending", None)
             entry["error"] = _scrub(str(err) or type(err).__name__)[:200]
         self._save()
+
+    def _note_reach(self, device_id: str, minutes: float) -> None:
+        now = dt_util.utcnow()
+        self.fl_reach[device_id] = {"at": now.isoformat(), "until": (now + timedelta(minutes=minutes)).isoformat()}
+
+    def own_part(self, device_id: str, minutes: int, left: float) -> int:
+        """What a bonus of [minutes] adds to Hearth's own count of a device with [left] of a bonus running: it replaces
+        that one, so Hearth's part of it isn't counted twice."""
+        return max(1, minutes - int(min(left, self.own_bonus().get(device_id, 0))))
+
+    def is_own_reach(self, device_id: str, showing: float) -> bool:
+        """A bonus with [showing] minutes left ends when Hearth's latest one there does (a bonus counts down, so its
+        minutes alone don't say whose it is)."""
+        until = _when((self.fl_reach.get(device_id) or {}).get("until"))
+        return until is not None and abs((until - dt_util.utcnow()).total_seconds() / 60 - showing) <= REACH_SLACK
+
+    def device_extra_covers(self, person: str, device_id: str, minutes: float) -> bool:
+        """Extra time on that one Family Link device (a bonus, or a bedtime lift) still runs, at least about [minutes]
+        more: a bonus running there isn't over yet."""
+        ends = dt_util.now() + timedelta(minutes=minutes - REACH_SLACK)
+        return any(
+            e.until >= ends and e.kind in (EXTRA_BONUS, EXTRA_BEDTIME)
+            for e in self.household.device_extras.of(person, f"fl:{device_id}")
+        )
+
+    def _fl_due(self, person: str, device_id: str, want: int, left: float, first: bool) -> bool:
+        """Whether a device that should stay open [want] more minutes needs a (new) bonus, with [left] of one running:
+        none of Hearth's yet, one about to end, or one that ends too soon because more time was given since. One that's
+        gone before its end was taken back by an adult in the Family Link app: not given again ([first]: this extra
+        time was never given there, so it's new and is)."""
+        reach = self.fl_reach.get(device_id) or {}
+        until = _when(reach.get("until"))
+        now = dt_util.utcnow()
+        if not first and reach.get("stopped"):
+            return False
+        if until is None or until <= now or (first and left <= 0):
+            return left < want
+        if until + REACH_SLACK_TIME >= now + timedelta(minutes=want):
+            return False
+        if left <= 0:
+            if not self._fl_unsettled(person, device_id) and until - now > REACH_SLACK_TIME:
+                reach["stopped"] = "yes"
+                self._save()
+            return False
+        return until - now <= timedelta(minutes=1) or (
+            until + timedelta(minutes=TOP_UP) <= now + timedelta(minutes=want)
+        )
 
     def _take_out_fl_bonus(self, entry: dict[str, Any]) -> None:
         """A Family Link bonus of Hearth's that wasn't given: its minutes come out of what Hearth counts as its own."""
@@ -314,7 +381,9 @@ class NativeSync:
                 if devices[device_id] <= 0:
                     devices.pop(device_id)
         if entry.get("lift"):
-            self.household.bedtime_lift.forget_given(person, device_id, minutes, entry.get("lift_until"))
+            self.household.bedtime_lift.forget_given(
+                person, device_id, int(entry.get("sent") or minutes), entry.get("lift_until"), part=minutes
+            )
 
     def _drop_fl_pending(self, person: str, device_id: str) -> None:
         """The device's bonus was reset: nothing of Hearth's there is left to confirm."""
@@ -361,11 +430,13 @@ class NativeSync:
             )
             showing = _number(device.attributes.get("bonus_minutes")) if device is not None else None
             minutes, base = int(entry["minutes"]), float(entry.get("base") or 0)
-            if showing is not None and (showing >= base + minutes or (showing == minutes and showing != base)):
+            sent = int(entry.get("sent") or minutes)
+            if showing is not None and (showing >= base + minutes or (showing == sent and showing != base)):
                 _LOGGER.info(
                     "Family Link bonus of %s minutes on %s: given although its call failed (%s)",
                     minutes, device.entity_id, entry.get("error"),
                 )
+                self._note_reach(entry["device_id"], showing)
                 done.append(entry)
                 continue
             at = _when(entry.get("at"))
@@ -723,6 +794,8 @@ class NativeSync:
         Raises when there's neither."""
         from . import family_link as fl
 
+        # What still has to be open there gets its own again (_fl_due)
+        self.fl_reach.pop(str(device.attributes.get("device_id")), None)
         if self.hass.services.has_service(FL_DOMAIN, "reset_bonus"):
             await call_service(self.hass,
                 FL_DOMAIN, "reset_bonus", {"entity_id": device.entity_id}, blocking=True
@@ -865,12 +938,15 @@ class NativeSync:
     @callback
     def give_device(
         self, person: str, extra_id: str, until, fl_device: str | None, platform: str | None,
-        switch: str | None = None, bedtime: bool = False,
+        switch: str | None = None, bedtime: bool = False, past_bedtime: bool = False,
     ) -> None:
         """Extra time on one Family Link device, Family Safety platform or Switch (hearth.add_bonus or hearth.allow with
-        a device), until [until]; [bedtime]: bedtime lifted there (hearth.allow with bedtime)."""
+        a device), until [until]; [bedtime]: bedtime lifted there (hearth.allow with bedtime);
+        [past_bedtime]: a bonus given in bedtime, which opens the Family Link device past it."""
         key = (person, f"device:{extra_id}")
         self._given[key] = {"day": dt_util.now().date().isoformat(), "devices": {}, "platforms": []}
+        if past_bedtime:
+            self._given[key]["past_bedtime"] = True
         self._save()
         entry_task(
             self.hass, self.household.hub.entry.entry_id,
@@ -903,9 +979,14 @@ class NativeSync:
         [bedtime]: a bedtime lift on the one device [only] (device_extra.py): its bonus is what opens bedtime there, so
         it's given once the device is in bedtime (Family Link's own, or Hearth's Sleep hold of the devices), for the
         lift's minutes but never more than All screen time has left; it waits while School time, a pause or daily
-        time running out holds the device (a lift lifts bedtime, nothing else)."""
+        time running out holds the device (a lift lifts bedtime, nothing else).
+
+        A bonus on the one device [only] given in bedtime ([record]'s past_bedtime) opens it past bedtime for all its
+        minutes, daily time or not; School time and a pause still hold it. Both are looked at each minute until their
+        end: more daily time, or a bonus reset with another extra time, gives the device the rest (_fl_due)."""
         from . import family_link as fl
-        from .enforce import WHY_SCHEDULE
+        from .enforce import WHY_BUDGET, WHY_SCHEDULE
+        from .pause import pause_of
 
         child = self.household.family_link_child(person)
         if child is None:
@@ -914,6 +995,14 @@ class NativeSync:
             return True  # Family Link not there (yet): waits, given once it is, until the extra time's end
         held = self.household.enforcement.held.get(f"{FAMILY_LINK}|{person}")
         hearth_holds = bool(held and DEVICES in held.items)
+        why_held = self.household.enforcement._why.get(f"{FAMILY_LINK}|{person}", {}).get(DEVICES)
+        # Daily time alone holds the devices: extra time on one device may go past it
+        budget_hold = hearth_holds and why_held == WHY_BUDGET and self.household.schedule_lock(person) in (None, "bedtime")
+        past = only is not None and bool(record.get("past_bedtime"))
+        # While bedtime is lifted for the person, a bonus never runs past the lift's end: it would open bedtime then
+        lifted = self.household.bedtime_lift.until(person) if not (bedtime or past) else None
+        if lifted is not None:
+            minutes = min(minutes, math.ceil((lifted - dt_util.now()).total_seconds() / 60))
         added: dict[str, int] = {}
         error = None
         waiting = False
@@ -922,33 +1011,46 @@ class NativeSync:
             if only is not None and info["device_id"] != only:
                 continue
             left = info["minutes_left"]
-            if bedtime:
-                if record["devices"].get(info["device_id"]):
-                    continue  # given once for this lift
-                sleep_hold = hearth_holds and (
-                    self.household.enforcement._why.get(f"{FAMILY_LINK}|{person}", {}).get(DEVICES) == WHY_SCHEDULE
+            running = fl.bonus_left(self.hass, child, device)
+            if bedtime or past:
+                sleep_hold = hearth_holds and why_held == WHY_SCHEDULE
+                cap = None if past else self._all_left(person)
+                # In a bedtime a person's own lift opened meanwhile too: the device goes on when that one ends
+                in_bed = (
+                    device.attributes.get("bedtime_active")
+                    or sleep_hold
+                    or self.household.bedtime_lift.until(person) is not None
                 )
-                cap = self._all_left(person)
+                waiting = True  # looked at again each minute, until its end
                 if (
                     device.attributes.get("school_time_active")
-                    or (hearth_holds and not sleep_hold)
-                    or not (device.attributes.get("bedtime_active") or sleep_hold)
+                    or pause_of(self.hass, person) is not None
+                    or (hearth_holds and not sleep_hold and not (past and budget_hold))
+                    or (bedtime and not in_bed)
                     or (cap is not None and cap < 1)
                 ):
-                    waiting = True
                     continue
                 bonus = max(1, min(1440, minutes, *([math.floor(cap)] if cap is not None else [])))
+                if not self._fl_due(
+                    person, info["device_id"], bonus, running, first=not record["devices"].get(info["device_id"])
+                ):
+                    continue
             elif left is None or left >= minutes:
+                waiting = waiting or lifted is not None  # looked at again once bedtime isn't lifted
+                continue
+            elif lifted is not None and running >= minutes - REACH_SLACK:
+                waiting = True  # the lift's own bonus keeps it open
                 continue
             elif (
-                hearth_holds
+                (hearth_holds and not (only is not None and budget_hold))
                 or device.attributes.get("bedtime_active")
                 or device.attributes.get("school_time_active")
             ):
                 waiting = True
                 continue
             else:
-                bonus = max(1, min(1440, minutes - max(0, left)))
+                # A bonus running is replaced by the new one, which then lasts all the minutes
+                bonus = max(1, min(1440, minutes - (0 if running > 0 else max(0, left))))
             if self._fl_unsettled(person, info["device_id"]):
                 # A bonus of Hearth's there failed unsure or doesn't show yet: never a second one on top; tried again
                 # once it's confirmed (then the device's minutes cover it) or taken out
@@ -957,7 +1059,8 @@ class NativeSync:
             # Hearth's own before the call (saved): one whose answer is lost or that's cut off is still reset when the
             # extra time is taken back, never a parent's grant (begin_fl_bonus)
             intent = self.begin_fl_bonus(
-                person, info["device_id"], bonus, _number(device.attributes.get("bonus_minutes")) or 0, why, record
+                person, info["device_id"], self.own_part(info["device_id"], bonus, running),
+                _number(device.attributes.get("bonus_minutes")) or 0, why, record, sent=bonus,
             )
             await self._store.async_save(self._data())
             try:
@@ -1683,6 +1786,7 @@ class NativeSync:
                 await self.reset_bonus(child, device)
                 reset.append(device.entity_id)
                 mine.pop(device_id, None)
+                self.household.bedtime_lift.was_reset(person, device_id)
             except Exception as err:  # noqa: BLE001 - it lapses at midnight
                 error = f"Family Link bonus left to lapse at midnight: {err}"[:200]
         if reset:

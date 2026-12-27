@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import math
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 import hashlib
 import secrets
@@ -864,7 +864,12 @@ class Household:
         """The bedtime lift on this one Hearth device of the person's (device_extra.py), while it lasts."""
         if not device_id:
             return None
-        lifts = [e for e in self.device_extras.of(person, f"hearth:{device_id}") if e.kind == EXTRA_BEDTIME]
+        now = dt_util.now()
+        lifts = [
+            replace(e, until=e.bedtime_until) if e.bedtime_until is not None else e
+            for e in self.device_extras.of(person, f"hearth:{device_id}")
+            if e.kind == EXTRA_BEDTIME or (e.bedtime_until is not None and e.bedtime_until > now)
+        ]
         return max(lifts, key=lambda e: e.until, default=None)
 
     def _locked_by_here(self, person: str, day: PersonDay | None, here: DeviceExtra | None) -> list[str]:
@@ -3300,19 +3305,26 @@ class Household:
         now = dt_util.now()
         midnight = end_of_day(now)
         base_s = 0.0
+        # Given in bedtime, a bonus of All screen time opens that device past bedtime for its minutes
+        past_bedtime = kind == EXTRA_BONUS and group == ALL and self.in_bedtime(person)
+        opens_until = min(now + timedelta(minutes=minutes or 0), midnight) if past_bedtime else None
         if kind == EXTRA_BONUS:
             if found["via"] == "hearth":
                 until = midnight
                 base_s = self._device_group_seconds(person, target.removeprefix("hearth:"), group)
             else:
                 until = min(now + timedelta(minutes=minutes or 0), midnight)
-        extra = self.device_extras.add(person, target, found["via"], kind, group, until, minutes, base_s, reason)
+        extra = self.device_extras.add(
+            person, target, found["via"], kind, group, until, minutes, base_s, reason,
+            opens_until,
+        )
         if kind == EXTRA_BONUS:
             self.history.log(DEVICE_BONUS, person, device=target, group=group, minutes=minutes)
         self.recompute()
         bedtime = kind == EXTRA_BEDTIME
         if found["via"] == "family_link":
-            self.sync.give_device(person, extra.id, until, target.removeprefix("fl:"), None, bedtime=bedtime)
+            self.sync.give_device(person, extra.id, until, target.removeprefix("fl:"), None, bedtime=bedtime,
+                                  past_bedtime=past_bedtime)
         elif found["via"] == "family_safety":
             self.sync.give_device(
                 person, extra.id, until, None, target.removeprefix("fs:").capitalize(), bedtime=bedtime
@@ -3321,6 +3333,17 @@ class Household:
             # Nintendo's extra playing time where the Switch's own limit would stop it sooner
             self.sync.give_device(person, extra.id, until, None, None, switch=target.removeprefix("nintendo:"))
         return extra
+
+    def lift_end(self, extra: DeviceExtra, now: datetime | None = None) -> datetime:
+        """When a bedtime lift given now ends if the device is used all the time: its until, or sooner when daily
+        time runs out first (a lift lifts bedtime only)."""
+        now = now or dt_util.now()
+        day = self.days.get(extra.person)
+        state = day.limits.get(ALL) if day else None
+        left = state.minutes_left if state else None
+        if left is None or not self.in_bedtime(extra.person):
+            return extra.until
+        return min(extra.until, now + timedelta(minutes=max(0, int(left))))
 
     def _schedule_late_devices(self, now: datetime) -> None:
         """Tonight's late devices (late_devices.py) due now and not yet given: given just after this recompute, as

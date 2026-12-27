@@ -7,6 +7,8 @@
 
 ### Home Assistant integration
 
+- **Bonus time on one device works at bedtime.** `hearth.add_bonus` or `hearth.add_time` with a `device`, given in bedtime, now opens just that device for all its minutes, also with less daily time left; then bedtime holds again. School time and a pause still hold a phone, tablet or TV. Before, a phone or tablet stayed locked although the answer gave an end time.
+- **More time at bedtime lasts until the time it says.** A new Family Link bonus replaces the running one, but Hearth counted on them adding up, so giving more time could make a phone lock sooner. Hearth now gives all the minutes left until the end. When daily time ends a one-device bedtime lift sooner, the answer's `until` says so (`limited_by`, `asked_until`).
 - **A game on a tablet or Switch no longer counts twice.** With a Microsoft account signed in, Minecraft on a tablet, phone or Switch also shows as the Xbox account's now playing, and Hearth counted it as Xbox time on top of the device's own. It now counts once, right away even while Family Link is behind. Play on a console, and on a device Hearth can't see, still counts in full.
 - **A Family Link limit that couldn't be read back isn't written over and over.** When Google takes a daily limit but can't be read right after, Hearth waits for Family Link's next reading before it counts the kid's devices as locked (or opened), instead of writing the limit again on every try. Needs a Family Link integration that reports it.
 
